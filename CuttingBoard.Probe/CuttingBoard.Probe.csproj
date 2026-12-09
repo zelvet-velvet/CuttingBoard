@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Phase 2 test program, not shipped: measures what the number pad and recorded gestures depend on
+       (firm press vs click, holding a click back, touch input in the background, the desktop-loop jump).
+       What it learns goes into the vault's Feature feasibility note; the real code goes into the agent. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RootNamespace>CuttingBoard.Probe</RootNamespace>
+    <AssemblyName>CuttingBoard.Probe</AssemblyName>
+    <AssemblyTitle>CuttingBoard probe</AssemblyTitle>
+    <Product>CuttingBoard</Product>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The settings app's Raw Input reader (HID parser, follows the report descriptor): one copy for both. -->
+    <Compile Include="..\AmtPtpControlPanel.WinUI3\TouchpadReader.cs" Link="TouchpadReader.cs" />
+  </ItemGroup>
+
+</Project>

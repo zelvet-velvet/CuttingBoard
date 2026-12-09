@@ -32,6 +32,7 @@ The driver reports every finger to Windows as a Precision Touchpad, including po
 | Folder | What it is |
 | :--- | :--- |
 | `CuttingBoard.Agent/` | The background agent (C#, NativeAOT, no UI framework): tray battery now, gestures and zones later. ~0 % CPU idle |
+| `CuttingBoard.Probe/` | A test program for the input questions (pressure, click hold-back, background input, desktop loop). Not shipped |
 | `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), started from the upstream control panel; opened on demand |
 | `tools/` | Test scripts from upstream: Raw Input viewer, haptic test, driver option setter |
 
@@ -58,6 +59,14 @@ Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's
   ```
 
   then reconnect the trackpad. Until then the tray icon is an empty grey pad over USB.
+
+### Input probe (test program)
+
+```
+dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
+```
+
+`dist\probe\CuttingBoard.Probe.exe` (no admin) shows the finger pressure and each click's peak, can hold every left click back to catch a firm press, counts touch frames while another app is in front, and tries the jump between the first and last virtual desktop. It logs to `%LOCALAPPDATA%\CuttingBoard\probe`. The click hold-back uses a low-level mouse hook: it is off until ticked and stops when the window closes.
 
 ## Credits
 

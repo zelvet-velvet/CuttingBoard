@@ -16,9 +16,13 @@ internal static unsafe class Program
     private const string SettingsExe = "AmtPtpControlPanel.WinUI3.exe";
 
     private const nuint BatteryTimer = 1;
+    private const nuint SoonTimer = 2;          // one read shortly after a device change or a manual refresh
+    private const uint SoonDelayMs = 1500;     // the driver needs a moment after plug-in before its pipe answers
+    private const uint SoonRetryMs = 3000;
+    private static int s_soonRetries;
     private const uint BatteryIntervalMs = 60_000; // the driver itself refreshes the level every 60 s
 
-    private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3;
+    private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
 
     /// <summary>Broadcast by the settings app after it changes a setting the agent uses (the tray icon style).</summary>
@@ -61,6 +65,7 @@ internal static unsafe class Program
 
         s_taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
         s_settingsChanged = Native.RegisterWindowMessage(SettingsChangedMessage);
+        MenuTheme.Apply(TrayIcon.TaskbarIsLight());
         s_tray = new TrayIcon(s_hwnd);
         s_tray.Add();
         RefreshBattery();
@@ -92,11 +97,28 @@ internal static unsafe class Program
                     RefreshBattery();
                     return 0;
 
+                case Native.WM_TIMER when wParam == (IntPtr)SoonTimer:
+                    Native.KillTimer(hwnd, SoonTimer);
+                    RefreshBattery();
+                    if (!s_battery.Ok && s_soonRetries-- > 0)
+                        Native.SetTimer(hwnd, SoonTimer, SoonRetryMs, IntPtr.Zero);
+                    return 0;
+
+                // A device came or went (sent to every top-level window, no registration): the trackpad may have
+                // been plugged in, unplugged or connected. Read again shortly rather than at the next minute.
+                case Native.WM_DEVICECHANGE when wParam == (IntPtr)Native.DBT_DEVNODES_CHANGED:
+                    RefreshSoon();
+                    break;
+
                 case Native.WM_POWERBROADCAST when wParam == (IntPtr)Native.PBT_APMRESUMEAUTOMATIC:
                     RefreshBattery();
                     break;
 
                 case Native.WM_SETTINGCHANGE:
+                    MenuTheme.Apply(TrayIcon.TaskbarIsLight());
+                    s_tray.Redraw(s_battery);
+                    break;
+
                 case Native.WM_DISPLAYCHANGE:
                 case Native.WM_DPICHANGED:
                     s_tray.Redraw(s_battery); // light/dark taskbar or scale
@@ -130,6 +152,14 @@ internal static unsafe class Program
         return Native.DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
+    /// <summary>Reads the battery in a moment, then up to twice more while it isn't readable yet (the driver
+    /// starting after plug-in). Repeated calls only restart the wait, so a burst of device changes reads once.</summary>
+    private static void RefreshSoon()
+    {
+        s_soonRetries = 2;
+        Native.SetTimer(s_hwnd, SoonTimer, SoonDelayMs, IntPtr.Zero);
+    }
+
     private static void RefreshBattery()
     {
         s_battery = Battery.Read();
@@ -154,6 +184,7 @@ internal static unsafe class Program
     {
         IntPtr menu = Native.CreatePopupMenu();
         Native.AppendMenu(menu, Native.MF_STRING, CmdOpen, "Open CuttingBoard");
+        Native.AppendMenu(menu, Native.MF_STRING, CmdRefresh, "Refresh Battery Status");
         Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
         Native.AppendMenu(menu, Native.MF_STRING | (Startup.IsOn ? Native.MF_CHECKED : 0), CmdStartup, "Start with Windows");
 
@@ -170,7 +201,6 @@ internal static unsafe class Program
         Native.AppendMenu(menu, Native.MF_POPUP, (nuint)styles, "Tray icon");
         Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
         Native.AppendMenu(menu, Native.MF_STRING, CmdQuit, "Quit");
-        Native.SetMenuDefaultItem(menu, (uint)CmdOpen, 0);
 
         // Without the foreground switch the menu wouldn't close on a click elsewhere.
         Native.SetForegroundWindow(s_hwnd);
@@ -191,6 +221,9 @@ internal static unsafe class Program
         {
             case CmdOpen:
                 OpenSettings();
+                break;
+            case CmdRefresh:
+                RefreshBattery();
                 break;
             case CmdStartup:
                 Startup.Set(!Startup.IsOn);

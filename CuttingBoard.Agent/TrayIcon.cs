@@ -109,7 +109,8 @@ internal sealed unsafe class TrayIcon
 
     private static int IconSize() => Native.GetSystemMetricsForDpi(Native.SM_CXSMICON, Native.GetDpiForSystem());
 
-    private static bool TaskbarIsLight()
+    /// <summary>The taskbar's (system) theme, which Windows' own tray icons and menus follow.</summary>
+    public static bool TaskbarIsLight()
     {
         using RegistryKey? k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return k?.GetValue("SystemUsesLightTheme") is int v && v != 0;

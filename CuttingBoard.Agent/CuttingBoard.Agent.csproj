@@ -9,6 +9,9 @@
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <RootNamespace>CuttingBoard.Agent</RootNamespace>
     <AssemblyName>CuttingBoard.Agent</AssemblyName>
+    <!-- Task Manager shows the file description: the user sees "CuttingBoard", not the exe name. -->
+    <AssemblyTitle>CuttingBoard</AssemblyTitle>
+    <Product>CuttingBoard</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

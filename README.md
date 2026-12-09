@@ -1,0 +1,54 @@
+# CuttingBoard
+
+**Magic Trackpad 2 control center for Windows.**
+*Slice your trackpad into gestures, zones and macros.*
+
+CuttingBoard is an app that runs on top of the [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) driver by Vito Plantamura. That driver is signed by Microsoft and supports the Magic Trackpad 2 over USB (Lightning and USB-C) and Bluetooth. CuttingBoard adds a modern settings app and new ways to use the surface, without changing the driver.
+
+> [!NOTE]
+> Early days. The app currently starts from the upstream WinUI 3 control panel (imported from commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
+
+## Requirements
+
+1. Windows 11 (Windows 10 through the [upstream workaround](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10)).
+2. The **MagicTrackpad2ForWindows driver**, installed from its [releases](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases).
+
+## Roadmap
+
+- **Modern settings app**: Windows 11 look (Mica, Fluent), every driver option (click strength, silent clicking, haptics, lift-off behaviour, palm rejection) laid out so it's obvious what each one does.
+- **Battery in the tray**: an icon in the bottom right of the taskbar showing the battery percentage, with a low-battery alert.
+- **Live touch view**: exact finger positions, contact size and pressure, drawn in real time.
+- **Pressure actions**: different actions for a light press and a deep press.
+- **Custom gestures**: map multi-finger swipes, taps and drawn shapes to actions.
+- **Number pad mode**: turn the surface into a numeric keypad.
+- **Zones & macros**: split the surface into regions (corners, edges, any rectangle) and give each one its own action, shortcut or macro.
+
+## How it works
+
+The driver reports every finger to Windows as a Precision Touchpad, including position, contact size, pressure and palm detection, and Windows passes these reports to apps through Raw Input. CuttingBoard reads them and talks to the driver's control interfaces for settings, battery and haptics. If a feature ever needs a driver change, it goes upstream as a pull request so the driver stays signed.
+
+## Layout
+
+| Folder | What it is |
+| :--- | :--- |
+| `AmtPtpControlPanel.WinUI3/` | The app (WinUI 3, .NET 8), started from the upstream control panel |
+| `tools/` | Test scripts from upstream: Raw Input viewer, haptic test, driver option setter |
+
+## Build
+
+Visual Studio 2022 with the .NET desktop workload, .NET 8 SDK. Windows App SDK is restored from NuGet.
+
+```
+dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64
+```
+
+## Credits
+
+- [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app starts from.
+- [imbushuo](https://github.com/imbushuo) and the contributors to [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad).
+
+"Apple" and "Magic Trackpad" are trademarks of Apple Inc. CuttingBoard is not affiliated with or endorsed by Apple.
+
+## License
+
+[GPLv2](LICENSE), same as upstream.

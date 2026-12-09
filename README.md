@@ -31,16 +31,33 @@ The driver reports every finger to Windows as a Precision Touchpad, including po
 
 | Folder | What it is |
 | :--- | :--- |
-| `AmtPtpControlPanel.WinUI3/` | The app (WinUI 3, .NET 8), started from the upstream control panel |
+| `CuttingBoard.Agent/` | The background agent (C#, NativeAOT, no UI framework): tray battery now, gestures and zones later. ~0 % CPU idle |
+| `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), started from the upstream control panel; opened on demand |
 | `tools/` | Test scripts from upstream: Raw Input viewer, haptic test, driver option setter |
 
 ## Build
 
-Visual Studio 2022 with the .NET desktop workload, .NET 8 SDK. Windows App SDK is restored from NuGet.
+Visual Studio 2022 or later with the .NET desktop and **Desktop development with C++** workloads (NativeAOT links with the C++ tools), .NET 10 SDK. Windows App SDK is restored from NuGet.
+
+Publish both into one folder: the agent opens the settings app from its own folder.
 
 ```
-dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64
+dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist
+dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist
 ```
+
+Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's battery as a level, no number (hover for the % and the connection). Right-click it for Start with Windows and the icon style.
+
+### Battery without admin
+
+- **Bluetooth**: works as is. The driver publishes the level to Windows about once a minute, and the agent reads it from there. Right after connecting, the tooltip says "not reported yet" for up to a minute.
+- **USB**: the driver answers a normal user only with its `AllowNonAdminAccess` option on. Once, from an admin Command Prompt:
+
+  ```
+  tools\setoption.bat AllowNonAdminAccess 1
+  ```
+
+  then reconnect the trackpad. Until then the tray icon is an empty grey pad over USB.
 
 ## Credits
 

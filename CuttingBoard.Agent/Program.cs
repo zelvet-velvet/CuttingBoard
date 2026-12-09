@@ -1,0 +1,217 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+
+namespace CuttingBoard.Agent;
+
+/// <summary>
+/// CuttingBoard's background agent. One hidden window and a message loop that sleeps in GetMessage:
+/// the process only runs when Windows hands it a message (a tray click, the 60 s battery timer,
+/// a theme change), so it costs ~0 % CPU while idle.
+/// </summary>
+internal static unsafe class Program
+{
+    private const string MutexName = @"Local\CuttingBoard.Agent";
+    private const string WindowClass = "CuttingBoard.Agent";
+    private const string SettingsExe = "AmtPtpControlPanel.WinUI3.exe";
+
+    private const nuint BatteryTimer = 1;
+    private const uint BatteryIntervalMs = 60_000; // the driver itself refreshes the level every 60 s
+
+    private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3;
+    private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
+
+    /// <summary>Broadcast by the settings app after it changes a setting the agent uses (the tray icon style).</summary>
+    private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged";
+
+    private static IntPtr s_hwnd;
+    private static TrayIcon s_tray = null!;
+    private static uint s_taskbarCreated;
+    private static uint s_settingsChanged;
+    private static BatteryReading s_battery = new(-1, Connection.None, BatteryProblem.NotFound);
+
+    [STAThread]
+    private static int Main()
+    {
+        // One agent per user session.
+        IntPtr mutex = Native.CreateMutex(IntPtr.Zero, true, MutexName);
+        if (mutex == IntPtr.Zero || Marshal.GetLastPInvokeError() == Native.ERROR_ALREADY_EXISTS)
+            return 0;
+
+        IntPtr instance = Native.GetModuleHandle(null);
+        fixed (char* cls = WindowClass)
+        {
+            Native.WNDCLASSEXW wc = new()
+            {
+                cbSize = (uint)sizeof(Native.WNDCLASSEXW),
+                lpfnWndProc = &WndProc,
+                hInstance = instance,
+                lpszClassName = cls,
+            };
+            if (Native.RegisterClassEx(&wc) == 0)
+                return 1;
+
+            // A top-level window that is never shown (not message-only: it must receive the
+            // TaskbarCreated broadcast to put the icon back after Explorer restarts).
+            s_hwnd = Native.CreateWindowEx(Native.WS_EX_TOOLWINDOW, cls, cls, Native.WS_POPUP,
+                0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+        }
+        if (s_hwnd == IntPtr.Zero)
+            return 1;
+
+        s_taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
+        s_settingsChanged = Native.RegisterWindowMessage(SettingsChangedMessage);
+        s_tray = new TrayIcon(s_hwnd);
+        s_tray.Add();
+        RefreshBattery();
+        Native.SetTimer(s_hwnd, BatteryTimer, BatteryIntervalMs, IntPtr.Zero);
+
+        Native.MSG msg;
+        while (Native.GetMessage(&msg, IntPtr.Zero, 0, 0) > 0)
+        {
+            Native.TranslateMessage(&msg);
+            Native.DispatchMessage(&msg);
+        }
+
+        s_tray.Remove();
+        return 0;
+    }
+
+    [UnmanagedCallersOnly]
+    private static IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            switch (msg)
+            {
+                case TrayIcon.CallbackMessage:
+                    OnTray(Native.LoWord(lParam), Native.SignedLoWord(wParam), Native.SignedHiWord(wParam));
+                    return 0;
+
+                case Native.WM_TIMER when wParam == (IntPtr)BatteryTimer:
+                    RefreshBattery();
+                    return 0;
+
+                case Native.WM_POWERBROADCAST when wParam == (IntPtr)Native.PBT_APMRESUMEAUTOMATIC:
+                    RefreshBattery();
+                    break;
+
+                case Native.WM_SETTINGCHANGE:
+                case Native.WM_DISPLAYCHANGE:
+                case Native.WM_DPICHANGED:
+                    s_tray.Redraw(s_battery); // light/dark taskbar or scale
+                    break;
+
+                case Native.WM_QUERYENDSESSION:
+                    return 1;
+
+                case Native.WM_DESTROY:
+                    Native.PostQuitMessage(0);
+                    return 0;
+            }
+
+            if (msg == s_settingsChanged && s_settingsChanged != 0)
+            {
+                s_tray.Redraw(s_battery);
+                return 0;
+            }
+
+            if (msg == s_taskbarCreated && s_taskbarCreated != 0)
+            {
+                s_tray.Add();
+                s_tray.Show(s_battery);
+                return 0;
+            }
+        }
+        catch
+        {
+            // An exception must not cross into Windows' callback: it would end the process.
+        }
+        return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    private static void RefreshBattery()
+    {
+        s_battery = Battery.Read();
+        s_tray.Show(s_battery);
+    }
+
+    private static void OnTray(int evt, int x, int y)
+    {
+        switch ((uint)evt)
+        {
+            case Native.NIN_SELECT:
+            case Native.NIN_KEYSELECT:
+                OpenSettings();
+                break;
+            case Native.WM_CONTEXTMENU:
+                ShowMenu(x, y);
+                break;
+        }
+    }
+
+    private static void ShowMenu(int x, int y)
+    {
+        IntPtr menu = Native.CreatePopupMenu();
+        Native.AppendMenu(menu, Native.MF_STRING, CmdOpen, "Open CuttingBoard");
+        Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
+        Native.AppendMenu(menu, Native.MF_STRING | (Startup.IsOn ? Native.MF_CHECKED : 0), CmdStartup, "Start with Windows");
+
+        // Tray icon style: here until the settings app has its Settings page (the picker in the design).
+        IntPtr styles = Native.CreatePopupMenu();
+        char current = TrayIconStyle.Current;
+        for (int i = 0; i < TrayIconStyle.All.Length; i++)
+        {
+            var (id, name) = TrayIconStyle.All[i];
+            string label = id == TrayIconStyle.Default ? $"{name} (default)" : name;
+            Native.AppendMenu(styles, Native.MF_STRING | Native.MFT_RADIOCHECK | (id == current ? Native.MF_CHECKED : 0),
+                CmdStyleBase + (nuint)i, label);
+        }
+        Native.AppendMenu(menu, Native.MF_POPUP, (nuint)styles, "Tray icon");
+        Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
+        Native.AppendMenu(menu, Native.MF_STRING, CmdQuit, "Quit");
+        Native.SetMenuDefaultItem(menu, (uint)CmdOpen, 0);
+
+        // Without the foreground switch the menu wouldn't close on a click elsewhere.
+        Native.SetForegroundWindow(s_hwnd);
+        int cmd = Native.TrackPopupMenuEx(menu,
+            Native.TPM_RETURNCMD | Native.TPM_NONOTIFY | Native.TPM_RIGHTBUTTON | Native.TPM_BOTTOMALIGN,
+            x, y, s_hwnd, IntPtr.Zero);
+        Native.PostMessage(s_hwnd, Native.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        Native.DestroyMenu(menu); // destroys the submenu too
+
+        if ((nuint)cmd >= CmdStyleBase && (nuint)cmd < CmdStyleBase + (nuint)TrayIconStyle.All.Length)
+        {
+            TrayIconStyle.Current = TrayIconStyle.All[(int)((nuint)cmd - CmdStyleBase)].Id;
+            s_tray.Redraw(s_battery);
+            return;
+        }
+
+        switch ((nuint)cmd)
+        {
+            case CmdOpen:
+                OpenSettings();
+                break;
+            case CmdStartup:
+                Startup.Set(!Startup.IsOn);
+                break;
+            case CmdQuit:
+                Native.DestroyWindow(s_hwnd);
+                break;
+        }
+    }
+
+    /// <summary>Starts the settings app from the agent's own folder. It still asks for admin
+    /// (upstream manifest) until the settings redesign (Phase 3).</summary>
+    private static void OpenSettings()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, SettingsExe);
+        if (!File.Exists(path))
+        {
+            Native.MessageBox(s_hwnd, $"The settings app isn't next to the agent:\n{path}", "CuttingBoard",
+                Native.MB_ICONINFORMATION);
+            return;
+        }
+        Native.ShellExecute(s_hwnd, "open", path, null, AppContext.BaseDirectory, 1 /*SW_SHOWNORMAL*/);
+    }
+}

@@ -16,6 +16,8 @@ internal static unsafe partial class Native
     public const uint WM_DISPLAYCHANGE = 0x007E;
     public const uint WM_TIMER = 0x0113;
     public const uint WM_POWERBROADCAST = 0x0218;
+    public const uint WM_DEVICECHANGE = 0x0219;
+    public const int DBT_DEVNODES_CHANGED = 0x0007;
     public const uint WM_DPICHANGED = 0x02E0;
     public const uint WM_APP = 0x8000;
 
@@ -97,6 +99,19 @@ internal static unsafe partial class Native
 
     [LibraryImport("user32.dll")]
     public static partial nuint SetTimer(IntPtr hwnd, nuint id, uint elapseMs, IntPtr proc);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool KillTimer(IntPtr hwnd, nuint id);
+
+    public const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x0800;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "LoadLibraryExW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial IntPtr LoadLibraryEx(string name, IntPtr file, uint flags);
+
+    /// <summary>GetProcAddress by ordinal (the low word of <paramref name="ordinal"/>).</summary>
+    [LibraryImport("kernel32.dll", EntryPoint = "GetProcAddress")]
+    public static partial IntPtr GetProcAddressOrdinal(IntPtr module, IntPtr ordinal);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

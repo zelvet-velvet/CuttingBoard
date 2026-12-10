@@ -52,54 +52,65 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>A button 32 high, 12 px side padding, 8 px corners: paper with an edge outline, or accent when primary.</summary>
-        public static Button Button(string label, bool primary = false)
+        public static Button Button(string label, bool primary = false, string? icon = null, double width = double.NaN)
         {
+            string fg = primary ? "onaccent" : "text";
+            object content = Text(label, 13, fg, semibold: primary);
+            if (icon is not null)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                row.Children.Add(Lucide.Icon(icon, 16, fg));
+                row.Children.Add((UIElement)content);
+                content = row;
+            }
             var b = new Button
             {
-                Content = Text(label, 13, primary ? "onaccent" : "text", semibold: primary),
+                Content = content,
+                Width = width,
                 Height = 32,
                 Padding = new Thickness(12, 0, 12, 0),
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(primary ? 0 : 1),
             };
             Paint(b, primary ? "accent" : "paper", primary ? "accent" : "edge");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, label);
             return b;
         }
 
         /// <summary>
         /// Segmented control: a paper frame with an edge outline, 32 high, 8 px corners, 2 px inset; options 13 px,
-        /// 28 high, 10 px padding. The chosen one is a solid accent pill (6 px corners, semibold), the others dim.
+        /// 28 high, 10 px padding. The chosen one is a solid accent pill (6 px corners, semibold), the others dim. Drawn
+        /// by hand (not buttons), so a pick shows the moment it is pressed: a button keeps its hover colour until the
+        /// pointer leaves.
         /// </summary>
         public static Border Segmented(string[] options, int chosen, Action<int> picked)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var buttons = new List<Button>();
+            var parts = new List<Pressable>();
             void Show(int c)
             {
-                for (int i = 0; i < buttons.Count; i++)
+                for (int i = 0; i < parts.Count; i++)
                 {
                     bool on = i == c;
-                    buttons[i].Content = Text(options[i], 13, on ? "onaccent" : "dim", semibold: on);
-                    Paint(buttons[i], on ? "accent" : null, null);
+                    parts[i].Child = Text(options[i], 13, on ? "onaccent" : "dim", semibold: on);
+                    parts[i].Fill = on ? "accent" : null;
+                    parts[i].Hover = on ? null : "selection";
                 }
             }
             for (int i = 0; i < options.Length; i++)
             {
                 int index = i;
-                var b = new Button
+                var p = new Pressable(options[i]) { Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6) };
+                p.Pressed += () =>
                 {
-                    Height = 28,
-                    Padding = new Thickness(10, 0, 10, 0),
-                    CornerRadius = new CornerRadius(6),
-                    BorderThickness = new Thickness(0),
-                };
-                b.Click += (_, _) =>
-                {
+                    if (index == chosen)
+                        return;
+                    chosen = index;
                     Show(index);
                     picked(index);
                 };
-                buttons.Add(b);
-                row.Children.Add(b);
+                parts.Add(p);
+                row.Children.Add(p);
             }
             Show(chosen);
             return new Border
@@ -140,9 +151,9 @@ namespace AmtPtpControlPanel.WinUI3
         /// A chip the user turns on and off (Vellum Overview, ov-show): 32 high, 14 px padding, fully rounded. On: the
         /// selection fill, a line outline, text colour; off: an edge outline, dim text.
         /// </summary>
-        public static Button Chip(string label, bool on, Action<bool> changed)
+        public static Pressable Chip(string label, bool on, Action<bool> changed)
         {
-            var b = new Button
+            var b = new Pressable(label)
             {
                 Height = 32,
                 Padding = new Thickness(14, 0, 14, 0),
@@ -151,11 +162,13 @@ namespace AmtPtpControlPanel.WinUI3
             };
             void Draw()
             {
-                b.Content = Text(label, 13, on ? "text" : "dim");
-                Paint(b, on ? "selection" : null, on ? "line" : "edge");
+                b.Child = Text(label, 13, on ? "text" : "dim");
+                b.Fill = on ? "selection" : null;
+                b.Hover = on ? null : "selection";
+                b.BorderBrush = B(on ? "line" : "edge");
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, $"{label}: {(on ? "on" : "off")}");
             }
-            b.Click += (_, _) =>
+            b.Pressed += () =>
             {
                 on = !on;
                 Draw();
@@ -187,13 +200,21 @@ namespace AmtPtpControlPanel.WinUI3
 
         /// <summary>
         /// Vellum settings_card rows: 56 high from y 48 (under a title) or 0, a divider on top from x 20 (not on the
-        /// first row without a title), icon 18 at 20, label 14 at 52 (20 without an icon), control 20 from the right.
+        /// first row without a title), icon 18 at 20, label 14 at 52 (20 without an icon) or, with a description, the
+        /// label 10 from the top and the description (12, dim) 10 from the bottom; the control 20 from the right. The
+        /// texts and the control are two columns, 12 apart, so a long text is cut short instead of running under it.
         /// </summary>
-        public static Grid SettingRow(int index, bool titled, string label, string? icon, FrameworkElement control)
+        public static Grid SettingRow(int index, bool titled, string label, string? icon, FrameworkElement control, string? desc = null)
         {
             var row = new Grid { Height = 56, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, (titled ? 48 : 0) + index * 56, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (index > 0 || titled)
-                row.Children.Add(Divider(new Thickness(20, 0, 0, 0)));
+            {
+                var div = Divider(new Thickness(20, 0, 0, 0));
+                Grid.SetColumnSpan(div, 2);
+                row.Children.Add(div);
+            }
             double x = 20;
             if (icon is not null)
             {
@@ -204,13 +225,212 @@ namespace AmtPtpControlPanel.WinUI3
                 x = 52;
             }
             var t = Text(label, 14);
-            t.Margin = new Thickness(x, 0, 0, 0);
+            t.TextTrimming = TextTrimming.CharacterEllipsis;
+            t.Margin = new Thickness(x, 0, 12, 0);
             row.Children.Add(t);
+            if (desc is not null)
+            {
+                t.VerticalAlignment = VerticalAlignment.Top;
+                t.Margin = new Thickness(x, 9, 12, 0);
+                var d = Text(desc, 12, "dim");
+                d.TextTrimming = TextTrimming.CharacterEllipsis;
+                d.VerticalAlignment = VerticalAlignment.Bottom;
+                d.Margin = new Thickness(x, 0, 12, 9);
+                ToolTipService.SetToolTip(d, desc);
+                row.Children.Add(d);
+            }
             control.HorizontalAlignment = HorizontalAlignment.Right;
             control.VerticalAlignment = VerticalAlignment.Center;
             control.Margin = new Thickness(0, 0, 20, 0);
+            Grid.SetColumn(control, 1);
             row.Children.Add(control);
             return row;
+        }
+
+        /// <summary>A card of setting rows (Vellum settings_card): an optional title, then the rows, 4 px under them.</summary>
+        public static Border SettingsCard(string? title, params (string Label, string? Desc, string? Icon, FrameworkElement Control)[] rows)
+        {
+            var g = new Grid();
+            if (title is not null)
+                CardHead(g, title);
+            for (int i = 0; i < rows.Length; i++)
+                g.Children.Add(SettingRow(i, title is not null, rows[i].Label, rows[i].Icon, rows[i].Control, rows[i].Desc));
+            return Card(g);
+        }
+
+        public static double SettingsCardHeight(bool titled, int rows) => (titled ? 48 : 0) + rows * 56 + 4;
+
+        /// <summary>
+        /// A dropdown (Vellum dropdown): paper with an edge outline, 32 high, 8 px corners, the value 13 at 12 in and a
+        /// chevron 16 at the right; a click lists the choices.
+        /// </summary>
+        public static Button Dropdown(string value, double width, string[] choices, Action<string>? picked = null)
+        {
+            var text = Text(value, 13);
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            var content = new Grid();
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            content.Children.Add(text);
+            var chev = Lucide.Icon("chevron-down", 16, "dim");
+            chev.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(chev, 1);
+            content.Children.Add(chev);
+            var b = new Button
+            {
+                Content = content,
+                Width = width,
+                Height = 32,
+                Padding = new Thickness(12, 0, 12, 0),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            Paint(b, "paper", "edge");
+            var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+            foreach (string c in choices)
+            {
+                var item = new MenuFlyoutItem { Text = c };
+                if (!double.IsNaN(width))
+                    item.MinWidth = width - 8;
+                item.Click += (_, _) =>
+                {
+                    text.Text = c;
+                    picked?.Invoke(c);
+                };
+                menu.Items.Add(item);
+            }
+            b.Flyout = menu;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, value);
+            return b;
+        }
+
+        /// <summary>A text field (Vellum textbox): the dropdown's box without the chevron.</summary>
+        public static TextBox TextField(string value, double width)
+        {
+            var t = new TextBox
+            {
+                Text = value,
+                Width = width,
+                Height = 32,
+                MinHeight = 32,
+                FontSize = 13,
+                FontFamily = F("CbUiFont"),
+                Padding = new Thickness(12, 6, 12, 0),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+            };
+            foreach (string state in new[] { "", "PointerOver", "Focused", "Disabled" })
+            {
+                t.Resources["TextControlBackground" + state] = B("paper");
+                t.Resources["TextControlForeground" + state] = B("text");
+                t.Resources["TextControlBorderBrush" + state] = B(state == "Focused" ? "accent" : "edge");
+            }
+            t.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
+            t.Resources["TextControlSelectionHighlightColor"] = B("accent");
+            return t;
+        }
+
+        /// <summary>A state (Vellum status): a coloured icon 14 and a word (12, semibold) in a soft pill 28 high.</summary>
+        public static Border Status(string word, string icon, string color)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            row.Children.Add(Lucide.Icon(icon, 14, color));
+            row.Children.Add(Text(word, 12, semibold: true));
+            return new Border
+            {
+                Height = 28,
+                Width = Math.Round(word.Length * 7.2 + 46),
+                CornerRadius = new CornerRadius(14),
+                Background = B("selection"),
+                BorderBrush = B("line"),
+                BorderThickness = new Thickness(1),
+                Child = row,
+            };
+        }
+
+        /// <summary>A number on an accent pill (Vellum zone badge): 11 bold, 20 high, 7 px padding.</summary>
+        public static Border Badge(string n) => new()
+        {
+            MinWidth = 20,
+            Height = 20,
+            Padding = new Thickness(7, 0, 7, 0),
+            CornerRadius = new CornerRadius(10),
+            Background = B("accent"),
+            Child = new TextBlock
+            {
+                Text = n, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B("onaccent"),
+                FontFamily = F("CbUiFont"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        /// <summary>A square icon button 32 × 32, 8 px corners, transparent until hovered.</summary>
+        public static Button IconButton(string icon, string name)
+        {
+            var b = new Button
+            {
+                Content = Lucide.Icon(icon, 16, "dim"),
+                Width = 32,
+                Height = 32,
+                Padding = new Thickness(0),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(0),
+            };
+            Paint(b, null, null);
+            ToolTipService.SetToolTip(b, name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
+            return b;
+        }
+
+        /// <summary>Vellum value_row: icon 16 at 0, label 13 dim at 28, the value 13 on the right; 28 high.</summary>
+        public static Grid ValueRow(string? icon, string label, string value, double top, bool mono = false)
+        {
+            var g = new Grid { Height = 28, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, top, 20, 0) };
+            double x = 0;
+            if (icon is not null)
+            {
+                var ic = Lucide.Icon(icon, 16, "dim");
+                ic.HorizontalAlignment = HorizontalAlignment.Left;
+                g.Children.Add(ic);
+                x = 28;
+            }
+            var l = Text(label, 13, "dim");
+            l.Margin = new Thickness(x, 0, 0, 0);
+            g.Children.Add(l);
+            var v = Text(value, 13, font: mono ? "CbMonoFont" : "CbUiFont");
+            v.HorizontalAlignment = HorizontalAlignment.Right;
+            g.Children.Add(v);
+            return g;
+        }
+
+        /// <summary>Places <paramref name="e"/> in a grid cell.</summary>
+        public static T At<T>(T e, int row = 0, int column = 0, int columnSpan = 1) where T : FrameworkElement
+        {
+            Grid.SetRow(e, row);
+            Grid.SetColumn(e, column);
+            if (columnSpan > 1)
+                Grid.SetColumnSpan(e, columnSpan);
+            return e;
+        }
+
+        /// <summary>A grid of fixed rows (a number) and star rows (null), as the Vellum pages stack their cards.</summary>
+        public static Grid Rows(params double?[] heights)
+        {
+            var g = new Grid();
+            foreach (double? h in heights)
+                g.RowDefinitions.Add(new RowDefinition { Height = h is double v ? new GridLength(v) : new GridLength(1, GridUnitType.Star) });
+            return g;
+        }
+
+        /// <summary>A grid of fixed columns (a number) and star columns (null).</summary>
+        public static Grid Columns(params double?[] widths)
+        {
+            var g = new Grid();
+            foreach (double? w in widths)
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = w is double v ? new GridLength(v) : new GridLength(1, GridUnitType.Star) });
+            return g;
         }
 
         /// <summary>A 1 px divider line.</summary>
@@ -240,6 +460,64 @@ namespace AmtPtpControlPanel.WinUI3
             b.Resources["ButtonBorderBrush"] = bd;
             b.Resources["ButtonBorderBrushPointerOver"] = bd;
             b.Resources["ButtonBorderBrushPressed"] = bd;
+        }
+    }
+
+    /// <summary>
+    /// A box that acts on the press itself (not the release) and repaints at once: the parts of a segmented control, a
+    /// chip, the tray icon styles. Fill and Hover are theme tokens (null: transparent / no hover colour). Space and Enter
+    /// press it from the keyboard.
+    /// </summary>
+    internal sealed class Pressable : Grid
+    {
+        /// <summary>What it shows (one element).</summary>
+        public UIElement Child
+        {
+            set
+            {
+                Children.Clear();
+                Children.Add(value);
+            }
+        }
+
+        private string? _fill, _hover;
+        private bool _over;
+
+        public event Action? Pressed;
+
+        public Pressable(string name)
+        {
+            IsTabStop = true;
+            UseSystemFocusVisuals = true;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, name);
+            Background = new SolidColorBrush(Colors.Transparent);
+            PointerEntered += (_, _) => { _over = true; Paint(); };
+            PointerExited += (_, _) => { _over = false; Paint(); };
+            PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                {
+                    e.Handled = true;
+                    Pressed?.Invoke();
+                }
+            };
+            KeyDown += (_, e) =>
+            {
+                if (e.Key is global::Windows.System.VirtualKey.Space or global::Windows.System.VirtualKey.Enter)
+                {
+                    e.Handled = true;
+                    Pressed?.Invoke();
+                }
+            };
+        }
+
+        public string? Fill { set { _fill = value; Paint(); } }
+        public string? Hover { set { _hover = value; Paint(); } }
+
+        private void Paint()
+        {
+            string? token = _over && _hover is not null ? _hover : _fill;
+            Background = token is null ? new SolidColorBrush(Colors.Transparent) : Ui.B(token);
         }
     }
 }

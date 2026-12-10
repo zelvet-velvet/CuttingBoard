@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -36,6 +37,8 @@ internal sealed class ProbeForm : Form
     private readonly Label _scaleLive = new();
     private readonly Label _scaleDetail = new();
     private readonly NumericUpDown _known = new();
+    private TabPage? _scalePage;
+    private Button? _tareButton, _calibrateButton, _recordButton;
     private readonly Label _desktopStatus = new();
     private readonly ListBox _events = new();
     private readonly Timer _paint = new() { Interval = 33 };
@@ -59,11 +62,23 @@ internal sealed class ProbeForm : Form
     private int _swipeDesktopCount;
 
     // 5 · scale: the summed pressure of the touches, averaged over ~0.5 s
-    private readonly int[] _sums = new int[64];
+    // Summed pressure per frame with its time, for the scale's averages (~90 frames a second: 512 is ~5 s).
+    private readonly int[] _sums = new int[512];
+    private readonly long[] _sumTimes = new long[512];
     private int _sumHead, _sumCount, _contactsNow, _paintTicks;
+    private long _aloneSince = -1;   // when the current run of one finger with the button up began
+    // The scale averages 1.5 s of frames: a finger's pressure wobbles by about +-5 units, and the average of many
+    // frames moves far less (and falls between whole units, so finer than the byte's ~2 g steps).
+    private const int ScaleWindowMs = 1500;
+    // Steady: the 1.5 s average stays within this many units for SteadyMs. A locked reading unlocks past LockBreak.
+    private const double SteadyUnits = 1.5, LockBreak = 2.5;
+    private const int SteadyMs = 1000;
+    private readonly Queue<(long T, double Mean)> _means = new();   // the 1.5 s average, 10 times a second
     private double _tare, _gramsPerUnit = LoadCalibration();
     private bool _zeroed;
-    private long _steadySince = -1;
+    private double _locked = double.NaN;   // the weight (units above zero) held on screen once steady
+    // The weight above zero, taken only while one finger rests still: a click on the buttons below (a second
+    // finger, pressing) must not leak into the zero, the calibration or a logged weighing.
     private readonly TextBox _what = new();
     private const string ProbeKey = @"Software\CuttingBoard\Probe";
 
@@ -285,20 +300,34 @@ internal sealed class ProbeForm : Form
     private TabPage BuildScale()
     {
         TabPage page = Page("5 · Scale", out FlowLayoutPanel body);
+        _scalePage = page;
         Live(_scaleLive, 28f, bold: true);
         _scaleLive.Text = "Rest one fingertip on the pad";
         Live(_scaleDetail);
-        var tare = new Button { Text = "Zero again (tare)" };
-        tare.Click += (_, _) => Zero("by hand");
+        var tare = _tareButton = new Button { Text = "Zero again (tare) · F5" };
+        // Clicking presses the pad, so don't zero now: wait for the resting finger to be alone and still again.
+        tare.Click += (_, _) =>
+        {
+            _zeroed = false;
+            _locked = double.NaN;
+            _means.Clear();
+            _log.Event("scale: zero again asked, waiting for one still finger");
+        };
         _known.Minimum = 1;
         _known.Maximum = 5000;
+        _known.DecimalPlaces = 1;
         _known.Value = 100;
         _known.Width = 90;
-        var calibrate = new Button { Text = "Calibrate: this weight is on the pad" };
+        var calibrate = _calibrateButton = new Button { Text = "Calibrate: this weight is on the pad · F6" };
         calibrate.Click += (_, _) =>
         {
-            double net = AverageSum() - _tare;
-            if (!_zeroed || net < 2)
+            double net = _locked;
+            if (_zeroed && double.IsNaN(net))
+            {
+                _log.Event("scale: calibration skipped, the reading is still moving (wait for the lock)");
+                return;
+            }
+            if (!_zeroed || double.IsNaN(net) || net < 2)
             {
                 _log.Event($"scale: calibration skipped, reading {net:0.0} (rest a finger, wait for 0, then put the weight on)");
                 return;
@@ -309,17 +338,28 @@ internal sealed class ProbeForm : Form
         };
         _what.Width = 220;
         _what.PlaceholderText = "what is on it, e.g. phone 187 g";
-        var record = new Button { Text = "Write this weighing to the log" };
+        var record = _recordButton = new Button { Text = "Write this weighing to the log · F7" };
         record.Click += (_, _) =>
         {
-            double net = AverageSum() - _tare;
-            _log.Event($"scale: weighing \"{_what.Text}\": {net:0.0} units" + (_gramsPerUnit > 0 ? $" = {net * _gramsPerUnit:0} g" : "") + $" (zero {_tare:0.0})");
+            double net = _locked;
+            if (_zeroed && double.IsNaN(net))
+            {
+                _log.Event("scale: weighing skipped, the reading is still moving (wait for the lock)");
+                return;
+            }
+            if (!_zeroed || double.IsNaN(net))
+            {
+                _log.Event("scale: weighing skipped, no steady reading yet (one finger resting still)");
+                return;
+            }
+            _log.Event($"scale: weighing \"{_what.Text}\": {net:0.0} units" + (_gramsPerUnit > 0 ? $" = {net * _gramsPerUnit:0.0} g" : "") + $" (zero {_tare:0.0}, wobble ±{Wobble(_log.Ms):0.0})");
         };
         body.Controls.AddRange(new Control[]
         {
             Note("Works like a kitchen scale, with one catch: the trackpad only measures while it feels a finger. "
                + "Rest one fingertip lightly near an edge and keep it still: the scale zeroes itself. Put the item down "
-               + "beside the finger. Lifting the finger resets it."),
+               + "beside the finger. Lifting the finger resets it, so use the keys F5, F6, F7 for the buttons: "
+               + "clicking them on the trackpad would take the finger off."),
             _scaleLive,
             _scaleDetail,
             Row(tare),
@@ -331,10 +371,26 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
+    /// <summary>F5 / F6 / F7 press the scale's buttons, so the resting finger never leaves the pad.</summary>
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (_scalePage is { } page && page.Parent is TabControl t && t.SelectedTab == page)
+        {
+            Button? b = keyData switch { Keys.F5 => _tareButton, Keys.F6 => _calibrateButton, Keys.F7 => _recordButton, _ => null };
+            if (b != null)
+            {
+                b.PerformClick();
+                return true;
+            }
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
     private void Zero(string how)
     {
-        _tare = AverageSum();
+        _tare = WindowMean(_log.Ms);
         _zeroed = true;
+        _locked = double.NaN;
         _log.Event($"scale: zeroed {how} at {_tare:0.0}");
     }
 
@@ -396,9 +452,17 @@ internal sealed class ProbeForm : Form
             if (c.Tip)
                 sum += Math.Max(c.Pressure, 0);
         _sums[_sumHead] = sum;
+        _sumTimes[_sumHead] = now;
         _sumHead = (_sumHead + 1) % _sums.Length;
         _sumCount = Math.Min(_sumCount + 1, _sums.Length);
         _contactsNow = tips;
+        if (tips == 1 && !f.ButtonDown)
+        {
+            if (_aloneSince < 0)
+                _aloneSince = now;
+        }
+        else
+            _aloneSince = -1;
 
         _live.Text = tips == 0
             ? "No finger."
@@ -499,56 +563,101 @@ internal sealed class ProbeForm : Form
         ShowDesktops();
     }
 
-    private double AverageSum()
+    /// <summary>The mean summed pressure over the last ScaleWindowMs.</summary>
+    private double WindowMean(long now)
     {
-        if (_sumCount == 0)
-            return 0;
         double total = 0;
+        int n = 0;
         for (int i = 0; i < _sumCount; i++)
-            total += _sums[i];
-        return total / _sumCount;
+            if (now - _sumTimes[i] <= ScaleWindowMs)
+            {
+                total += _sums[i];
+                n++;
+            }
+        return n == 0 ? 0 : total / n;
     }
 
-    /// <summary>10 times a second: zero itself once the resting finger is steady, then show the weight.</summary>
+    /// <summary>Half the spread of the raw frames in the window: how much the finger wobbles.</summary>
+    private double Wobble(long now)
+    {
+        int lo = int.MaxValue, hi = int.MinValue;
+        for (int i = 0; i < _sumCount; i++)
+            if (now - _sumTimes[i] <= ScaleWindowMs)
+            {
+                lo = Math.Min(lo, _sums[i]);
+                hi = Math.Max(hi, _sums[i]);
+            }
+        return lo > hi ? 0 : (hi - lo) / 2.0;
+    }
+
+    private string Weight(double units, string format) =>
+        _gramsPerUnit > 0 ? (units * _gramsPerUnit).ToString(format) + " g" : units.ToString("0.0") + " units";
+
+    /// <summary>10 times a second: zero itself once the resting finger is steady, then show the weight, locked
+    /// once it has settled (TrackWeight does the same: a result only once the reading holds still).</summary>
     private void ShowScale()
     {
-        double avg = AverageSum();
         long now = _log.Ms;
         if (_contactsNow == 0)
         {
             if (_zeroed)
                 _log.Event("scale: finger lifted, reset");
             _zeroed = false;
-            _steadySince = -1;
+            _locked = double.NaN;
+            _means.Clear();
             _scaleLive.Text = "Rest one fingertip on the pad";
+            _scaleDetail.Text = "";
+            return;
         }
-        else if (!_zeroed)
+        double mean = WindowMean(now);
+        // Clean: the whole window is one finger with the button up (no click mixed in).
+        bool clean = _aloneSince >= 0 && now - _aloneSince >= ScaleWindowMs;
+        if (!clean)
+            _means.Clear();
+        else
+            _means.Enqueue((now, mean));
+        while (_means.Count > 0 && now - _means.Peek().T > SteadyMs)
+            _means.Dequeue();
+        // Steady: a full second of clean averages, all within SteadyUnits.
+        bool steady = false;
+        double settled = mean;
+        if (_means.Count > 0 && now - _means.Peek().T >= SteadyMs - 150)
         {
-            // Steady: the last ~0.5 s stays within 3 units, for 0.8 s.
-            int lo = int.MaxValue, hi = int.MinValue;
-            for (int i = 0; i < _sumCount; i++)
+            double lo = double.MaxValue, hi = double.MinValue, total = 0;
+            foreach (var (_, m) in _means)
             {
-                lo = Math.Min(lo, _sums[i]);
-                hi = Math.Max(hi, _sums[i]);
+                lo = Math.Min(lo, m);
+                hi = Math.Max(hi, m);
+                total += m;
             }
-            if (hi - lo <= 3)
-            {
-                if (_steadySince < 0)
-                    _steadySince = now;
-                if (now - _steadySince >= 800)
-                    Zero("automatically");
-            }
+            steady = hi - lo <= SteadyUnits;
+            settled = total / _means.Count;
+        }
+
+        if (!_zeroed)
+        {
+            if (steady)
+                Zero("automatically");
             else
-                _steadySince = -1;
-            _scaleLive.Text = "Hold the finger still…";
+                _scaleLive.Text = "Hold the finger still…";
         }
         if (_zeroed)
         {
-            double net = Math.Max(avg - _tare, 0);
-            _scaleLive.Text = _gramsPerUnit > 0 ? $"{net * _gramsPerUnit:0} g" : $"{net:0} units";
+            double net = mean - _tare;
+            if (!double.IsNaN(_locked) && clean && Math.Abs(net - _locked) > LockBreak)
+                _locked = double.NaN;   // the weight changed
+            if (double.IsNaN(_locked) && steady)
+                _locked = settled - _tare;
+            if (!double.IsNaN(_locked))
+                _scaleLive.Text = Weight(Math.Max(_locked, 0), "0") + "  ✓";
+            else if (clean)
+                _scaleLive.Text = Weight(Math.Max(net, 0), "0") + "  …";
+            // during a click and just after, the screen keeps what it showed
         }
-        _scaleDetail.Text = $"Reading {avg:0.0} · zero {(_zeroed ? _tare.ToString("0.0") : "–")} · {_contactsNow} touch(es) · "
-                          + (_gramsPerUnit > 0 ? $"{_gramsPerUnit:0.###} g per unit" : "not calibrated (shows units)");
+        _scaleDetail.Text = $"Reading {mean:0.0} (wobble ±{Wobble(now):0.0}) · zero {(_zeroed ? _tare.ToString("0.0") : "–")} · "
+                          + $"{_contactsNow} touch(es) · "
+                          + (_gramsPerUnit > 0 ? $"{_gramsPerUnit:0.###} g per unit" : "not calibrated (shows units)")
+                          + " · ✓ = settled, F6 / F7 take it";
     }
 
     private async Task JumpLater(bool first)

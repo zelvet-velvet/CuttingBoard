@@ -77,6 +77,20 @@ internal sealed unsafe class IconCanvas
     // ------------------------------------------------------------------ output
 
     /// <summary>The canvas as an HICON with real transparency (straight alpha). The caller destroys it.</summary>
+    /// <summary>Premultiplied BGRA bytes, row by row from the top (as WriteableBitmap wants them).</summary>
+    public byte[] ToBgra()
+    {
+        var b = new byte[_size * _size * 4];
+        for (int i = 0; i < _size * _size; i++)
+        {
+            b[i * 4] = (byte)MathF.Round(Math.Clamp(_px[i * 4 + 2], 0, 1) * 255);
+            b[i * 4 + 1] = (byte)MathF.Round(Math.Clamp(_px[i * 4 + 1], 0, 1) * 255);
+            b[i * 4 + 2] = (byte)MathF.Round(Math.Clamp(_px[i * 4], 0, 1) * 255);
+            b[i * 4 + 3] = (byte)MathF.Round(Math.Clamp(_px[i * 4 + 3], 0, 1) * 255);
+        }
+        return b;
+    }
+
     public IntPtr ToIcon()
     {
         IntPtr dc = Native.CreateCompatibleDC(IntPtr.Zero);

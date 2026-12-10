@@ -17,27 +17,28 @@ using Windows.UI;
 namespace AmtPtpControlPanel.WinUI3
 {
     /// <summary>
-    /// Draws the trackpad and every contact on it, live: one soft spot per contact, in the
-    /// size, shape and angle that the trackpad measures. Palms are drawn in a warm color,
+    /// Draws the trackpad and every contact on it, live, as in the Vellum screens (gen_screens.py finger()):
+    /// a solid disc per finger in the size, shape and angle the trackpad measures, with a thin ring around it
+    /// that widens the harder the finger presses. Hovering fingers are only an outline, palms a faint disc,
     /// and the pad lights up while the button is clicked.
     /// </summary>
     public sealed class TrackpadLiveView : Grid
     {
-        private const double MaxPadWidth = 520;
-        private const double ShadowSpread = 16;
+        private const double MaxPadWidth = 1200;
         private const double DefaultContactMm = 9;
         private const double MinContactMm = 9;
-        private const double GlowMm = 8;
+        private const double DotMm = 11;          // a finger's dot when contact size is off
+        private const double RingGapMm = 1.5;     // ring just outside the disc at a light touch
+        private const double RingPressMm = 5;     // and this much further out at full pressure
 
         // A fixed blue for fingers and orange for palms, so the two are always easy to
         // tell apart, whatever the accent color is.
         private static readonly Color FingerColorOnWhite = Color.FromArgb(255, 0x0A, 0x84, 0xFF);
         private static readonly Color FingerColorOnBlack = Color.FromArgb(255, 0x40, 0x9C, 0xFF);
-        private static readonly Color PalmColor = Color.FromArgb(255, 0xFF, 0x9F, 0x0A);
+        private static readonly Color DefaultPalmColor = Color.FromArgb(255, 0xFF, 0x9F, 0x0A);
 
         private readonly TouchpadReader _reader = new TouchpadReader();
         private readonly Grid _stage = new Grid();
-        private readonly Border[] _shadowLayers = new Border[8];
         private readonly Border _pad = new Border();
         private readonly Border _highlight = new Border();
         private readonly Canvas _touchLayer = new Canvas();
@@ -62,25 +63,17 @@ namespace AmtPtpControlPanel.WinUI3
         private bool _darkPad;
         private bool _showDetails;
         private Color _fingerColor;
+        private Color _palmColor = DefaultPalmColor;
+        private Color? _themeFinger, _themePalm;
+        private bool _showHint = true;
 
         public TrackpadLiveView()
         {
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            // A few stacked, slightly larger rounded rectangles make a soft shadow.
+            // No shadow: like the Vellum screens, the pad is set off from the card by its 1 px edge.
             _stage.HorizontalAlignment = HorizontalAlignment.Center;
-            _stage.Padding = new Thickness(ShadowSpread);
-            for (int i = 0; i < _shadowLayers.Length; i++)
-            {
-                _shadowLayers[i] = new Border
-                {
-                    IsHitTestVisible = false,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                };
-                _stage.Children.Add(_shadowLayers[i]);
-            }
 
             Grid surface = new Grid();
             surface.Children.Add(_highlight);
@@ -131,6 +124,52 @@ namespace AmtPtpControlPanel.WinUI3
             ApplyPadStyle();
             ApplyLocalization();
         }
+
+        /// <summary>Every frame from the trackpad, after the view has taken it.</summary>
+        public event Action<TouchFrame>? Frame;
+
+        /// <summary>The "Touch the trackpad" line in the empty pad. Off, only a read error still shows there.</summary>
+        public bool ShowHint
+        {
+            get => _showHint;
+            set
+            {
+                _showHint = value;
+                ApplyLocalization();
+            }
+        }
+
+        /// <summary>Colours for fingers and palms from the app's theme; null keeps the built-in blue and orange.</summary>
+        public void SetTouchColors(Color? finger, Color? palm)
+        {
+            _themeFinger = finger;
+            _themePalm = palm;
+            ApplyPadStyle();
+        }
+
+        /// <summary>Draw each finger in the size, shape and angle the trackpad measures; off, a round dot of one size.</summary>
+        public bool ShowContactSize { get; set; } = true;
+
+        /// <summary>Draw the ring that moves out the harder a finger presses.</summary>
+        public bool ShowPressure { get; set; } = true;
+
+        /// <summary>Draw palms resting on the pad.</summary>
+        public bool ShowPalms { get; set; } = true;
+
+        /// <summary>Size the pad to the view's height as well as its width (the view is stretched in a fixed box).</summary>
+        public bool FitHeight
+        {
+            get => _fitHeight;
+            set
+            {
+                // The pad row takes the view's height and the pad sits in its middle.
+                _fitHeight = value;
+                RowDefinitions[0].Height = value ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+                _stage.VerticalAlignment = value ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+            }
+        }
+
+        private bool _fitHeight;
 
         /// <summary>Show fingers that hover just above the surface, faintly.</summary>
         public bool ShowHover { get; set; } = true;
@@ -204,11 +243,12 @@ namespace AmtPtpControlPanel.WinUI3
         {
             _hint.Text = _readError
                 ? T("LiveView.Error", "Could not read the trackpad.")
-                : T("LiveView.Hint", "Touch the trackpad");
+                : _showHint ? T("LiveView.Hint", "Touch the trackpad") : "";
         }
 
         private void OnFrame(TouchFrame frame)
         {
+            Frame?.Invoke(frame);
             _lastFrame = Now;
             _buttonDown = frame.ButtonDown;
 
@@ -285,14 +325,13 @@ namespace AmtPtpControlPanel.WinUI3
                 Spot s = pair.Value;
                 TouchContact c = s.Target;
                 bool present = s.Seen && !stale;
-                double targetOpacity = !present ? 0 : c.Tip ? 1 : ShowHover ? 0.3 : 0;
+                double targetOpacity = !present || (c.IsPalm && !ShowPalms) ? 0 : c.Tip ? 1 : ShowHover ? 0.6 : 0;
 
-                // The measured contact plus a soft glow around it, a little larger the
-                // harder it presses.
+                // The disc is the measured contact; the ring sits outside it, further out the harder it presses.
                 double press = c.Pressure > 0 ? Math.Min(c.Pressure / 200.0, 1.0) : 0;
-                double grow = 1.15 + 0.25 * press;
-                double targetMajor = Math.Max(c.MajorMm > 0 ? c.MajorMm : DefaultContactMm, MinContactMm) * grow + GlowMm;
-                double targetMinor = Math.Max(c.MinorMm > 0 ? c.MinorMm : DefaultContactMm, MinContactMm) * grow + GlowMm;
+                double targetMajor = ShowContactSize ? Math.Max(c.MajorMm > 0 ? c.MajorMm : DefaultContactMm, MinContactMm) : DotMm;
+                double targetMinor = ShowContactSize ? Math.Max(c.MinorMm > 0 ? c.MinorMm : DefaultContactMm, MinContactMm) : DotMm;
+                double targetAngle = ShowContactSize ? c.AngleDeg : 0;
 
                 if (!s.Initialized)
                 {
@@ -300,7 +339,8 @@ namespace AmtPtpControlPanel.WinUI3
                     s.Y = c.Y;
                     s.Major = targetMajor * 0.6;
                     s.Minor = targetMinor * 0.6;
-                    s.Angle = c.AngleDeg;
+                    s.Angle = targetAngle;
+                    s.Press = press;
                     s.Initialized = true;
                 }
 
@@ -310,17 +350,17 @@ namespace AmtPtpControlPanel.WinUI3
                     s.Y += (c.Y - s.Y) * follow;
                     s.Major += (targetMajor - s.Major) * reshape;
                     s.Minor += (targetMinor - s.Minor) * reshape;
+                    s.Press += (press - s.Press) * reshape;
 
                     // The axes repeat every 180 degrees, so take the short way round.
-                    double turn = c.AngleDeg - s.Angle;
+                    double turn = targetAngle - s.Angle;
                     turn -= 180 * Math.Round(turn / 180);
                     s.Angle += turn * reshape;
                 }
                 else
                 {
-                    // A lifted finger spreads out a little while it fades away.
-                    s.Major += s.Major * 0.5 * dt;
-                    s.Minor += s.Minor * 0.5 * dt;
+                    // A lifted finger's ring widens a little while it fades away.
+                    s.Press += 1.5 * dt;
                 }
 
                 double fade = 1 - Math.Exp(-dt * (targetOpacity > s.Opacity ? 18 : 7));
@@ -333,20 +373,25 @@ namespace AmtPtpControlPanel.WinUI3
                 }
 
                 bool palm = c.IsPalm;
-                if (s.Palm != palm)
+                bool hover = !c.Tip;
+                if (s.Palm != palm || s.Hover != hover)
                 {
-                    s.SetColor(palm ? PalmColor : _fingerColor);
                     s.Palm = palm;
+                    s.Hover = hover;
+                    s.Ring = null;
+                }
+                bool ring = ShowPressure && !palm && !hover;
+                if (s.Ring != ring)
+                {
+                    s.SetLook(palm ? _palmColor : _fingerColor, palm, hover, ring);
+                    s.Ring = ring;
                 }
 
-                double width = s.Minor * pxPerMm;
-                double height = s.Major * pxPerMm;
-                s.Shape.Width = width;
-                s.Shape.Height = height;
+                s.Layout(s.Minor * pxPerMm, s.Major * pxPerMm, ring ? (RingGapMm + RingPressMm * s.Press) * pxPerMm : 0);
                 s.Shape.Opacity = s.Opacity;
                 s.Rotation.Angle = s.Angle;
-                Canvas.SetLeft(s.Shape, s.X * _padWidth - width / 2);
-                Canvas.SetTop(s.Shape, s.Y * _padHeight - height / 2);
+                Canvas.SetLeft(s.Shape, s.X * _padWidth - s.Shape.Width / 2);
+                Canvas.SetTop(s.Shape, s.Y * _padHeight - s.Shape.Height / 2);
 
                 if (s.Opacity > 0.05)
                     anyVisible = true;
@@ -406,11 +451,14 @@ namespace AmtPtpControlPanel.WinUI3
 
         private void UpdatePadSize()
         {
-            double available = ActualWidth - 2 * ShadowSpread;
+            double available = ActualWidth;
             if (available <= 0)
                 return;
 
             double width = Math.Min(available, MaxPadWidth);
+            // Inside a box of fixed height (the Overview's card), fit its height too.
+            if (FitHeight && ActualHeight > 0)
+                width = Math.Min(width, ActualHeight * _surfaceWidthMm / _surfaceHeightMm);
             double height = width * _surfaceHeightMm / _surfaceWidthMm;
             if (Math.Abs(width - _padWidth) < 0.5 && Math.Abs(height - _padHeight) < 0.5)
                 return;
@@ -428,16 +476,6 @@ namespace AmtPtpControlPanel.WinUI3
             _clickGlow.CornerRadius = new CornerRadius(radius);
             _touchLayer.Width = width;
             _touchLayer.Height = height;
-
-            for (int i = 0; i < _shadowLayers.Length; i++)
-            {
-                double spread = (i + 1) * ShadowSpread / _shadowLayers.Length;
-                Border layer = _shadowLayers[i];
-                layer.Width = width + 2 * spread;
-                layer.Height = height + 2 * spread;
-                layer.CornerRadius = new CornerRadius(radius + spread);
-                layer.RenderTransform = new TranslateTransform { Y = spread * 0.4 };
-            }
 
             _clipGeometry.Size = new Vector2((float)width, (float)height);
             _clipGeometry.CornerRadius = new Vector2((float)radius, (float)radius);
@@ -457,7 +495,7 @@ namespace AmtPtpControlPanel.WinUI3
                     new GradientStop { Offset = 1, Color = dark ? Color.FromArgb(255, 0x1E, 0x1E, 0x21) : Color.FromArgb(255, 0xEA, 0xEA, 0xED) },
                 },
             };
-            _pad.BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(255, 0x0A, 0x0A, 0x0C) : Color.FromArgb(255, 0xCC, 0xCC, 0xD1));
+            _pad.BorderBrush = new SolidColorBrush(dark ? Color.FromArgb(255, 0x4A, 0x4A, 0x4E) : Color.FromArgb(255, 0xCC, 0xCC, 0xD1));
 
             // A thin light edge along the top, like the bevel of the real glass.
             _highlight.BorderBrush = new LinearGradientBrush
@@ -473,16 +511,13 @@ namespace AmtPtpControlPanel.WinUI3
 
             _hint.Foreground = new SolidColorBrush(dark ? Color.FromArgb(0x80, 255, 255, 255) : Color.FromArgb(0x66, 0, 0, 0));
 
-            byte shadowAlpha = ActualTheme == ElementTheme.Dark ? (byte)14 : (byte)5;
-            foreach (Border layer in _shadowLayers)
-                layer.Background = new SolidColorBrush(Color.FromArgb(shadowAlpha, 0, 0, 0));
-
-            _fingerColor = dark ? FingerColorOnBlack : FingerColorOnWhite;
+            _fingerColor = _themeFinger ?? (dark ? FingerColorOnBlack : FingerColorOnWhite);
+            _palmColor = _themePalm ?? DefaultPalmColor;
             _clickGlow.BorderBrush = new SolidColorBrush(WithAlpha(_fingerColor, 0.55));
             _clickGlow.Background = new SolidColorBrush(WithAlpha(_fingerColor, dark ? 0.12 : 0.07));
 
             foreach (Spot spot in _spots.Values)
-                spot.Palm = null; // recolor on the next frame
+                spot.Palm = null; // restyle on the next frame
         }
 
         private static Color WithAlpha(Color color, double alpha) =>
@@ -490,19 +525,25 @@ namespace AmtPtpControlPanel.WinUI3
 
         private sealed class Spot
         {
-            public readonly Ellipse Shape = new Ellipse { IsHitTestVisible = false };
+            // Disc and ring share one box, rotated together to the contact's angle.
+            public readonly Grid Shape = new Grid { IsHitTestVisible = false };
             public readonly RotateTransform Rotation = new RotateTransform();
+            private readonly Ellipse _disc = new Ellipse();
+            private readonly Ellipse _ring = new Ellipse { StrokeThickness = 1.5 };
 
             public TouchContact Target;
             public bool Seen;
             public bool Initialized;
             public bool? Palm;
+            public bool Hover;
+            public bool? Ring;
             public int Number;
             public double X;
             public double Y;
             public double Major;
             public double Minor;
             public double Angle;
+            public double Press;
             public double Opacity;
 
             public Spot()
@@ -510,23 +551,32 @@ namespace AmtPtpControlPanel.WinUI3
                 Shape.Opacity = 0;
                 Shape.RenderTransform = Rotation;
                 Shape.RenderTransformOrigin = new Point(0.5, 0.5);
+                _disc.HorizontalAlignment = _ring.HorizontalAlignment = HorizontalAlignment.Center;
+                _disc.VerticalAlignment = _ring.VerticalAlignment = VerticalAlignment.Center;
+                Shape.Children.Add(_ring);
+                Shape.Children.Add(_disc);
             }
 
-            public void SetColor(Color color)
+            /// <summary>Vellum finger(): a finger is a solid disc (90 %) with a ring (60 %); a palm a faint disc
+            /// (30 %), no ring; a hovering finger only the disc's outline.</summary>
+            public void SetLook(Color color, bool palm, bool hover, bool ring)
             {
-                // RadialGradientBrush does not redraw when the color of one of its stops
-                // changes, so build a new brush instead. Bright in the middle and fading
-                // out to nothing at the edge.
-                Shape.Fill = new RadialGradientBrush
-                {
-                    GradientStops =
-                    {
-                        new GradientStop { Offset = 0, Color = WithAlpha(color, 0.85) },
-                        new GradientStop { Offset = 0.38, Color = WithAlpha(color, 0.55) },
-                        new GradientStop { Offset = 0.72, Color = WithAlpha(color, 0.16) },
-                        new GradientStop { Offset = 1, Color = WithAlpha(color, 0) },
-                    },
-                };
+                _disc.Fill = hover ? null : new SolidColorBrush(WithAlpha(color, palm ? 0.3 : 0.9));
+                _disc.Stroke = hover ? new SolidColorBrush(WithAlpha(color, 0.9)) : null;
+                _disc.StrokeThickness = 1.5;
+                _ring.Stroke = new SolidColorBrush(WithAlpha(color, 0.6));
+                _ring.Visibility = ring ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            /// <summary>Disc size in pixels, and how far outside it the ring sits.</summary>
+            public void Layout(double width, double height, double ringGap)
+            {
+                _disc.Width = width;
+                _disc.Height = height;
+                _ring.Width = width + 2 * ringGap;
+                _ring.Height = height + 2 * ringGap;
+                Shape.Width = _ring.Width;
+                Shape.Height = _ring.Height;
             }
         }
     }

@@ -15,6 +15,8 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <ApplicationIcon>Resources\Icon1.ico</ApplicationIcon>
+    <!-- The agent's battery reader is linked in (below) and uses pointers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +27,17 @@
   <ItemGroup>
     <EmbeddedResource Include="AmtPtpControlPanel.Localization.xml" LogicalName="AmtPtpControlPanel.WinUI3.AmtPtpControlPanel.Localization.xml" />
     <EmbeddedResource Include="Resources\Icon1.ico" LogicalName="AmtPtpControlPanel.WinUI3.Icon1.ico" />
+  </ItemGroup>
+
+  <!-- One battery reader for both programs: the agent's, linked in, not copied. -->
+  <ItemGroup>
+    <Compile Include="..\CuttingBoard.Agent\Battery.cs" Link="Shared\Battery.cs" />
+    <Compile Include="..\CuttingBoard.Agent\Native.cs" Link="Shared\Native.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Lucide icon font (ISC licence, shipped beside it). -->
+    <Content Include="Resources\Fonts\lucide.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Resources\Fonts\LUCIDE-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

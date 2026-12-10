@@ -33,7 +33,7 @@ namespace AmtPtpControlPanel.WinUI3
         // tell apart, whatever the accent color is.
         private static readonly Color FingerColorOnWhite = Color.FromArgb(255, 0x0A, 0x84, 0xFF);
         private static readonly Color FingerColorOnBlack = Color.FromArgb(255, 0x40, 0x9C, 0xFF);
-        private static readonly Color PalmColor = Color.FromArgb(255, 0xFF, 0x9F, 0x0A);
+        private static readonly Color DefaultPalmColor = Color.FromArgb(255, 0xFF, 0x9F, 0x0A);
 
         private readonly TouchpadReader _reader = new TouchpadReader();
         private readonly Grid _stage = new Grid();
@@ -62,6 +62,9 @@ namespace AmtPtpControlPanel.WinUI3
         private bool _darkPad;
         private bool _showDetails;
         private Color _fingerColor;
+        private Color _palmColor = DefaultPalmColor;
+        private Color? _themeFinger, _themePalm;
+        private bool _showHint = true;
 
         public TrackpadLiveView()
         {
@@ -130,6 +133,28 @@ namespace AmtPtpControlPanel.WinUI3
 
             ApplyPadStyle();
             ApplyLocalization();
+        }
+
+        /// <summary>Every frame from the trackpad, after the view has taken it.</summary>
+        public event Action<TouchFrame>? Frame;
+
+        /// <summary>The "Touch the trackpad" line in the empty pad. Off, only a read error still shows there.</summary>
+        public bool ShowHint
+        {
+            get => _showHint;
+            set
+            {
+                _showHint = value;
+                ApplyLocalization();
+            }
+        }
+
+        /// <summary>Colours for fingers and palms from the app's theme; null keeps the built-in blue and orange.</summary>
+        public void SetTouchColors(Color? finger, Color? palm)
+        {
+            _themeFinger = finger;
+            _themePalm = palm;
+            ApplyPadStyle();
         }
 
         /// <summary>Show fingers that hover just above the surface, faintly.</summary>
@@ -204,11 +229,12 @@ namespace AmtPtpControlPanel.WinUI3
         {
             _hint.Text = _readError
                 ? T("LiveView.Error", "Could not read the trackpad.")
-                : T("LiveView.Hint", "Touch the trackpad");
+                : _showHint ? T("LiveView.Hint", "Touch the trackpad") : "";
         }
 
         private void OnFrame(TouchFrame frame)
         {
+            Frame?.Invoke(frame);
             _lastFrame = Now;
             _buttonDown = frame.ButtonDown;
 
@@ -335,7 +361,7 @@ namespace AmtPtpControlPanel.WinUI3
                 bool palm = c.IsPalm;
                 if (s.Palm != palm)
                 {
-                    s.SetColor(palm ? PalmColor : _fingerColor);
+                    s.SetColor(palm ? _palmColor : _fingerColor);
                     s.Palm = palm;
                 }
 
@@ -477,7 +503,8 @@ namespace AmtPtpControlPanel.WinUI3
             foreach (Border layer in _shadowLayers)
                 layer.Background = new SolidColorBrush(Color.FromArgb(shadowAlpha, 0, 0, 0));
 
-            _fingerColor = dark ? FingerColorOnBlack : FingerColorOnWhite;
+            _fingerColor = _themeFinger ?? (dark ? FingerColorOnBlack : FingerColorOnWhite);
+            _palmColor = _themePalm ?? DefaultPalmColor;
             _clickGlow.BorderBrush = new SolidColorBrush(WithAlpha(_fingerColor, 0.55));
             _clickGlow.Background = new SolidColorBrush(WithAlpha(_fingerColor, dark ? 0.12 : 0.07));
 

@@ -1,0 +1,25 @@
+<!-- CuttingBoard's colour tokens and fonts, as in the Vellum screens. One brush per token (Cb<Token>Brush); the values
+     here are the default theme, Ink, and Themes.Apply recolours them for the others (Themes.cs). -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <SolidColorBrush x:Key="CbPaperBrush" Color="#0B0B0C" />
+    <SolidColorBrush x:Key="CbTileBrush" Color="#202021" />
+    <SolidColorBrush x:Key="CbLineBrush" Color="#545455" />
+    <SolidColorBrush x:Key="CbDividerBrush" Color="#464647" />
+    <SolidColorBrush x:Key="CbEdgeBrush" Color="#6A6A6A" />
+    <SolidColorBrush x:Key="CbTextBrush" Color="#F5F5F5" />
+    <SolidColorBrush x:Key="CbDimBrush" Color="#9A9A9C" />
+    <SolidColorBrush x:Key="CbLoudBrush" Color="#FF6B5E" />
+    <SolidColorBrush x:Key="CbAccentBrush" Color="#F5F5F5" />
+    <SolidColorBrush x:Key="CbOnAccentBrush" Color="#0B0B0C" />
+    <SolidColorBrush x:Key="CbGoodBrush" Color="#6FCF97" />
+    <SolidColorBrush x:Key="CbWarnBrush" Color="#F2994A" />
+    <SolidColorBrush x:Key="CbSelectionBrush" Color="#313132" />
+
+    <!-- Vellum's fonts: ui (text), display (page titles), mono (numbers). -->
+    <FontFamily x:Key="CbUiFont">Segoe UI Variable Text</FontFamily>
+    <FontFamily x:Key="CbDisplayFont">Segoe UI Variable Display</FontFamily>
+    <FontFamily x:Key="CbMonoFont">Cascadia Mono, Consolas</FontFamily>
+</ResourceDictionary>

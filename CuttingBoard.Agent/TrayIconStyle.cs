@@ -56,7 +56,11 @@ internal static class TrayIconStyle
     /// at 16-20 px a number is hard to read (the tooltip has the exact %). Every style is the trackpad's shape filling
     /// the square edge to edge. Nothing thinner than 1.5 units (2 px at 125 %): frames 1.5, the U trace 2.5; any level
     /// mark is at least 2 units, so 5 % still shows.</summary>
-    public static IntPtr Draw(char style, int? level, bool lightTaskbar, int size)
+    public static IntPtr Draw(char style, int? level, bool lightTaskbar, int size) =>
+        Render(style, level, lightTaskbar, size).ToIcon();
+
+    /// <summary>The icon's pixels, for the settings app's picker as well as the tray.</summary>
+    public static IconCanvas Render(char style, int? level, bool lightTaskbar, int size)
     {
         Palette p = lightTaskbar ? Light : Dark;
         uint col = level is not int v ? p.Dim : v > 20 ? p.Fg : v >= 10 ? p.Warn : p.Loud;
@@ -102,7 +106,7 @@ internal static class TrayIconStyle
                     c.FillRoundRect(2.5f, 4, MathF.Max(11 * frac, 2), 8, 1.1f, col);
                 break;
         }
-        return c.ToIcon();
+        return c;
     }
 
     /// <summary>The Magic Trackpad's outline (160 x 115 mm: wider than tall) filling the square, 1.5 unit stroke.</summary>

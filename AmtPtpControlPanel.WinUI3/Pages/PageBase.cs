@@ -36,6 +36,75 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Content = root;
         }
 
+        /// <summary>Opens another page by its key (set by the window): Add gesture opens Record gesture.</summary>
+        public static Action<string>? Go;
+
+        /// <summary>
+        /// A drawing of the trackpad (Vellum trackpad()): the surface 532 × 382 (160 × 114.9 mm), paper, a line outline,
+        /// 14 px corners, with <paramref name="content"/> drawn on it in those units, scaled to fit its room.
+        /// </summary>
+        public static Viewbox Pad(UIElement content)
+        {
+            var g = new Grid { Width = PadW, Height = PadH };
+            g.Children.Add(new Border { Background = Ui.B("paper"), BorderBrush = Ui.B("line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14) });
+            g.Children.Add(content);
+            return new Viewbox { Child = g, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform, StretchDirection = StretchDirection.Both };
+        }
+
+        public const double PadW = 532, PadH = 382;
+
+        /// <summary>
+        /// A card with the trackpad (Vellum zn-map, np-preview, as the Overview): head 68, the pad 20 from the sides
+        /// and 16 above the divider, then a 65 high strip with <paramref name="left"/> and <paramref name="right"/>,
+        /// 16 from the edges (null strip: the pad goes down to 20 from the bottom).
+        /// </summary>
+        public static Border PadCard(string title, string sub, UIElement pad, FrameworkElement? left, FrameworkElement? right,
+                                     FrameworkElement? headRight = null, bool divider = true)
+        {
+            var g = Ui.Rows(68, null, left is null && right is null ? 20 : divider ? 65 : 68);
+            Ui.CardHead(g, title, sub);
+            if (headRight is not null)
+            {
+                headRight.HorizontalAlignment = HorizontalAlignment.Right;
+                headRight.VerticalAlignment = VerticalAlignment.Top;
+                headRight.Margin = new Thickness(0, 20, 20, 0);
+                g.Children.Add(headRight);
+            }
+            var padHost = new Grid { Margin = new Thickness(20, 0, 20, 16) };
+            padHost.Children.Add(pad);
+            g.Children.Add(Ui.At(padHost, 1));
+            if (left is not null || right is not null)
+            {
+                if (divider)
+                    g.Children.Add(Ui.At(Ui.Divider(new Thickness(20, 0, 20, 0)), 2));
+                foreach (var (e, h) in new[] { (left, HorizontalAlignment.Left), (right, HorizontalAlignment.Right) })
+                {
+                    if (e is null)
+                        continue;
+                    // each side in a 32 high box, centred in it, so a plain text lines up with the controls
+                    e.VerticalAlignment = VerticalAlignment.Center;
+                    var box = new Grid { Height = 32, HorizontalAlignment = h, VerticalAlignment = VerticalAlignment.Bottom };
+                    box.Children.Add(e);
+                    // with the divider 16 from the edges (as the Overview); without, 20 (Vellum rc-takes, rc-again)
+                    double m = divider ? 16 : 20;
+                    box.Margin = new Thickness(h == HorizontalAlignment.Left ? m : 0, 0, h == HorizontalAlignment.Right ? m : 0, m);
+                    g.Children.Add(Ui.At(box, 2));
+                }
+            }
+            return Ui.Card(g);
+        }
+
+        /// <summary>The page's two columns beside a pad (Vellum, 2026-12-10): the pad card, 16, a 300 wide column.</summary>
+        protected void TwoColumns(UIElement left, UIElement right)
+        {
+            Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+            Body.Children.Add(left);
+            Grid.SetColumn((FrameworkElement)right, 2);
+            Body.Children.Add(right);
+        }
+
         protected string Subtitle
         {
             set => _subtitle.Text = value;

@@ -33,6 +33,8 @@
   <ItemGroup>
     <Compile Include="..\CuttingBoard.Agent\Battery.cs" Link="Shared\Battery.cs" />
     <Compile Include="..\CuttingBoard.Agent\Native.cs" Link="Shared\Native.cs" />
+    <Compile Include="..\CuttingBoard.Agent\IconCanvas.cs" Link="Shared\IconCanvas.cs" />
+    <Compile Include="..\CuttingBoard.Agent\TrayIconStyle.cs" Link="Shared\TrayIconStyle.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Lucide icon font (ISC licence, shipped beside it). -->

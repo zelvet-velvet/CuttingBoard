@@ -253,8 +253,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         internal void ShowDevice(BatteryReading r)
         {
             Subtitle = DeviceStatus.Connected(r)
-                ? $"Magic Trackpad 2 · connected over {DeviceStatus.ConnectionName(r)}"
-                : "Magic Trackpad 2 · not connected";
+                ? $"Magic Trackpad 2, connected over {DeviceStatus.ConnectionName(r)}"
+                : "Magic Trackpad 2, not connected";
         }
     }
 }

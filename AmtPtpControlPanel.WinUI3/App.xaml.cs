@@ -31,8 +31,8 @@ namespace AmtPtpControlPanel.WinUI3
         {
             // The redesigned window (Phase 3). The upstream panel (MainWindow) stays in the project until its
             // driver settings move to the new pages.
-            // Ink is the default theme; the Settings page will let the user pick another.
-            Themes.Apply(Themes.Default);
+            // The theme picked in Settings (Ink until one is picked).
+            Themes.Apply(Themes.Saved);
             var window = new ShellWindow();
 
             PlaceOnCursorMonitor(window);

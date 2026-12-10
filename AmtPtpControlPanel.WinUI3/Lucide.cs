@@ -19,6 +19,12 @@ namespace AmtPtpControlPanel.WinUI3
             ["hand"] = 0xe1d7, ["layout-dashboard"] = 0xe1c1, ["layout-grid"] = 0xe0ff,
             ["mouse-pointer-click"] = 0xe120, ["move"] = 0xe121, ["pointer"] = 0xe1e8, ["settings"] = 0xe154,
             ["slice"] = 0xe2f0, ["touchpad"] = 0xe449, ["usb"] = 0xe356,
+            ["battery-warning"] = 0xe3ac, ["check"] = 0xe06c, ["chevron-down"] = 0xe06d, ["circle-check"] = 0xe226,
+            ["circle-dot"] = 0xe345, ["delete"] = 0xe0ae, ["external-link"] = 0xe0b9, ["panel-bottom"] = 0xe42c,
+            ["pencil"] = 0xe1f9, ["play"] = 0xe13c, ["plus"] = 0xe13d, ["power"] = 0xe140, ["repeat"] = 0xe146,
+            ["rotate-ccw"] = 0xe148, ["shield"] = 0xe158, ["shrink"] = 0xe220, ["spline"] = 0xe38b, ["target"] = 0xe180,
+            ["timer"] = 0xe1e0, ["trash-2"] = 0xe18e, ["toggle-left"] = 0xe18b, ["toggle-right"] = 0xe18c, ["vibrate"] = 0xe223,
+            ["volume-x"] = 0xe1ac, ["weight"] = 0xe530, ["zap"] = 0xe1b4,
         };
 
         public static string Glyph(string name) => char.ConvertFromUtf32(CodePoints[name]);

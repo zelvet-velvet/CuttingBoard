@@ -42,6 +42,24 @@ namespace AmtPtpControlPanel.WinUI3
                     brush.Color = Parse(hex);
         }
 
+        /// <summary>The theme the user picked (Settings), saved per user; Ink until one is picked.</summary>
+        public static string Saved
+        {
+            get
+            {
+                using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\CuttingBoard");
+                return k?.GetValue("Theme") is string s && All.ContainsKey(s) ? s : Default;
+            }
+            set
+            {
+                using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\CuttingBoard");
+                k.SetValue("Theme", value, Microsoft.Win32.RegistryValueKind.String);
+            }
+        }
+
+        /// <summary>A brush of one token of a theme that may not be the current one (the Settings theme tiles).</summary>
+        public static SolidColorBrush Brush(string theme, string token) => new(Parse(All[theme][token]));
+
         public static bool IsDark => Luminance(Color("paper")) < 0.5;
 
         public static Color Color(string token) => Parse(All[Current][token]);
@@ -60,7 +78,7 @@ namespace AmtPtpControlPanel.WinUI3
             return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
         }
 
-        private static double Luminance(Color c)
+        public static double Luminance(Color c)
         {
             static double Ch(byte v)
             {

@@ -136,6 +136,83 @@ namespace AmtPtpControlPanel.WinUI3
             return g;
         }
 
+        /// <summary>
+        /// A chip the user turns on and off (Vellum Overview, ov-show): 32 high, 14 px padding, fully rounded. On: the
+        /// selection fill, a line outline, text colour; off: an edge outline, dim text.
+        /// </summary>
+        public static Button Chip(string label, bool on, Action<bool> changed)
+        {
+            var b = new Button
+            {
+                Height = 32,
+                Padding = new Thickness(14, 0, 14, 0),
+                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(1),
+            };
+            void Draw()
+            {
+                b.Content = Text(label, 13, on ? "text" : "dim");
+                Paint(b, on ? "selection" : null, on ? "line" : "edge");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, $"{label}: {(on ? "on" : "off")}");
+            }
+            b.Click += (_, _) =>
+            {
+                on = !on;
+                Draw();
+                changed(on);
+            };
+            Draw();
+            return b;
+        }
+
+        /// <summary>A toggle the user flips: Toggle's look, redrawn on each click, with <paramref name="changed"/> told.</summary>
+        public static Grid Switch(bool on, Action<bool> changed)
+        {
+            var host = new Grid { Width = 36, Height = 20, Background = new SolidColorBrush(Colors.Transparent) };
+            void Draw()
+            {
+                host.Children.Clear();
+                host.Children.Add(Toggle(on));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(host, on ? "On" : "Off");
+            }
+            host.Tapped += (_, _) =>
+            {
+                on = !on;
+                Draw();
+                changed(on);
+            };
+            Draw();
+            return host;
+        }
+
+        /// <summary>
+        /// Vellum settings_card rows: 56 high from y 48 (under a title) or 0, a divider on top from x 20 (not on the
+        /// first row without a title), icon 18 at 20, label 14 at 52 (20 without an icon), control 20 from the right.
+        /// </summary>
+        public static Grid SettingRow(int index, bool titled, string label, string? icon, FrameworkElement control)
+        {
+            var row = new Grid { Height = 56, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, (titled ? 48 : 0) + index * 56, 0, 0) };
+            if (index > 0 || titled)
+                row.Children.Add(Divider(new Thickness(20, 0, 0, 0)));
+            double x = 20;
+            if (icon is not null)
+            {
+                var ic = Lucide.Icon(icon, 18, "dim");
+                ic.HorizontalAlignment = HorizontalAlignment.Left;
+                ic.Margin = new Thickness(20, 0, 0, 0);
+                row.Children.Add(ic);
+                x = 52;
+            }
+            var t = Text(label, 14);
+            t.Margin = new Thickness(x, 0, 0, 0);
+            row.Children.Add(t);
+            control.HorizontalAlignment = HorizontalAlignment.Right;
+            control.VerticalAlignment = VerticalAlignment.Center;
+            control.Margin = new Thickness(0, 0, 20, 0);
+            row.Children.Add(control);
+            return row;
+        }
+
         /// <summary>A 1 px divider line.</summary>
         public static Border Divider(Thickness margin) => new()
         {

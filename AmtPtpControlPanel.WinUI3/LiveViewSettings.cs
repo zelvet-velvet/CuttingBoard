@@ -28,6 +28,27 @@ namespace AmtPtpControlPanel.WinUI3
             set => Write("LiveViewShowDetails", value ? 1 : 0);
         }
 
+        /// <summary>Fingers drawn in the size and shape the trackpad measures; off, every finger is the same round dot.</summary>
+        public static bool ShowContactSize
+        {
+            get => Read("LiveViewContactSize", 1) != 0;
+            set => Write("LiveViewContactSize", value ? 1 : 0);
+        }
+
+        /// <summary>The ring around a finger that moves out the harder it presses.</summary>
+        public static bool ShowPressure
+        {
+            get => Read("LiveViewPressure", 1) != 0;
+            set => Write("LiveViewPressure", value ? 1 : 0);
+        }
+
+        /// <summary>Palms resting on the pad, as faint discs.</summary>
+        public static bool ShowPalms
+        {
+            get => Read("LiveViewPalms", 1) != 0;
+            set => Write("LiveViewPalms", value ? 1 : 0);
+        }
+
         private static int Read(string name, int fallback)
         {
             try

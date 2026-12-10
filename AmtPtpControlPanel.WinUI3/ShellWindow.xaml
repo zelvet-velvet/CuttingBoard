@@ -1,6 +1,6 @@
 <!-- The app's frame, as in the Vellum screens (1000 × 680): a 32 px title bar, the page, the sidebar on the right.
      The sidebar (built in ShellWindow.xaml.cs) has a 1 px line on its left and top; each page's header continues
-     that top line across the page. -->
+     that top line across the page. Open, the sidebar pushes the page narrower. -->
 <Window
     x:Class="AmtPtpControlPanel.WinUI3.ShellWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -12,20 +12,16 @@
             <RowDefinition Height="32" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
 
         <!-- Title bar: the slice icon and the name at 12 px from the left; Windows draws the caption buttons. -->
-        <StackPanel x:Name="TitleBar" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8" Padding="12,0,0,0" Background="Transparent">
+        <StackPanel x:Name="TitleBar" Orientation="Horizontal" Spacing="8" Padding="12,0,0,0" Background="Transparent">
             <FontIcon x:Name="TitleIcon" FontSize="14" Foreground="{StaticResource CbAccentBrush}" VerticalAlignment="Center" />
             <TextBlock Text="CuttingBoard" FontSize="12" FontFamily="{StaticResource CbUiFont}" Foreground="{StaticResource CbDimBrush}" VerticalAlignment="Center" />
         </StackPanel>
 
-        <Border x:Name="PageHost" Grid.Row="1" Grid.Column="0" />
+        <Border x:Name="PageHost" Grid.Row="1" Margin="0,0,64,0" />
 
-        <Grid x:Name="Rail" Grid.Row="1" Grid.Column="1" Width="64" Background="{StaticResource CbPaperBrush}"
+        <Grid x:Name="Rail" Grid.Row="1" Width="64" HorizontalAlignment="Right" Background="{StaticResource CbPaperBrush}"
               BorderBrush="{StaticResource CbLineBrush}" BorderThickness="1,1,0,0" Tapped="Rail_Tapped" />
     </Grid>
 </Window>

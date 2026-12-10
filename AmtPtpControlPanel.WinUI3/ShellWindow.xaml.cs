@@ -29,7 +29,6 @@ namespace AmtPtpControlPanel.WinUI3
             new("gestures", "Gestures", "hand", "Multi-finger gestures and recorded ones"),
             new("zones", "Zones", "layout-grid", "Corners, edges and areas with their own action"),
             new("numpad", "Number pad", "calculator", "The surface as a numeric keypad"),
-            new("live", "Live view", "activity", "Every finger, its size and pressure"),
         };
         private static readonly NavItem Settings = new("app", "Settings", "settings", "Startup, tray icon, theme, driver access");
 
@@ -49,6 +48,26 @@ namespace AmtPtpControlPanel.WinUI3
 
         public static IntPtr Hwnd { get; private set; }
 
+        /// <summary>
+        /// Once shown, makes the window's inside exactly <paramref name="width"/> × <paramref name="height"/> (the
+        /// Vellum frame, title bar included). Windows sizes a window's client area without the title bar even when the
+        /// app draws its own there, so the first size is off by about the bar's height; this measures and corrects it.
+        /// </summary>
+        public void FitInside(double width, double height)
+        {
+            Root.Loaded += (_, _) =>
+            {
+                double scale = Root.XamlRoot.RasterizationScale;
+                int dw = (int)Math.Round((width - Root.ActualWidth) * scale);
+                int dh = (int)Math.Round((height - Root.ActualHeight) * scale);
+                if (dw == 0 && dh == 0)
+                    return;
+                var size = AppWindow.Size;
+                var pos = AppWindow.Position;
+                AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(pos.X - dw / 2, pos.Y - dh / 2, size.Width + dw, size.Height + dh));
+            };
+        }
+
         public ShellWindow()
         {
             InitializeComponent();
@@ -58,6 +77,7 @@ namespace AmtPtpControlPanel.WinUI3
             SetTitleBar(TitleBar);
             TitleIcon.FontFamily = Lucide.Font;
             TitleIcon.Glyph = Lucide.Glyph("slice");
+            TitleIcon.RenderTransform = new TranslateTransform { Y = Math.Round(14 / 18.0, 1) };   // as Lucide.Icon
             var tb = AppWindow.TitleBar;
             tb.ButtonBackgroundColor = Colors.Transparent;
             tb.ButtonInactiveBackgroundColor = Colors.Transparent;
@@ -181,6 +201,7 @@ namespace AmtPtpControlPanel.WinUI3
                 HorizontalAlignment = HorizontalAlignment.Left,
             };
             ToolTipService.SetToolTip(button, item.Label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, item.Label);
             button.Click += (_, _) =>
             {
                 // The current page's icon opens or closes the sidebar; another one opens its page.
@@ -191,9 +212,10 @@ namespace AmtPtpControlPanel.WinUI3
             };
             _wide.Add(button);
 
-            // The current page's accent bar: 3 × 18, 7 right of the entry.
+            // The current page's accent bar (Vellum rl-bar): 3 × 18, inside the highlight on its right edge, centred.
             var bar = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Right,
-                                   Margin = new Thickness(0, 0, -10, 0), Background = Ui.B("accent"), Visibility = Visibility.Collapsed };
+                                   VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                                   Background = Ui.B("accent"), Visibility = Visibility.Collapsed };
             var host = new Grid { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(10, top - 1, 0, 0) };
             host.Children.Add(button);
             host.Children.Add(bar);
@@ -206,7 +228,11 @@ namespace AmtPtpControlPanel.WinUI3
             NavItem item = key == Settings.Key ? Settings : Pages.First(p => p.Key == key);
             _page?.Leave();
             _current = key;
-            _page = key == "home" ? new OverviewPage(Navigate) : new PlaceholderPage(item.Label, item.Subtitle);
+            _page = key switch
+            {
+                "home" => new OverviewPage(),
+                _ => new PlaceholderPage(item.Label, item.Subtitle),
+            };
             PageHost.Child = _page;
 
             foreach (var (k, e) in _entries)
@@ -225,6 +251,7 @@ namespace AmtPtpControlPanel.WinUI3
             _open = open;
             double w = open ? RailOpen : RailClosed;
             Rail.Width = w;
+            PageHost.Margin = new Thickness(0, 0, w, 0);   // the page narrows with the sidebar
             foreach (UIElement e in _openOnly)
                 e.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             foreach (FrameworkElement e in _wide)

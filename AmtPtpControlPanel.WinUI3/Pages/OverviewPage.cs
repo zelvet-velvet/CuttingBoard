@@ -1,17 +1,18 @@
+using System.Globalization;
 using CuttingBoard.Agent;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.UI;
 
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// Overview (Vellum screen "Overview", 1000 × 680): the live preview card on the left (572 wide at that size), and a
-    /// 300 wide column with Device (252 high) and Features under it, 16 apart.
+    /// Overview (Vellum screen "Overview", 1000 × 680; Live view merged in, 2026-12-10). Left, the Trackpad card: the pad
+    /// live, and under it the Show chips and the pad colour. Right, a 260 wide column: Contacts (five rows, a dash
+    /// where no touch is) over Features (276 high). Every card reaches the page's bottom margin.
     /// </summary>
     public sealed class OverviewPage : PageBase
     {
-        // The feature switches of the Vellum Overview; each comes alive in the phase that builds it, off until then.
+        // The feature switches; each comes alive in the phase that builds it, off until then.
         private static readonly (string Label, string? Icon, string Phase)[] Features =
         {
             ("Gestures", "hand", "Phase 5"),
@@ -20,36 +21,47 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ("Pressure actions", null, "Phase 4"),
         };
 
-        // The two pad colours of the live view (TrackpadLiveView's gradients, middle), to check the finger colour against.
-        private static readonly Color WhitePad = Color.FromArgb(255, 0xF4, 0xF4, 0xF6);
-        private static readonly Color BlackPad = Color.FromArgb(255, 0x2B, 0x2B, 0x2E);
+        // Contacts columns (Vellum ov-contacts): heading, distance of its right edge from the card's right edge. ID: left, 20.
+        // Each column as wide as its widest content (four mono characters; PRESS its heading), 18 between each.
+        private static readonly (string Head, double Right)[] Columns = { ("X", 177), ("Y", 127), ("MM", 78), ("PRESS", 20) };
 
-        private readonly TrackpadLiveView _live = new() { ShowHint = false };
-        private readonly TextBlock _conn = Ui.Text("–"), _driver = Ui.Text("–"), _fingers = Ui.Text("0");
-        private readonly FontIcon _connIcon = Lucide.Icon("bluetooth", 16, "dim");
+        private const int Rows = 5;   // the trackpad reports at most five touches
+
+        private readonly TrackpadLiveView _live = LivePad.Create();
+        private readonly StackPanel _rows = new();
+        private readonly Dictionary<int, int> _numbers = new();
+        private TouchFrame? _last;
+        private DateTime _lastFrame;
+        private bool _dirty;
+        private Microsoft.UI.Dispatching.DispatcherQueueTimer? _tableTimer;
         private bool _running;
 
-        public OverviewPage(Action<string> navigate) : base("Overview", "Magic Trackpad 2")
+        public OverviewPage() : base("Overview", "Magic Trackpad 2")
         {
             Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
-            Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
+            Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
 
-            Body.Children.Add(LiveCard(navigate));
+            Body.Children.Add(TrackpadCard());
 
             var right = new Grid();
-            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(252) });
-            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
             right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            right.Children.Add(DeviceCard());
+            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
+            right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48 + 4 * 56 + 4) });
+            right.Children.Add(ContactsCard());
             var features = FeaturesCard();
             Grid.SetRow(features, 2);
             right.Children.Add(features);
             Grid.SetColumn(right, 2);
             Body.Children.Add(right);
 
-            _live.Frame += f => _fingers.Text = f.Contacts.Count(c => c.Tip && !c.IsPalm).ToString();
-            SetPadColour(LiveViewSettings.DarkPad, save: false);
+            ShowContacts(Array.Empty<TouchContact>());
+            _live.Frame += f =>
+            {
+                _last = f;
+                _lastFrame = DateTime.UtcNow;
+                _dirty = true;
+            };
             Loaded += (_, _) =>
             {
                 if (!_running && ShellWindow.Hwnd != IntPtr.Zero)
@@ -57,54 +69,163 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     _live.Start(ShellWindow.Hwnd);
                     _running = true;
                 }
+                // The table at 10 updates a second, so the numbers stay readable (the pad runs at full speed). The
+                // trackpad stops reporting once nothing is on it: a quarter second without a report empties the table,
+                // as it empties the pad, so a skipped last report never leaves lifted fingers listed.
+                _tableTimer ??= DispatcherQueue.CreateTimer();
+                _tableTimer.Interval = TimeSpan.FromMilliseconds(100);
+                _tableTimer.Tick += (_, _) =>
+                {
+                    if (_last is not null && (DateTime.UtcNow - _lastFrame).TotalSeconds > 0.25)
+                    {
+                        _last = null;
+                        ShowContacts(Array.Empty<TouchContact>());
+                    }
+                    else if (_dirty && _last is { } f)
+                    {
+                        _dirty = false;
+                        ShowContacts(f.Contacts);
+                    }
+                };
+                _tableTimer.Start();
                 ShowDevice(DeviceStatus.Current);
             };
         }
 
-        private Border LiveCard(Action<string> navigate)
+        /// <summary>
+        /// Head (68 high: title, the surface size), the pad 20 from the sides and 16 above the divider (as large as
+        /// its room allows, centred in it), then the divider and the strip in the middle of the 65 under it (16 above,
+        /// 16 below): the Show chips left, 8 apart, and the pad colour right.
+        /// </summary>
+        private Border TrackpadCard()
         {
             var g = new Grid();
-            Ui.CardHead(g, "Live", "Touch the trackpad");
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(65) });
+            Ui.CardHead(g, "Trackpad", "160 × 115 mm, to scale");
 
-            // Top right, 20 in and 18 down: the pad colour (to match the user's trackpad), then Open live view.
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-                                            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 18, 20, 0) };
-            controls.Children.Add(Ui.Segmented(new[] { "White", "Black" }, LiveViewSettings.DarkPad ? 1 : 0, i => SetPadColour(i == 1)));
-            var open = Ui.Button("Open live view");
-            open.Click += (_, _) => navigate("live");
-            controls.Children.Add(open);
-            g.Children.Add(controls);
-
-            // The pad: 115 from the card's top, centred; the view adds a 16 px soft shadow around it.
-            _live.Margin = new Thickness(4, 115 - 16, 4, 47 - 16);
-            _live.VerticalAlignment = VerticalAlignment.Center;
+            _live.FitHeight = true;
+            _live.Margin = new Thickness(20, 0, 20, 16);
+            Grid.SetRow(_live, 1);
             g.Children.Add(_live);
+
+            var divider = Ui.Divider(new Thickness(20, 0, 0, 0));
+            Grid.SetRow(divider, 2);
+            g.Children.Add(divider);
+
+            var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom,
+                                         Margin = new Thickness(20, 0, 0, 16) };
+            chips.Children.Add(Ui.Chip("Contact size", LiveViewSettings.ShowContactSize, on =>
+            {
+                LiveViewSettings.ShowContactSize = on;
+                LivePad.Apply(_live);
+            }));
+            chips.Children.Add(Ui.Chip("Pressure", LiveViewSettings.ShowPressure, on =>
+            {
+                LiveViewSettings.ShowPressure = on;
+                LivePad.Apply(_live);
+            }));
+            chips.Children.Add(Ui.Chip("Palms", LiveViewSettings.ShowPalms, on =>
+            {
+                LiveViewSettings.ShowPalms = on;
+                LivePad.Apply(_live);
+                if (_last is { } f)
+                    ShowContacts(f.Contacts);
+            }));
+            ToolTipService.SetToolTip(chips.Children[0], "Off: every finger is the same round dot");
+            ToolTipService.SetToolTip(chips.Children[1], "The ring that moves out the harder a finger presses");
+            Grid.SetRow(chips, 2);
+            g.Children.Add(chips);
+
+            var colour = Ui.Segmented(new[] { "White", "Black" }, LiveViewSettings.DarkPad ? 1 : 0, i =>
+            {
+                LiveViewSettings.DarkPad = i == 1;
+                LivePad.Apply(_live);
+            });
+            colour.HorizontalAlignment = HorizontalAlignment.Right;
+            colour.VerticalAlignment = VerticalAlignment.Bottom;
+            colour.Margin = new Thickness(0, 0, 20, 16);
+            ToolTipService.SetToolTip(colour, "Pad colour, like your trackpad");
+            Grid.SetRow(colour, 2);
+            g.Children.Add(colour);
             return Ui.Card(g);
         }
 
-        private Border DeviceCard()
+        /// <summary>
+        /// Title, column heads at 52 (11 bold dim), a line at 74; under it always five rows, 32 high (the trackpad
+        /// reports at most five touches). A row with no touch shows a dash in every column, so the card never
+        /// changes size.
+        /// </summary>
+        private Border ContactsCard()
         {
             var g = new Grid();
-            Ui.CardHead(g, "Device");
-            g.Children.Add(ValueRow(Lucide.Icon("touchpad", 16, "dim"), "Model", Ui.Text("Magic Trackpad 2"), 60));
-            g.Children.Add(ValueRow(_connIcon, "Connection", _conn, 108));
-            g.Children.Add(ValueRow(Lucide.Icon("cpu", 16, "dim"), "Driver", _driver, 156));
-            g.Children.Add(ValueRow(Lucide.Icon("pointer", 16, "dim"), "Fingers now", _fingers, 204));
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(76) });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Ui.CardHead(g, "Contacts");
+            AddCell(g, "ID", 52, left: 20, head: true);
+            foreach (var (head, right) in Columns)
+                AddCell(g, head, 52, right: right, head: true);
+            g.Children.Add(Ui.Divider(new Thickness(20, 74, 0, 0)));
+            Grid.SetRow(_rows, 1);
+            g.Children.Add(_rows);
             return Ui.Card(g);
         }
 
-        /// <summary>Vellum value_row: 28 high, 20 in from both sides; icon, the dim label at 28, the value on the right.</summary>
-        private static Grid ValueRow(FontIcon icon, string label, TextBlock value, double top)
+        private void ShowContacts(IReadOnlyList<TouchContact> contacts)
         {
-            var row = new Grid { Height = 28, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, top, 20, 0) };
-            icon.HorizontalAlignment = HorizontalAlignment.Left;
-            row.Children.Add(icon);
-            var l = Ui.Text(label, 13, "dim");
-            l.Margin = new Thickness(28, 0, 0, 0);
-            row.Children.Add(l);
-            value.HorizontalAlignment = HorizontalAlignment.Right;
-            row.Children.Add(value);
-            return row;
+            // Number fingers from 1 as they land and free a number when its finger lifts (the trackpad's own ids keep growing).
+            var ids = contacts.Select(c => c.Id).ToHashSet();
+            foreach (int gone in _numbers.Keys.Where(k => !ids.Contains(k)).ToList())
+                _numbers.Remove(gone);
+            foreach (TouchContact c in contacts.Where(c => !c.IsPalm && !_numbers.ContainsKey(c.Id)))
+            {
+                int n = 1;
+                while (_numbers.ContainsValue(n))
+                    n++;
+                _numbers[c.Id] = n;
+            }
+
+            _rows.Children.Clear();
+            var shown = contacts.Where(c => c.Tip && (!c.IsPalm || LiveViewSettings.ShowPalms))
+                                .OrderBy(c => c.IsPalm).ThenBy(c => _numbers.GetValueOrDefault(c.Id)).Take(Rows).ToList();
+            var f = CultureInfo.InvariantCulture;
+            for (int i = 0; i < Rows; i++)
+            {
+                var row = new Grid { Height = 32 };
+                if (i > 0)
+                    row.Children.Add(Ui.Divider(new Thickness(20, 0, 0, 0)));
+                string id = "—", color = "dim";
+                string[] values = { "—", "—", "—", "—" };
+                if (i < shown.Count)
+                {
+                    TouchContact c = shown[i];
+                    id = c.IsPalm ? "P" : _numbers[c.Id].ToString(f);
+                    color = c.IsPalm ? "dim" : "text";
+                    values = new[]
+                    {
+                        c.X.ToString("0.00", f), c.Y.ToString("0.00", f),
+                        c.MajorMm > 0 ? c.MajorMm.ToString("0.0", f) : "—",
+                        c.IsPalm || c.Pressure < 0 ? "—" : c.Pressure.ToString(f),
+                    };
+                }
+                AddCell(row, id, -1, left: 20, color: color);
+                for (int j = 0; j < Columns.Length; j++)
+                    AddCell(row, values[j], -1, right: Columns[j].Right, color: color);
+                _rows.Children.Add(row);
+            }
+        }
+
+        private static void AddCell(Grid g, string text, double top, double left = -1, double right = -1, bool head = false, string color = "text")
+        {
+            TextBlock t = head ? Ui.Text(text, 11, "dim", bold: true) : Ui.Text(text, 13, color, font: "CbMonoFont");
+            if (head)
+                t.CharacterSpacing = 60;
+            // top < 0: centred in its row
+            t.VerticalAlignment = top < 0 ? VerticalAlignment.Center : VerticalAlignment.Top;
+            t.HorizontalAlignment = left >= 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            t.Margin = new Thickness(left >= 0 ? left : 0, Math.Max(0, top), right >= 0 ? right : 0, 0);
+            g.Children.Add(t);
         }
 
         private static Border FeaturesCard()
@@ -114,47 +235,16 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             for (int i = 0; i < Features.Length; i++)
             {
                 var (label, icon, phase) = Features[i];
-                // Vellum settings_card rows: 56 high from y 48, a divider on top from x 20, icon 18 at 20, label 14 at 52.
-                var row = new Grid { Height = 56, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 48 + i * 56, 0, 0) };
-                row.Children.Add(Ui.Divider(new Thickness(20, 0, 0, 0)));
-                double x = 20;
-                if (icon is not null)
-                {
-                    var ic = Lucide.Icon(icon, 18, "dim");
-                    ic.HorizontalAlignment = HorizontalAlignment.Left;
-                    ic.Margin = new Thickness(20, 0, 0, 0);
-                    row.Children.Add(ic);
-                    x = 52;
-                }
-                var t = Ui.Text(label, 14);
-                t.Margin = new Thickness(x, 0, 0, 0);
-                row.Children.Add(t);
                 var toggle = Ui.Toggle(false);
-                toggle.HorizontalAlignment = HorizontalAlignment.Right;
-                toggle.Margin = new Thickness(0, 0, 20, 0);
                 ToolTipService.SetToolTip(toggle, $"Comes with {phase}");
-                row.Children.Add(toggle);
-                g.Children.Add(row);
+                g.Children.Add(Ui.SettingRow(i, true, label, icon, toggle));
             }
             return Ui.Card(g);
         }
 
-        /// <summary>
-        /// White or black pad, like the user's trackpad; kept for the next start. Fingers take the theme's accent, or
-        /// the theme's text / paper colour when the accent wouldn't show on that pad; palms the dim colour.
-        /// </summary>
-        private void SetPadColour(bool dark, bool save = true)
-        {
-            if (save)
-                LiveViewSettings.DarkPad = dark;
-            _live.DarkPad = dark;
-            Color pad = dark ? BlackPad : WhitePad;
-            Color fallback = Themes.Contrast(Themes.Color("text"), pad) >= 3 ? Themes.Color("text") : Themes.Color("paper");
-            _live.SetTouchColors(Themes.Readable(Themes.Color("accent"), pad, fallback), Themes.Color("dim"));
-        }
-
         public override void Leave()
         {
+            _tableTimer?.Stop();
             if (_running)
                 _live.Shutdown();
             _running = false;
@@ -162,17 +252,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         internal void ShowDevice(BatteryReading r)
         {
-            bool connected = DeviceStatus.Connected(r);
-            string conn = DeviceStatus.ConnectionName(r);
-            Subtitle = connected ? $"Magic Trackpad 2 · connected over {conn}" : "Magic Trackpad 2 · not connected";
-            _conn.Text = conn;
-            _connIcon.Glyph = Lucide.Glyph(conn == "USB" ? "usb" : "bluetooth");
-            _driver.Text = r.Problem switch
-            {
-                BatteryProblem.NotFound => "Not found",
-                BatteryProblem.NoAccess => "Installed · access off",
-                _ => "Installed",
-            };
+            Subtitle = DeviceStatus.Connected(r)
+                ? $"Magic Trackpad 2 · connected over {DeviceStatus.ConnectionName(r)}"
+                : "Magic Trackpad 2 · not connected";
         }
     }
 }

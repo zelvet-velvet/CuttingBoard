@@ -23,9 +23,44 @@ internal static class Settings
     public const string TrayIconStyle = "TrayIconStyle", LowBatteryAlert = "LowBatteryAlert", Theme = "Theme",
         NumberPadOn = "NumberPad.On", NumberPadTurnOn = "NumberPad.TurnOn", NumberPadTurnOff = "NumberPad.TurnOff",
         NumberPadLayout = "NumberPad.Layout", NumberPadHaptic = "NumberPad.HapticPerKey", NumberPadAutoOff = "NumberPad.AutoOff",
-        NumberPadPosition = "NumberPad.Position", ZonesSnap = "Zones.Snap";
+        NumberPadPosition = "NumberPad.Position", ZonesSnap = "Zones.Snap",
+        FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
+        FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
+        GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap";
+
+    /// <summary>How hard a firm press is (pressure 0-255), set on the Click page's Try it: 130-220, below that hard
+    /// normal clicks set it off, above it it's hard to reach (Phase 2: clicks peaked 65-128, hard presses 199-238).</summary>
+    public const int FirmPressThresholdDefault = 150, FirmPressThresholdMin = 130, FirmPressThresholdMax = 220;
+
+    public static int FirmThreshold =>
+        int.TryParse(Get(FirmPressThreshold, ""), out int v) ? Math.Clamp(v, FirmPressThresholdMin, FirmPressThresholdMax) : FirmPressThresholdDefault;
+
+    /// <summary>The firm press's action until one is picked (the Gestures screen's example).</summary>
+    public const string FirmPressDefault = "Copy";
+
+    /// <summary>The tap back's strength until fine-tuned: the Firm click preset (FeedbackClick encoding: strength,
+    /// snap &lt;&lt; 8, thump &lt;&lt; 16).</summary>
+    public const int TapBackDefault = 0x08081E;
 
     private const string ZoneKey = "Zone";
+
+    /// <summary>
+    /// The tap back's pattern (the Gestures page's Tap back panel): up to <see cref="PatternTap.MaxTaps"/> taps, each at
+    /// its time (0-300 ms after the first) with its own strength, snap and thump. Saved as
+    /// <c>Gestures.TapBackPattern=0:30,8,8;80:30,8,8</c>; before patterns, one feel in <c>Gestures.TapBackFeel</c>.
+    /// </summary>
+    public static PatternTap[] TapBackPattern
+    {
+        get
+        {
+            var taps = PatternTap.Parse(Get(GesturesTapBackPattern, ""));
+            if (taps.Length > 0)
+                return taps;
+            if (int.TryParse(Get(GesturesTapBackFeel, ""), out int v) && v > 0 && v <= 0xFFFFFF)
+                return new[] { PatternTap.Of(0, v) };
+            return PatternTap.Presets[0].Taps;
+        }
+    }
 
     /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does.</summary>
     public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H);
@@ -222,5 +257,56 @@ internal static class Settings
         {
             // not saved: the value stays for this run
         }
+    }
+}
+
+/// <summary>One tap of the tap back's pattern: when (ms after the first) and how it feels (the driver's three bytes).</summary>
+internal readonly record struct PatternTap(int At, int Strength, int Snap, int Thump)
+{
+    public const int MaxTaps = 6, SpanMs = 300, MaxSnap = 0x20, MaxThump = 0x40;
+
+    /// <summary>The driver's 24-bit value: strength, snap, thump from the low byte up, each in its safe range.</summary>
+    public int Value => Math.Clamp(Strength, 0, 255) | Math.Clamp(Snap, 0, MaxSnap) << 8 | Math.Clamp(Thump, 0, MaxThump) << 16;
+
+    public static PatternTap Of(int at, int value) => new(at, value & 0xFF, Math.Min((value >> 8) & 0xFF, MaxSnap), Math.Min((value >> 16) & 0xFF, MaxThump));
+
+    /// <summary>The presets on the panel's cards (Custom is whatever was edited). Strengths near the click's own
+    /// (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
+    public static readonly (string Name, string Desc, PatternTap[] Taps)[] Presets =
+    {
+        ("Single", "One firm tap", new PatternTap[] { new(0, 30, 8, 8) }),
+        ("Double", "Two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
+        ("Rising", "Each tap stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
+        ("Heartbeat", "Strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+    };
+
+    public static PatternTap[] Parse(string text)
+    {
+        var taps = new List<PatternTap>();
+        foreach (string part in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] tv = part.Split(':');
+            string[] f = tv.Length == 2 ? tv[1].Split(',') : Array.Empty<string>();
+            if (f.Length != 3 || !int.TryParse(tv[0], out int at) || !int.TryParse(f[0], out int st) || !int.TryParse(f[1], out int sn)
+                || !int.TryParse(f[2], out int th))
+                continue;
+            taps.Add(new(Math.Clamp(at, 0, SpanMs), Math.Clamp(st, 0, 255), Math.Clamp(sn, 0, MaxSnap), Math.Clamp(th, 0, MaxThump)));
+            if (taps.Count == MaxTaps)
+                break;
+        }
+        taps.Sort((a, b) => a.At.CompareTo(b.At));
+        return taps.ToArray();
+    }
+
+    public static string Format(IEnumerable<PatternTap> taps)
+    {
+        var sb = new StringBuilder();
+        foreach (var t in taps)
+        {
+            if (sb.Length > 0)
+                sb.Append(';');
+            sb.Append(CultureInfo.InvariantCulture, $"{t.At}:{t.Strength},{t.Snap},{t.Thump}");
+        }
+        return sb.ToString();
     }
 }

@@ -21,6 +21,10 @@ namespace AmtPtpControlPanel.WinUI3
         public int AllowNonAdminAccess = 0;
     }
 
+    /// <summary>
+    /// Reads the drivers' settings (HKLM, any user may read them). Writing them is the admin helper's
+    /// (CuttingBoard.Helper), started by DriverSettings.Apply.
+    /// </summary>
     public static class SettingsService
     {
         private const string UmdfParametersPath =
@@ -28,26 +32,6 @@ namespace AmtPtpControlPanel.WinUI3
 
         private const string FilterParametersPath =
             @"SYSTEM\CurrentControlSet\Services\AmtPtpHidFilter\Parameters";
-
-        private const string WudfServicesBase =
-            @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services";
-
-        private const string SystemServicesBase =
-            @"SYSTEM\CurrentControlSet\Services";
-
-        private static readonly string[] ValueNames =
-        {
-            "ButtonDisabled",
-            "FeedbackClick",
-            "FeedbackRelease",
-            "StopPressure",
-            "StopSize",
-            "IgnoreButtonFinger",
-            "IgnoreNearFingers",
-            "PalmRejection",
-            "InvertMovement",
-            "AllowNonAdminAccess",
-        };
 
         public static TrackpadSettings Load()
         {
@@ -83,66 +67,6 @@ namespace AmtPtpControlPanel.WinUI3
             return s;
         }
 
-        public static void Save(TrackpadSettings s)
-        {
-            Save(WudfServicesBase, "AmtPtpDeviceUsbUm", s);
-            Save(SystemServicesBase, "AmtPtpHidFilter", s);
-        }
-
-        /// <summary>
-        /// Copies every value that exists in only one of the two drivers' Parameters keys
-        /// into the other one, so that USB and Bluetooth use the same settings again after
-        /// a driver install has emptied the USB key. Values present in both keys are left
-        /// alone. Returns true if anything was written, so the caller can ask the drivers
-        /// to reload their settings.
-        /// </summary>
-        public static bool SyncMissingValues()
-        {
-            bool changed = false;
-
-            try
-            {
-                using (RegistryKey? usb = OpenParametersForWriting(WudfServicesBase + @"\AmtPtpDeviceUsbUm"))
-                using (RegistryKey? bt = OpenParametersForWriting(SystemServicesBase + @"\AmtPtpHidFilter"))
-                {
-                    // Nothing to sync unless both drivers are installed.
-                    if (usb == null || bt == null)
-                        return false;
-
-                    foreach (string name in ValueNames)
-                    {
-                        int? usbValue = GetInt32(usb, name);
-                        int? btValue = GetInt32(bt, name);
-
-                        if (usbValue == null && btValue != null)
-                        {
-                            usb.SetValue(name, btValue.Value);
-                            changed = true;
-                        }
-                        else if (btValue == null && usbValue != null)
-                        {
-                            bt.SetValue(name, usbValue.Value);
-                            changed = true;
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                // Best effort: pressing Apply writes both keys anyway.
-            }
-
-            return changed;
-        }
-
-        private static RegistryKey? OpenParametersForWriting(string serviceKeyPath)
-        {
-            using (RegistryKey? service = Registry.LocalMachine.OpenSubKey(serviceKeyPath, true))
-            {
-                return service?.CreateSubKey("Parameters", true);
-            }
-        }
-
         private static int? GetInt32(RegistryKey? key, string name)
         {
             try
@@ -155,30 +79,6 @@ namespace AmtPtpControlPanel.WinUI3
             }
 
             return null;
-        }
-
-        private static void Save(string baseKeyPath, string serviceName, TrackpadSettings s)
-        {
-            using (RegistryKey? services = Registry.LocalMachine.OpenSubKey(baseKeyPath, true))
-            {
-                if (services == null)
-                    throw new System.Exception($"Unable to open registry key '{baseKeyPath}' for writing.");
-
-                using (RegistryKey device = services.CreateSubKey(serviceName, true))
-                using (RegistryKey parameters = device.CreateSubKey("Parameters", true))
-                {
-                    parameters.SetValue("ButtonDisabled", s.ButtonDisabled);
-                    parameters.SetValue("FeedbackClick", s.FeedbackClick);
-                    parameters.SetValue("FeedbackRelease", s.FeedbackRelease);
-                    parameters.SetValue("StopPressure", s.StopPressure);
-                    parameters.SetValue("StopSize", s.StopSize);
-                    parameters.SetValue("IgnoreButtonFinger", s.IgnoreButtonFinger);
-                    parameters.SetValue("IgnoreNearFingers", s.IgnoreNearFingers);
-                    parameters.SetValue("PalmRejection", s.PalmRejection);
-                    parameters.SetValue("InvertMovement", s.InvertMovement);
-                    parameters.SetValue("AllowNonAdminAccess", s.AllowNonAdminAccess);
-                }
-            }
         }
     }
 }

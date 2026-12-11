@@ -33,7 +33,7 @@ The driver reports every finger to Windows as a Precision Touchpad, including po
 | :--- | :--- |
 | `CuttingBoard.Agent/` | The background agent (C#, NativeAOT, no UI framework): tray battery now, gestures and zones later. ~0 % CPU idle |
 | `CuttingBoard.Probe/` | A test program for the input questions (pressure, click hold-back, background input, desktop loop). Not shipped |
-| `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), started from the upstream control panel; opened on demand |
+| `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), opened on demand; published as a folder (its DLLs sit beside the exe) |
 | `tools/` | Test scripts from upstream: Raw Input viewer, haptic test, driver option setter |
 
 ## Build
@@ -43,9 +43,9 @@ Visual Studio 2022 or later with the .NET desktop and **Desktop development with
 Publish all three into one folder: the agent opens the settings app from its own folder, and the settings app finds the admin helper next to itself (it applies driver settings after one admin prompt, then through a scheduled task without one).
 
 ```
-dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist
-dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist
-dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist
+dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
+dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist -p:DebugType=none
+dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
 ```
 
 Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's battery as a level, no number (hover for the % and the connection). Right-click it for Start with Windows and the icon style.

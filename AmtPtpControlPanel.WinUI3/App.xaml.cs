@@ -27,10 +27,27 @@ namespace AmtPtpControlPanel.WinUI3
             LocalizationManager.Initialize();
         }
 
+        /// <summary>Held while this app runs: a second start finds it taken.</summary>
+        private static System.Threading.Mutex? s_single;
+
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
-            // The redesigned window (Phase 3). The upstream panel (MainWindow) stays in the project until its
-            // driver settings move to the new pages.
+            // One window only: a second start (double-click, the tray clicked twice) brings the open window to the
+            // front, restored if minimised, and quits. While the first is still starting there's no window yet: just quit.
+            s_single = new System.Threading.Mutex(true, @"Local\CuttingBoard.Settings", out bool first);
+            if (!first)
+            {
+                IntPtr open = CuttingBoard.Agent.Native.FindWindow("WinUIDesktopWin32WindowClass", "CuttingBoard");
+                if (open != IntPtr.Zero)
+                {
+                    if (CuttingBoard.Agent.Native.IsIconic(open))
+                        CuttingBoard.Agent.Native.ShowWindow(open, CuttingBoard.Agent.Native.SW_RESTORE);
+                    CuttingBoard.Agent.Native.SetForegroundWindow(open);
+                }
+                Environment.Exit(0);
+                return;
+            }
+
             // The theme picked in Settings (Ink until one is picked).
             Themes.Apply(Themes.Saved);
             var window = new ShellWindow();

@@ -1,3 +1,4 @@
+using CuttingBoard.Agent;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -17,7 +18,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public NumberPadPage() : base("Number pad", "Type numbers on the trackpad")
         {
-            ShowKeys(Calculator);
+            // every choice goes into the shared settings file (the agent's number pad, Phase 4, reads it)
+            bool phone = Settings.Get(Settings.NumberPadLayout, "789") == "123";
+            ShowKeys(phone ? Phone : Calculator);
             var typed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Height = 32 };
             typed.Children.Add(Ui.Text("Typed", 13, "dim"));
             typed.Children.Add(_typed);
@@ -27,14 +30,27 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
             var right = Ui.Rows(Ui.SettingsCardHeight(false, 6), 16, null);
             right.Children.Add(Ui.SettingsCard(null,
-                ("Number pad", null, null, Ui.Switch(false, _ => { })),
-                ("Turn on", null, null, Ui.Dropdown("Firm press corner", 170, new[] { "Firm press corner", "From the tray" })),
-                ("Turn off", null, null, Ui.Dropdown("Same press", 170, new[] { "Same press", "Auto off only" })),
-                ("Layout", null, null, Ui.Segmented(new[] { "789", "123" }, 0, i => ShowKeys(i == 0 ? Calculator : Phone))),
-                ("Haptic per key", null, null, Ui.Switch(true, _ => { })),
-                ("Auto off", null, null, Ui.Dropdown("After 30 s idle", 170, new[] { "Never", "After 10 s idle", "After 30 s idle", "After 1 min idle" }))));
+                ("Number pad", null, null, Ui.Switch(Settings.GetBool(Settings.NumberPadOn, false), v => Settings.SetBool(Settings.NumberPadOn, v))),
+                ("Turn on", null, null, Choice(Settings.NumberPadTurnOn, "Firm press corner", "From the tray")),
+                ("Turn off", null, null, Choice(Settings.NumberPadTurnOff, "Same press", "Auto off only")),
+                ("Layout", null, null, Ui.Segmented(new[] { "789", "123" }, phone ? 1 : 0, i =>
+                {
+                    ShowKeys(i == 0 ? Calculator : Phone);
+                    Settings.Set(Settings.NumberPadLayout, i == 0 ? "789" : "123");
+                })),
+                ("Haptic per key", null, null, Ui.Switch(Settings.GetBool(Settings.NumberPadHaptic, true), v => Settings.SetBool(Settings.NumberPadHaptic, v))),
+                ("Auto off", null, null, Choice(Settings.NumberPadAutoOff, "Never", "After 10 s idle", "After 30 s idle", "After 1 min idle"))));
             right.Children.Add(Ui.At(OnScreen(), 2));
             TwoColumns(left, right);
+        }
+
+        /// <summary>A dropdown 170 wide showing the saved choice (the default where none is saved: the first one, or the
+        /// design's default for Auto off) and saving a new pick.</summary>
+        private static Button Choice(string key, params string[] choices)
+        {
+            string fallback = key == Settings.NumberPadAutoOff ? "After 30 s idle" : choices[0];
+            string saved = Settings.Get(key, fallback);
+            return Ui.Dropdown(Array.IndexOf(choices, saved) >= 0 ? saved : fallback, 170, choices, v => Settings.Set(key, v));
         }
 
         /// <summary>4 × 4 keys, 12 from the surface's edge and 8 apart; the operators dim. A click types the key.</summary>
@@ -86,7 +102,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(20, 78, 0, 0),
             });
-            var pos = Ui.SettingRow(0, true, "Position", null, Ui.Dropdown("Above the taskbar", 170, new[] { "Above the taskbar", "Top of the screen", "Hidden" }));
+            var pos = Ui.SettingRow(0, true, "Position", null, Choice(Settings.NumberPadPosition, "Above the taskbar", "Top of the screen", "Hidden"));
             pos.Margin = new Thickness(0, 126, 0, 0);
             g.Children.Add(pos);
             return Ui.Card(g);

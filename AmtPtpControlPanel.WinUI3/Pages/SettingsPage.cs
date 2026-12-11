@@ -126,10 +126,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static extern IntPtr FindWindowW(string cls, string? title);
 
         /// <summary>
-        /// Tells the agent a setting it uses changed, so the tray icon is drawn again at once (the agent's window class
+        /// Tells the agent a setting it uses changed, so it takes it at once: the tray icon, the firm press (the agent's window class
         /// and message: CuttingBoard.Agent Program.cs, WindowClass and SettingsChangedMessage). No agent running: nothing.
         /// </summary>
-        private static void TellAgent()
+        internal static void TellAgent()
         {
             IntPtr agent = FindWindowW("CuttingBoard.Agent", null);
             uint msg = Native.RegisterWindowMessage("CuttingBoard.SettingsChanged");
@@ -168,22 +168,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 mini.Children.Add(new Border { Margin = new Thickness(10, 10, 34, 10), CornerRadius = new CornerRadius(5), Background = Themes.Brush(key, "tile"), BorderBrush = Themes.Brush(key, "line"), BorderThickness = new Thickness(1) });
                 mini.Children.Add(Bar(60, 6, 3, 18, 20, Themes.Brush(key, "text")));
                 mini.Children.Add(Bar(40, 5, 2.5, 18, 32, Themes.Brush(key, "dim")));
-                mini.Children.Add(Bar(22, 12, 6, 18, 50, Themes.Brush(key, "accent")));
+                // on the card's bottom, 6 px above its edge (Vellum: bottom gravity, 16 up)
+                var pill = Bar(22, 12, 6, 18, 0, Themes.Brush(key, "accent"));
+                pill.VerticalAlignment = VerticalAlignment.Bottom;
+                pill.Margin = new Thickness(18, 0, 0, 16);
+                mini.Children.Add(pill);
                 mini.Children.Add(new Border { Width = 20, Margin = new Thickness(0, 10, 10, 10), HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(4), Background = Themes.Brush(key, "selection") });
                 var tile = new Button
                 {
                     Content = mini, Height = 74, Padding = new Thickness(0), CornerRadius = new CornerRadius(8),
                     HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
-                    BorderThickness = new Thickness(sel ? 2 : 1),
+                    BorderThickness = new Thickness(1),   // the same on every tile: the pick is a ring around it
                 };
                 tile.Background = Themes.Brush(key, "paper");
                 tile.Resources["ButtonBackground"] = tile.Background;
                 tile.Resources["ButtonBackgroundPointerOver"] = tile.Background;
                 tile.Resources["ButtonBackgroundPressed"] = tile.Background;
-                tile.BorderBrush = Ui.B(sel ? "accent" : "line");
+                tile.BorderBrush = Ui.B("line");
                 tile.Resources["ButtonBorderBrush"] = tile.BorderBrush;
-                tile.Resources["ButtonBorderBrushPointerOver"] = Ui.B(sel ? "accent" : "edge");
+                tile.Resources["ButtonBorderBrushPointerOver"] = Ui.B("edge");
                 tile.Resources["ButtonBorderBrushPressed"] = tile.BorderBrush;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, $"{name} theme");
                 tile.Click += (_, _) =>
@@ -196,6 +200,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 label.Children.Add(Lucide.Icon(sel ? "circle-check" : "circle", 16, sel ? "accent" : "dim"));
                 label.Children.Add(Ui.Text(name, 13, semibold: sel));
                 var cell = new Grid();
+                if (sel)   // the pick: a 2 px accent ring 4 px outside the tile (as Windows' theme picker), nothing inside moves
+                    cell.Children.Add(new Border
+                    {
+                        Height = 74 + 8, Margin = new Thickness(-4, -4, -4, 0), VerticalAlignment = VerticalAlignment.Top,
+                        CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(2), BorderBrush = Ui.B("accent"),
+                    });
                 cell.Children.Add(tile);
                 cell.Children.Add(label);
                 tiles.Children.Add(Ui.At(cell, 0, i * 2));

@@ -1,3 +1,4 @@
+using CuttingBoard.Agent;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -20,7 +21,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ("3-finger swipe", "arrow-left-right", "Switch apps"), ("4-finger swipe", "arrow-left-right", "Switch desktops"),
         };
 
-        // three examples (a firm press, a drawn shape, one switched off), as in the screen
+        // three examples (a firm press, a drawn shape, one switched off), as in the screen. The first is real since
+        // Phase 4: the firm press (the agent runs it, see CuttingBoard.Agent FirmPress); the others until Phase 5.
         private static readonly (string Fingers, string Gesture, string Icon, string Action, bool On)[] Mine =
         {
             ("1 finger", "Firm press", "circle-dot", "Copy", true),
@@ -37,7 +39,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             page.Children.Add(WindowsCard());
             page.Children.Add(Ui.At(Table(), 2));
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
-                ("Tap back when a gesture runs", null, "vibrate", Ui.Switch(true, _ => { }))), 4));
+                ("Tap back when a gesture runs", "The trackpad plays a short pattern, so you feel it ran", "vibrate", TapBack())), 4));
             Body.Children.Add(page);
         }
 
@@ -136,6 +138,18 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 });
                 gs.Children.Add(Ui.Text(gesture, 14));
                 r.Children.Add(Ui.At(gs, 0, 2));
+                if (i == 0)
+                {
+                    // the firm press: real, saved to settings.ini; nothing to record, so no pencil
+                    r.Children.Add(Ui.At(FirmPressAction(), 0, 3));
+                    r.Children.Add(Ui.At(Ui.Switch(Settings.GetBool(Settings.FirmPressOn, false), v =>
+                    {
+                        Settings.SetBool(Settings.FirmPressOn, v);
+                        SettingsPage.TellAgent();
+                    }), 0, 7));
+                    g.Children.Add(r);
+                    continue;
+                }
                 var dd = Ui.Dropdown(action, double.NaN, Actions);
                 dd.MaxWidth = 300;
                 dd.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -148,6 +162,70 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 g.Children.Add(r);
             }
             return Ui.Card(g);
+        }
+
+        /// <summary>
+        /// Tap back: Customize (the Tap back panel, a flyout over the page: the pattern, see TapBackPanel) 8 left of the
+        /// switch. Saved to settings.ini as it changes; the agent reads it at each tap.
+        /// </summary>
+        private static StackPanel TapBack()
+        {
+            var edit = Ui.Button("Customize", width: 110);
+            edit.Flyout = TapBackPanel.Flyout();
+            var sw = Ui.Switch(Settings.GetBool(Settings.GesturesTapBack, true), v =>
+            {
+                Settings.SetBool(Settings.GesturesTapBack, v);
+                edit.IsEnabled = v;
+            });
+            edit.IsEnabled = Settings.GetBool(Settings.GesturesTapBack, true);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+            row.Children.Add(edit);
+            row.Children.Add(sw);
+            return row;
+        }
+
+        /// <summary>What a firm press can run (keep in step with the agent's FirmPress.RunAction).</summary>
+        private static readonly string[] FirmActions = { "Copy", "Paste", "Open Calculator", "Show desktop", "Custom shortcut" };
+
+        /// <summary>
+        /// The firm press's action: the dropdown as in the other rows, and for Custom shortcut a keys field (130) 8 to its
+        /// right ("Ctrl+Shift+S"), the dropdown narrower by as much. Saved at once and the agent told.
+        /// </summary>
+        private static Grid FirmPressAction()
+        {
+            string action = Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault);
+            if (Array.IndexOf(FirmActions, action) < 0)
+                action = Settings.FirmPressDefault;
+            var host = new Grid();
+            host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            host.MaxWidth = 300;
+            host.VerticalAlignment = VerticalAlignment.Center;
+            var keys = Ui.TextField(Settings.Get(Settings.FirmPressShortcut, ""), 130);
+            keys.PlaceholderText = "Ctrl+Shift+S";
+            keys.Margin = new Thickness(8, 0, 0, 0);
+            keys.Visibility = action == "Custom shortcut" ? Visibility.Visible : Visibility.Collapsed;
+            void SaveKeys()
+            {
+                Settings.Set(Settings.FirmPressShortcut, keys.Text.Trim());
+                SettingsPage.TellAgent();
+            }
+            keys.LostFocus += (_, _) => SaveKeys();
+            keys.KeyDown += (_, e) =>
+            {
+                if (e.Key == global::Windows.System.VirtualKey.Enter)
+                    SaveKeys();
+            };
+            var dd = Ui.Dropdown(action, double.NaN, FirmActions, v =>
+            {
+                Settings.Set(Settings.FirmPressAction, v);
+                keys.Visibility = v == "Custom shortcut" ? Visibility.Visible : Visibility.Collapsed;
+                SettingsPage.TellAgent();
+            });
+            dd.HorizontalAlignment = HorizontalAlignment.Stretch;
+            host.Children.Add(dd);
+            host.Children.Add(Ui.At(keys, 0, 1));
+            return host;
         }
     }
 }

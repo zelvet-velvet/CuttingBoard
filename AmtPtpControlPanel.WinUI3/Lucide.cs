@@ -23,7 +23,7 @@ namespace AmtPtpControlPanel.WinUI3
             ["circle-dot"] = 0xe345, ["delete"] = 0xe0ae, ["external-link"] = 0xe0b9, ["panel-bottom"] = 0xe42c,
             ["pencil"] = 0xe1f9, ["play"] = 0xe13c, ["plus"] = 0xe13d, ["power"] = 0xe140, ["repeat"] = 0xe146,
             ["rotate-ccw"] = 0xe148, ["shield"] = 0xe158, ["shrink"] = 0xe220, ["spline"] = 0xe38b, ["target"] = 0xe180,
-            ["timer"] = 0xe1e0, ["trash-2"] = 0xe18e, ["toggle-left"] = 0xe18b, ["toggle-right"] = 0xe18c, ["vibrate"] = 0xe223,
+            ["timer"] = 0xe1e0, ["volume-2"] = 0xe1ab, ["waves"] = 0xe283, ["link"] = 0xe102, ["ruler"] = 0xe14b, ["arrow-down-to-line"] = 0xe455, ["scan"] = 0xe257, ["pointer-off"] = 0xe57f, ["arrow-left-right"] = 0xe24a, ["monitor-cog"] = 0xe603, ["trash-2"] = 0xe18e, ["toggle-left"] = 0xe18b, ["toggle-right"] = 0xe18c, ["vibrate"] = 0xe223,
             ["volume-x"] = 0xe1ac, ["weight"] = 0xe530, ["zap"] = 0xe1b4,
         };
 

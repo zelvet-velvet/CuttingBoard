@@ -4,8 +4,9 @@ using Microsoft.UI.Xaml.Controls;
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// Gestures (Vellum Gestures): what Windows does with 3 and 4 fingers, then CuttingBoard's own gestures (one row
-    /// each: fingers, the gesture, its action, edit, on/off), then the gesture options. Add gesture and the pencil open
+    /// Gestures (Vellum Gestures): Windows gestures (what Windows does with 3 and 4 fingers, and Loop desktops on top
+    /// of its 4-finger swipe), then CuttingBoard's own gestures (one row each: fingers, the gesture, its action, edit,
+    /// on/off), then the gesture options. Add gesture and the pencil open
     /// Record gesture.
     /// </summary>
     public sealed class GesturesPage : PageBase
@@ -13,12 +14,16 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static readonly string[] Actions =
             { "Copy", "Paste", "Open Calculator", "Show desktop", "Switch apps", "Switch desktops", "Switch tabs", "Volume", "Number pad", "Custom shortcut" };
 
-        private static readonly (string Gesture, string Action)[] Windows =
-            { ("3-finger tap", "Custom shortcut"), ("4-finger tap", "Custom shortcut"), ("3-finger swipe", "Switch apps"), ("4-finger swipe", "Switch desktops") };
+        private static readonly (string Gesture, string Icon, string Action)[] Windows =
+        {
+            ("3-finger tap", "pointer", "Custom shortcut"), ("4-finger tap", "pointer", "Custom shortcut"),
+            ("3-finger swipe", "arrow-left-right", "Switch apps"), ("4-finger swipe", "arrow-left-right", "Switch desktops"),
+        };
 
+        // three examples (a firm press, a drawn shape, one switched off), as in the screen
         private static readonly (string Fingers, string Gesture, string Icon, string Action, bool On)[] Mine =
         {
-            ("1 finger", "Firm press", "circle-dot", "Copy", true), ("2 fingers", "Firm press", "circle-dot", "Paste", true),
+            ("1 finger", "Firm press", "circle-dot", "Copy", true),
             ("2 fingers", "Draw C", "spline", "Open Calculator", true), ("5 fingers", "Pinch", "shrink", "Show desktop", false),
         };
 
@@ -28,42 +33,55 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             add.Click += (_, _) => Go?.Invoke("gesture-record");
             HeaderRight.Children.Add(add);
 
-            var page = Ui.Rows(108, 16, 45 + Mine.Length * 56 + 4, 16, Ui.SettingsCardHeight(false, 2), null);
+            var page = Ui.Rows(48 + 3 * 56 + 4, 16, 45 + Mine.Length * 56 + 4, 16, Ui.SettingsCardHeight(false, 1), null);
             page.Children.Add(WindowsCard());
             page.Children.Add(Ui.At(Table(), 2));
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
-                ("Loop desktops", "A 4-finger swipe past the last desktop goes to the first, and back. Needs Windows' 4-finger swipe on Switch desktops", "repeat", Ui.Switch(true, _ => { })),
                 ("Tap back when a gesture runs", null, "vibrate", Ui.Switch(true, _ => { }))), 4));
             Body.Children.Add(page);
         }
 
-        /// <summary>Head and Windows settings; four columns from 20, the gesture (12 dim) over what it does (14).</summary>
+        /// <summary>
+        /// Windows gestures (Vellum gs-win): the head, Windows' four gestures as two rows of two (56 high, a divider on
+        /// top from 20; two columns 24 apart, 20 from both edges; in each an icon tile 32, the gesture at 44, what it does
+        /// on the cell's right edge, dim), then Loop desktops, which builds on Windows' 4-finger swipe. No link here: Windows touchpad
+        /// settings is one row on the Pointer page (one thing, one place).
+        /// </summary>
         private static Border WindowsCard()
         {
             var g = new Grid();
-            Ui.CardHead(g, "Used by Windows");
-            var open = Ui.Button("Windows settings", icon: "external-link");
-            open.HorizontalAlignment = HorizontalAlignment.Right;
-            open.VerticalAlignment = VerticalAlignment.Top;
-            open.Margin = new Thickness(0, 10, 16, 0);
-            open.Click += async (_, _) => await global::Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:devices-touchpad"));
-            g.Children.Add(open);
-            var cols = Ui.Columns(null, null, null, null);
-            cols.Margin = new Thickness(20, 52, 20, 0);
-            cols.Height = 40;
-            cols.VerticalAlignment = VerticalAlignment.Top;
-            for (int i = 0; i < Windows.Length; i++)
+            Ui.CardHead(g, "Windows gestures");
+            for (int r = 0; r < 2; r++)
             {
-                var cell = new Grid { Margin = new Thickness(0, 0, 12, 0) };
-                var a = Ui.Text(Windows[i].Gesture, 12, "dim");
-                a.VerticalAlignment = VerticalAlignment.Top;
-                var b = Ui.Text(Windows[i].Action, 14);
-                b.VerticalAlignment = VerticalAlignment.Bottom;
-                cell.Children.Add(a);
-                cell.Children.Add(b);
-                cols.Children.Add(Ui.At(cell, 0, i));
+                var row = Ui.Columns(20, null, 24, null, 20);
+                row.Height = 56;
+                row.VerticalAlignment = VerticalAlignment.Top;
+                row.Margin = new Thickness(0, 48 + r * 56, 0, 0);
+                row.Children.Add(Ui.At(Ui.Divider(new Thickness(20, 0, 0, 0)), 0, 0, 5));
+                for (int c = 0; c < 2; c++)
+                {
+                    var (gesture, icon, action) = Windows[r * 2 + c];
+                    var cell = Ui.Columns(32, 12, 140, null);
+                    cell.VerticalAlignment = VerticalAlignment.Center;
+                    cell.Children.Add(new Border
+                    {
+                        Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Ui.B("paper"), BorderBrush = Ui.B("line"),
+                        BorderThickness = new Thickness(1), Child = Lucide.Icon(icon, 16, "dim"),
+                    });
+                    var gt = Ui.Text(gesture, 14);
+                    gt.VerticalAlignment = VerticalAlignment.Center;
+                    cell.Children.Add(Ui.At(gt, 0, 2));
+                    var at = Ui.Text(action, 14, "dim");
+                    at.VerticalAlignment = VerticalAlignment.Center;
+                    at.HorizontalAlignment = HorizontalAlignment.Right;   // on the cell's right edge
+                    at.TextTrimming = TextTrimming.CharacterEllipsis;
+                    cell.Children.Add(Ui.At(at, 0, 3));
+                    row.Children.Add(Ui.At(cell, 0, 1 + c * 2));
+                }
+                g.Children.Add(row);
             }
-            g.Children.Add(cols);
+            g.Children.Add(Ui.SettingRow(2, true, "Loop desktops", "repeat", Ui.Switch(true, _ => { }),
+                "A 4-finger swipe past the last desktop goes to the first, and back (needs Switch desktops)"));
             return Ui.Card(g);
         }
 

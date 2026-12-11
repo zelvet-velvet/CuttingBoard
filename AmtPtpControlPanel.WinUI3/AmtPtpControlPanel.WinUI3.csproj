@@ -35,6 +35,8 @@
     <Compile Include="..\CuttingBoard.Agent\Native.cs" Link="Shared\Native.cs" />
     <Compile Include="..\CuttingBoard.Agent\IconCanvas.cs" Link="Shared\IconCanvas.cs" />
     <Compile Include="..\CuttingBoard.Agent\TrayIconStyle.cs" Link="Shared\TrayIconStyle.cs" />
+    <Compile Include="..\CuttingBoard.Agent\Settings.cs" Link="Shared\Settings.cs" />
+    <Compile Include="..\CuttingBoard.Agent\Startup.cs" Link="Shared\Startup.cs" />
     <Compile Include="..\CuttingBoard.Helper\HelperProtocol.cs" Link="Shared\HelperProtocol.cs" />
   </ItemGroup>
   <ItemGroup>

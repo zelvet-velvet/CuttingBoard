@@ -1,3 +1,4 @@
+using CuttingBoard.Agent;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -23,6 +24,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private static readonly string[] TriggerChoices = { "Tap", "Press", "Firm press", "Slide" };
 
+        // the examples from the design, until the user's own zones are saved (Persist)
         private readonly List<Zone> _zones = new()
         {
             new() { Name = "Desktop", Trigger = "Tap", Action = "Show desktop", X = 0, Y = 0, W = 0.18, H = 0.25 },
@@ -39,6 +41,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly Grid _editorHost = new();
         private int _selected = 1;
         private bool _snap = true;
+        private bool _built;
 
         // dragging: what is dragged, where it started, the zone as it was
         private enum Drag { None, Move, Resize, Draw }
@@ -51,10 +54,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public ZonesPage() : base("Zones", "Give parts of the surface their own action")
         {
+            if (Settings.HasZones)
+            {
+                _zones.Clear();
+                foreach (Settings.Zone z in Settings.Zones)
+                    _zones.Add(new Zone { Name = z.Name, Trigger = z.Trigger, Action = z.Action, Haptic = z.Haptic, X = z.X, Y = z.Y, W = z.W, H = z.H });
+                _selected = Math.Min(_selected, Math.Max(0, _zones.Count - 1));
+            }
+            _snap = Settings.GetBool(Settings.ZonesSnap, true);
             var how = Ui.Text("Drag to draw a zone, drag a corner to resize", 13, "dim");
             var snap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Height = 32 };
             snap.Children.Add(Ui.Text("Snap to edges", 13));
-            var sw = Ui.Switch(true, v => _snap = v);
+            var sw = Ui.Switch(_snap, v =>
+            {
+                _snap = v;
+                Settings.SetBool(Settings.ZonesSnap, v);
+            });
             sw.VerticalAlignment = VerticalAlignment.Center;
             snap.Children.Add(sw);
             var left = PadCard("Map", "Any size, anywhere on the surface", Pad(_map), how, snap);
@@ -86,12 +101,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
             };
             Show();
+            _built = true;   // from here on a change is the user's: saved
         }
 
         private void Show()
         {
             DrawMap();
             DrawList();
+            Persist();
+        }
+
+        /// <summary>The zones into the shared settings file (written only when they changed; the agent uses them in Phase 5).</summary>
+        private void Persist()
+        {
+            if (_built)
+                Settings.SetZones(_zones.Select(z => new Settings.Zone(z.Name, z.Trigger, z.Action, z.Haptic, z.X, z.Y, z.W, z.H)));
         }
 
         /// <summary>Each zone a rounded accent area with its number; the selected one stronger, outlined, with corner handles.</summary>
@@ -203,7 +227,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Name", null, null, nameBox),
                 ("Trigger", null, null, Ui.Dropdown(s.Trigger, 150, TriggerChoices, v => { s.Trigger = v; Show(); })),
                 ("Action", null, null, Ui.Dropdown(s.Action, 150, GesturesPage.Actions, v => { s.Action = v; Show(); })),
-                ("Haptic tap", null, null, Ui.Switch(s.Haptic, v => s.Haptic = v)));
+                ("Haptic tap", null, null, Ui.Switch(s.Haptic, v => { s.Haptic = v; Persist(); })));
             // Delete (Vellum zn-delete): a trash button in the head, 12 from the right, 8 down
             var delete = Ui.IconButton("trash-2", "Delete zone");
             delete.HorizontalAlignment = HorizontalAlignment.Right;

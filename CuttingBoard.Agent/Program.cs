@@ -14,6 +14,8 @@ internal static unsafe class Program
     private const string MutexName = @"Local\CuttingBoard.Agent";
     private const string WindowClass = "CuttingBoard.Agent";
     private const string SettingsExe = "AmtPtpControlPanel.WinUI3.exe";
+    /// <summary>The settings app's window: WinUI 3's window class, the title set in ShellWindow.xaml.</summary>
+    private const string SettingsWindowClass = "WinUIDesktopWin32WindowClass", SettingsWindowTitle = "CuttingBoard";
 
     private const nuint BatteryTimer = 1;
     private const nuint SoonTimer = 2;          // one read shortly after a device change or a manual refresh
@@ -21,6 +23,7 @@ internal static unsafe class Program
     private const uint SoonRetryMs = 3000;
     private static int s_soonRetries;
     private const uint BatteryIntervalMs = 60_000; // the driver itself refreshes the level every 60 s
+    private const uint PendingIntervalMs = 5_000;  // not reported yet: the driver publishes ~3 s after the trackpad connects
 
     private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
@@ -164,6 +167,9 @@ internal static unsafe class Program
     {
         s_battery = Battery.Read();
         s_tray.Show(s_battery);
+        // every 5 s while the level isn't reported yet, then back to every minute (same timer: restarted)
+        Native.SetTimer(s_hwnd, BatteryTimer,
+            s_battery.Problem == BatteryProblem.Pending ? PendingIntervalMs : BatteryIntervalMs, IntPtr.Zero);
     }
 
     private static void OnTray(int evt, int x, int y)
@@ -188,7 +194,7 @@ internal static unsafe class Program
         Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
         Native.AppendMenu(menu, Native.MF_STRING | (Startup.IsOn ? Native.MF_CHECKED : 0), CmdStartup, "Start with Windows");
 
-        // Tray icon style: here until the settings app has its Settings page (the picker in the design).
+        // Tray icon style: also on the settings app's Settings page; both write the shared settings file.
         IntPtr styles = Native.CreatePopupMenu();
         char current = TrayIconStyle.Current;
         for (int i = 0; i < TrayIconStyle.All.Length; i++)
@@ -234,10 +240,20 @@ internal static unsafe class Program
         }
     }
 
-    /// <summary>Starts the settings app from the agent's own folder. It still asks for admin
-    /// (upstream manifest) until the settings redesign (Phase 3).</summary>
+    /// <summary>
+    /// Brings the settings app's window to the front when it is open (restored if minimised), else starts it from the
+    /// agent's own folder. It runs without admin; driver settings ask once, on their first Apply.
+    /// </summary>
     private static void OpenSettings()
     {
+        IntPtr open = Native.FindWindow(SettingsWindowClass, SettingsWindowTitle);
+        if (open != IntPtr.Zero)
+        {
+            if (Native.IsIconic(open))
+                Native.ShowWindow(open, Native.SW_RESTORE);
+            Native.SetForegroundWindow(open);
+            return;
+        }
         string path = Path.Combine(AppContext.BaseDirectory, SettingsExe);
         if (!File.Exists(path))
         {

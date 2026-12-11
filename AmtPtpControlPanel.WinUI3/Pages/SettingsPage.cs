@@ -25,7 +25,25 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Low battery alert", null, "battery-warning", Ui.Dropdown("At 20%", 140, new[] { "Off", "At 10%", "At 20%", "At 30%" }))));
             page.Children.Add(Ui.At(ThemeCard(), 2));
 
-            bool allowed = DeviceStatus.Current.Problem != BatteryProblem.NoAccess;
+            // Driver access: the driver's AllowNonAdminAccess; not allowed yet, a button sets it (one admin prompt)
+            FrameworkElement access = Ui.Status("Allowed", "circle-check", "good");
+            if (!DriverSettings.AccessAllowed)
+            {
+                var allow = Ui.Button("Allow", icon: "shield");
+                allow.Click += async (_, _) =>
+                {
+                    allow.IsEnabled = false;
+                    string? error = await DriverSettings.AllowAccess();
+                    if (error is null)
+                        Go?.Invoke("app");
+                    else
+                    {
+                        ToolTipService.SetToolTip(allow, error);
+                        allow.IsEnabled = true;
+                    }
+                };
+                access = allow;
+            }
             var scale = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             scale.Children.Add(Ui.Text("2.0 g per unit", 13, font: "CbMonoFont"));
             var calibrate = Ui.Button("Calibrate", width: 96);
@@ -33,7 +51,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             scale.Children.Add(calibrate);
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
-                 allowed ? Ui.Status("Allowed", "circle-check", "good") : Ui.Status("Not allowed", "shield", "warn")),
+                 access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
             Body.Children.Add(page);
         }

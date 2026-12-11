@@ -79,7 +79,8 @@ namespace AmtPtpControlPanel.WinUI3
 
         /// <summary>
         /// Segmented control: a paper frame with an edge outline, 32 high, 8 px corners, 2 px inset; options 13 px,
-        /// 28 high, 10 px padding. The chosen one is a solid accent pill (6 px corners, semibold), the others dim. Drawn
+        /// 28 high, every segment as wide as the longest option (measured semibold) plus 10 a side, its word centred, so
+        /// the pill keeps its size as the choice moves (2026-12-11). The chosen one is a solid accent pill (6 px corners, semibold), the others dim. Drawn
         /// by hand (not buttons), so a pick shows the moment it is pressed: a button keeps its hover colour until the
         /// pointer leaves.
         /// </summary>
@@ -87,12 +88,23 @@ namespace AmtPtpControlPanel.WinUI3
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var parts = new List<Pressable>();
+            double segW = 0;
+            foreach (var o in options)
+            {
+                var probe = Text(o, 13, semibold: true);
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                segW = Math.Max(segW, probe.DesiredSize.Width);
+            }
+            segW = Math.Ceiling(segW) + 20;
             void Show(int c)
             {
                 for (int i = 0; i < parts.Count; i++)
                 {
                     bool on = i == c;
-                    parts[i].Child = Text(options[i], 13, on ? "onaccent" : "dim", semibold: on);
+                    var t = Text(options[i], 13, on ? "onaccent" : "dim", semibold: on);
+                    t.HorizontalAlignment = HorizontalAlignment.Center;
+                    t.VerticalAlignment = VerticalAlignment.Center;
+                    parts[i].Child = t;
                     parts[i].Fill = on ? "accent" : null;
                     parts[i].Hover = on ? null : "selection";
                 }
@@ -100,7 +112,7 @@ namespace AmtPtpControlPanel.WinUI3
             for (int i = 0; i < options.Length; i++)
             {
                 int index = i;
-                var p = new Pressable(options[i]) { Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6) };
+                var p = new Pressable(options[i]) { Width = segW, Height = 28, CornerRadius = new CornerRadius(6) };
                 p.Pressed += () =>
                 {
                     if (index == chosen)

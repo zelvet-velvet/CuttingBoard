@@ -91,8 +91,11 @@ namespace AmtPtpControlPanel.WinUI3
 
         public DriverChoices WithSilent(bool on)
         {
+            // a custom feel is its snap and thump, which silent drops: it becomes silent Light (user 2026-12-11)
             if (on)
-                return this with { Press = Press.Silent, Release = Release.Silent };
+                return Preset == 3
+                    ? this with { Press = Presets[0].Press.Silent, Release = Presets[0].Release.Silent, ReleaseFollows = true }
+                    : this with { Press = Press.Silent, Release = Release.Silent };
             // back from silent: a preset gets its own sharpness and depth back, a custom feel Medium's
             int i = Preset;
             Feel p = i < 3 ? Presets[i].Press : Press with { Sharpness = 6, Depth = 6 };
@@ -356,6 +359,37 @@ namespace AmtPtpControlPanel.WinUI3
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool DeviceIoControl(SafeFileHandle h, uint code, ref uint input, uint inSize, IntPtr output, uint outSize, out uint returned, IntPtr overlapped);
+
+        [DllImport("winmm.dll")]
+        private static extern uint timeBeginPeriod(uint ms);
+
+        [DllImport("winmm.dll")]
+        private static extern uint timeEndPeriod(uint ms);
+
+        /// <summary>
+        /// The tap back's pattern, each tap at its time (the Tap back panel's Play pattern; the agent plays it the same way
+        /// when a gesture runs). The timer runs at 1 ms meanwhile, so 80 ms apart is 80, not 78-94.
+        /// </summary>
+        internal static void Play(IReadOnlyList<CuttingBoard.Agent.PatternTap> taps)
+        {
+            timeBeginPeriod(1);
+            try
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                int first = taps.Count > 0 ? taps[0].At : 0;
+                foreach (var t in taps)
+                {
+                    long wait = t.At - first - clock.ElapsedMilliseconds;
+                    if (wait > 0)
+                        System.Threading.Thread.Sleep((int)wait);
+                    Click(t.Value);
+                }
+            }
+            finally
+            {
+                timeEndPeriod(1);
+            }
+        }
 
         /// <summary>A click of <paramref name="strength"/> (the FeedbackClick encoding). False when no driver took it.</summary>
         public static bool Click(int strength)

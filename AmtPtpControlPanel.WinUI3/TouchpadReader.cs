@@ -23,6 +23,9 @@ namespace AmtPtpControlPanel.WinUI3
 
         /// <summary>Axes of the contact ellipse in mm, 0 when the device does not report them.</summary>
         public double MajorMm;
+
+        /// <summary>The trackpad's raw TouchMajor byte (vendor usage), the unit of the driver's StopSize; -1 when not reported.</summary>
+        public int MajorRaw;
         public double MinorMm;
 
         /// <summary>Clockwise rotation of the major axis from vertical, in degrees.</summary>
@@ -267,6 +270,7 @@ namespace AmtPtpControlPanel.WinUI3
                     Y = device.Y.Normalize(y),
                     Pressure = -1,
                     FingerType = -1,
+                    MajorRaw = -1,
                 };
 
                 GetUsages(device, PageDigitizer, link, report, length, out c.Tip, out c.Confidence);
@@ -281,6 +285,7 @@ namespace AmtPtpControlPanel.WinUI3
                     uint minor = GetValue(device, PageVendor, link, VendorTouchMinor, report, length) ?? 0;
                     uint orientation = GetValue(device, PageVendor, link, VendorOrientation, report, length) ?? 4;
 
+                    c.MajorRaw = (int)major;
                     c.MajorMm = (major << 2) * device.ContactMmPerUnit;
                     c.MinorMm = (minor << 2) * device.ContactMmPerUnit;
                     c.FingerType = (int)(GetValue(device, PageVendor, link, VendorFingerType, report, length) ?? 0);

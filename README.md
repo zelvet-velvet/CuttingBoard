@@ -40,11 +40,12 @@ The driver reports every finger to Windows as a Precision Touchpad, including po
 
 Visual Studio 2022 or later with the .NET desktop and **Desktop development with C++** workloads (NativeAOT links with the C++ tools), .NET 10 SDK. Windows App SDK is restored from NuGet.
 
-Publish both into one folder: the agent opens the settings app from its own folder.
+Publish all three into one folder: the agent opens the settings app from its own folder, and the settings app finds the admin helper next to itself (it applies driver settings after one admin prompt, then through a scheduled task without one).
 
 ```
 dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist
 dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist
+dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist
 ```
 
 Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's battery as a level, no number (hover for the % and the connection). Right-click it for Start with Windows and the icon style.

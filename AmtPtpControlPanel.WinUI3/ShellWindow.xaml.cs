@@ -314,6 +314,7 @@ namespace AmtPtpControlPanel.WinUI3
         {
             "home" => new OverviewPage(),
             "click" => new ClickPage(),
+            "touch" => new PointerPage(),
             "gestures" => new GesturesPage(),
             "gesture-record" => new RecordGesturePage(),
             "zones" => new ZonesPage(),

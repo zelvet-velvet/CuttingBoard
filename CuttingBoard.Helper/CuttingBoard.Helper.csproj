@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The admin helper: writes the trackpad drivers' settings and makes them reload. Run elevated, once from the
+       settings app's admin prompt, then by a scheduled task. Small and compiled ahead of time (NativeAOT) so every
+       Apply starts it in milliseconds and a new copy is quick for antivirus to scan. Publish it into the settings
+       app's folder: the app copies it from there. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RootNamespace>CuttingBoard.Helper</RootNamespace>
+    <AssemblyName>CuttingBoard.Helper</AssemblyName>
+    <AssemblyTitle>CuttingBoard driver settings</AssemblyTitle>
+    <Product>CuttingBoard</Product>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The drivers' reload calls, shared with the settings app. -->
+    <Compile Include="..\AmtPtpControlPanel.WinUI3\DeviceInterop.cs" Link="Shared\DeviceInterop.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,17 +1,36 @@
 using System;
+using System.IO;
 using Microsoft.Win32;
 
 namespace CuttingBoard.Agent;
 
-/// <summary>Start with Windows through the user's own Run key: no admin, no prompt at sign-in.</summary>
+/// <summary>
+/// Start with Windows through the user's own Run key: no admin, no prompt at sign-in. It always starts the agent:
+/// called from the settings app (which links this file), the agent is the exe of that name next to the app.
+/// </summary>
 internal static class Startup
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "CuttingBoard";
+    public const string AgentExe = "CuttingBoard.Agent.exe";
 
-    private static string Command => $"\"{Environment.ProcessPath}\"";
+    /// <summary>This exe when it is the agent, else the agent next to it.</summary>
+    public static string AgentPath
+    {
+        get
+        {
+            string me = Environment.ProcessPath!;
+            return string.Equals(Path.GetFileName(me), AgentExe, StringComparison.OrdinalIgnoreCase)
+                ? me
+                : Path.Combine(Path.GetDirectoryName(me)!, AgentExe);
+        }
+    }
 
-    /// <summary>On only when the entry points at this exe (a moved exe counts as off).</summary>
+    public static bool AgentPresent => File.Exists(AgentPath);
+
+    private static string Command => $"\"{AgentPath}\"";
+
+    /// <summary>On only when the entry points at this agent (a moved exe counts as off).</summary>
     public static bool IsOn
     {
         get

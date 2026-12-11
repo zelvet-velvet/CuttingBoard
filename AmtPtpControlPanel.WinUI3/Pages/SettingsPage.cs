@@ -20,9 +20,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2), null);
             page.Children.Add(Ui.SettingsCard("Startup and tray",
-                ("Start with Windows", null, "power", Ui.Switch(true, _ => { })),
+                ("Start with Windows", null, "power", StartupSwitch()),
                 ("Tray icon", "How the trackpad's battery shows in the taskbar", "panel-bottom", TrayPicker()),
-                ("Low battery alert", null, "battery-warning", Ui.Dropdown("At 20%", 140, new[] { "Off", "At 10%", "At 20%", "At 30%" }))));
+                ("Low battery alert", null, "battery-warning", Ui.Dropdown(Settings.Get(Settings.LowBatteryAlert, "At 20%"), 140,
+                    new[] { "Off", "At 10%", "At 20%", "At 30%" }, v => { Settings.Set(Settings.LowBatteryAlert, v); TellAgent(); }))));
             page.Children.Add(Ui.At(ThemeCard(), 2));
 
             // Driver access: the driver's AllowNonAdminAccess; not allowed yet, a button sets it (one admin prompt)
@@ -97,6 +98,28 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Height = 36, Padding = new Thickness(2), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
                 BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
             };
+        }
+
+        /// <summary>
+        /// Start with Windows: the agent's entry in the user's Run key (the same switch as the tray menu's). Turning it
+        /// on also starts the agent when it isn't running. Off and dimmed when the agent isn't next to the app.
+        /// </summary>
+        private static FrameworkElement StartupSwitch()
+        {
+            if (!Startup.AgentPresent)
+            {
+                var off = Ui.Switch(false, _ => { });
+                off.IsHitTestVisible = false;
+                off.Opacity = 0.4;
+                ToolTipService.SetToolTip(off, $"{Startup.AgentExe} isn't next to the app");
+                return off;
+            }
+            return Ui.Switch(Startup.IsOn, on =>
+            {
+                Startup.Set(on);
+                if (on && FindWindowW("CuttingBoard.Agent", null) == IntPtr.Zero)
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Startup.AgentPath) { UseShellExecute = true });
+            });
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

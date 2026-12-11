@@ -1,12 +1,11 @@
 using System;
-using Microsoft.Win32;
 
 namespace CuttingBoard.Agent;
 
 /// <summary>
 /// The tray icon styles, drawn exactly as the designs in the folio (<c>Tools/screens/tray_icons.py</c>, Vellum
-/// "Tray icon · compare"): coordinates are on the 16 x 16 design grid. The choice is a per-user setting, read again
-/// whenever the icon is drawn, so the settings app only has to write it.
+/// "Tray icon · compare"): coordinates are on the 16 x 16 design grid. The choice is in the shared settings file, read
+/// again whenever the icon is drawn, so the settings app only has to write it (and tell the agent).
 /// </summary>
 internal static class TrayIconStyle
 {
@@ -22,15 +21,13 @@ internal static class TrayIconStyle
         ('V', "Solid pad meter"),
     };
 
-    private const string Key = @"Software\CuttingBoard";
-    private const string Value = "TrayIconStyle";
-
+    /// <summary>In the shared settings file (Settings), so the app's pick and the tray menu's are the same one.</summary>
     public static char Current
     {
         get
         {
-            using RegistryKey? k = Registry.CurrentUser.OpenSubKey(Key);
-            if (k?.GetValue(Value) is string s && s.Length == 1)
+            string s = Settings.Get(Settings.TrayIconStyle, "");
+            if (s.Length == 1)
             {
                 char c = char.ToUpperInvariant(s[0]);
                 foreach (var (id, _) in All)
@@ -39,11 +36,7 @@ internal static class TrayIconStyle
             }
             return Default;
         }
-        set
-        {
-            using RegistryKey k = Registry.CurrentUser.CreateSubKey(Key);
-            k.SetValue(Value, value.ToString(), RegistryValueKind.String);
-        }
+        set => Settings.Set(Settings.TrayIconStyle, value.ToString());
     }
 
     /// <summary>Taskbar colours, as Windows draws its own tray glyphs.</summary>

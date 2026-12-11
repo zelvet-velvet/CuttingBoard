@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace CuttingBoard.Agent;
@@ -74,30 +75,43 @@ internal static unsafe class Battery
         return new BatteryReading(-1, Connection.None, BatteryProblem.NotFound);
     }
 
+    /// <summary>
+    /// The level from the trackpad's HID collection that carries it. The trackpad can show as more than one matching
+    /// collection (e.g. <c>…COL01\A&…</c> with the level and <c>…COL01&COL01\B&…</c> without), in any order, so
+    /// every match is tried: the first with a level wins; none yet with any present means Pending.
+    /// </summary>
     private static BatteryReading ReadBluetooth()
     {
-        string? id = FindBluetoothTrackpad();
-        if (id is null || Native.CM_Locate_DevNode(out uint devInst, id, Native.CM_LOCATE_DEVNODE_NORMAL) != Native.CR_SUCCESS)
+        List<string> ids = FindBluetoothTrackpads();
+        bool pending = false, found = false;
+        foreach (string id in ids)
+        {
+            if (Native.CM_Locate_DevNode(out uint devInst, id, Native.CM_LOCATE_DEVNODE_NORMAL) != Native.CR_SUCCESS)
+                continue;
+            found = true;
+            Native.DEVPROPKEY key = new() { fmtid = BatteryLifeFmtid, pid = BatteryLifePid };
+            byte level = 0;
+            uint size = 1;
+            uint cr = Native.CM_Get_DevNode_Property(devInst, &key, out uint type, &level, ref size, 0);
+            if (cr == Native.CR_SUCCESS && type == Native.DEVPROP_TYPE_BYTE && size == 1 && level <= 100)
+                return new BatteryReading(level, Connection.Bluetooth, BatteryProblem.None);
+            if (cr == Native.CR_NO_SUCH_VALUE)
+                pending = true;
+        }
+        if (!found)
             return new BatteryReading(-1, Connection.Bluetooth, BatteryProblem.NotFound);
-
-        Native.DEVPROPKEY key = new() { fmtid = BatteryLifeFmtid, pid = BatteryLifePid };
-        byte level = 0;
-        uint size = 1;
-        uint cr = Native.CM_Get_DevNode_Property(devInst, &key, out uint type, &level, ref size, 0);
-        if (cr == Native.CR_SUCCESS && type == Native.DEVPROP_TYPE_BYTE && size == 1 && level <= 100)
-            return new BatteryReading(level, Connection.Bluetooth, BatteryProblem.None);
-        return new BatteryReading(-1, Connection.Bluetooth,
-            cr == Native.CR_NO_SUCH_VALUE ? BatteryProblem.Pending : BatteryProblem.Failed);
+        return new BatteryReading(-1, Connection.Bluetooth, pending ? BatteryProblem.Pending : BatteryProblem.Failed);
     }
 
-    /// <summary>The instance id of a present Bluetooth Magic Trackpad's HID collection, or null.</summary>
-    private static string? FindBluetoothTrackpad()
+    /// <summary>The instance ids of a present Bluetooth Magic Trackpad's HID collections (empty: none).</summary>
+    private static List<string> FindBluetoothTrackpads()
     {
+        var found = new List<string>();
         const uint flags = Native.CM_GETIDLIST_FILTER_ENUMERATOR | Native.CM_GETIDLIST_FILTER_PRESENT;
         for (int attempt = 0; attempt < 3; attempt++)
         {
             if (Native.CM_Get_Device_ID_List_Size(out uint length, "HID", flags) != Native.CR_SUCCESS || length == 0)
-                return null;
+                return found;
 
             char[] buffer = new char[length];
             uint cr;
@@ -106,7 +120,7 @@ internal static unsafe class Battery
             if (cr == Native.CR_BUFFER_SMALL)
                 continue; // a device arrived between the two calls
             if (cr != Native.CR_SUCCESS)
-                return null;
+                return found;
 
             // A multi-string: ids separated by '\0', ended by an empty one.
             foreach (string id in new string(buffer).Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -115,11 +129,14 @@ internal static unsafe class Battery
                     continue;
                 foreach (string pid in BtHidPids)
                     if (id.AsSpan(BtHidPrefix.Length).StartsWith(pid, StringComparison.OrdinalIgnoreCase))
-                        return id;
+                    {
+                        found.Add(id);
+                        break;
+                    }
             }
-            return null;
+            return found;
         }
-        return null;
+        return found;
     }
 
     private static BatteryReading ReadUsb()

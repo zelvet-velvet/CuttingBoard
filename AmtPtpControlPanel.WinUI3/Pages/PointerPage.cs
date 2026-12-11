@@ -68,7 +68,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Ignore hovering fingers", "Near the surface but not touching", "scan", Ui.Switch(c.Hover, on => DriverSettings.Change(p => p with { Hover = on }))),
                 ("Ignore the clicking finger", "Click with the thumb, move with a finger", "pointer-off", Ui.Switch(c.ClickFinger, on => DriverSettings.Change(p => p with { ClickFinger = on }))),
                 ("Invert movement", null, "arrow-left-right", Ui.Switch(c.Invert, on => DriverSettings.Change(p => p with { Invert = on }))),
-                ("Windows touchpad settings", "Speed, tap to click, scrolling: Windows keeps these", "monitor-cog", win));
+                ("Windows touchpad settings", "Speed, tap to click, scrolling, 3- and 4-finger gestures", "monitor-cog", win));
 
             var page = Ui.Rows(68 + 2 * 56 + 4, 16, Ui.SettingsCardHeight(true, 5), null);
             page.Children.Add(Ui.Card(lift));

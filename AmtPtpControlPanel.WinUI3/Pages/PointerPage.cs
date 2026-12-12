@@ -30,7 +30,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // When a finger lifts: head 68 with the mode on its right, then the stop value and your last lift-off
             var lift = new Grid();
             Ui.CardHead(lift, "When a finger lifts", "Stop the pointer jumping as you lift");
-            var mode = Ui.Segmented(new[] { "Off", "By pressure", "By size" }, c.LiftMode, i =>
+            var mode = Ui.Segmented(new[] { "Off", "Pressure", "Size" }, c.LiftMode, i =>
             {
                 // a new mode starts at its suggested value (size 7, pressure 0: the upstream panel's advice)
                 DriverSettings.Change(p => p with { LiftMode = i, LiftValue = i == 2 ? 7 : 0 });

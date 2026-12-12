@@ -1,3 +1,4 @@
+using CuttingBoard.Agent;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -6,17 +7,17 @@ using Microsoft.UI.Xaml.Shapes;
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// Click (Vellum Click, option D): left, the presets (Light / Medium / Firm / Custom, silent, feedback) and the
-    /// fine-tune rows for the press or the release (the release follows the press unless turned off); right, Try it:
-    /// the pressure bar standing in the middle, the numbers under it. Driver settings: Apply writes them, Reset drops them.
+    /// Click (Vellum Click): right, the presets (Light / Medium / Firm / Custom, silent, feedback) and Fine-tune for the
+    /// press or the release (the feel pad and Thump; the release follows the press unless turned off); left, Try it:
+    /// the pressure bar standing in the middle, the numbers under it, the firm press set there (drag its tag or type
+    /// it). Driver settings: Apply writes them, Reset drops them; the firm press is saved at once (the agent's).
     /// </summary>
     public sealed class ClickPage : PageBase
     {
-        private const int FirmPress = 150;   // Phase 2's firm press
-
         private readonly TouchpadReader _reader = new();
         private readonly Grid _presetsHost = new(), _fineHost = new();
-        private readonly PressBar _bar = new();
+        private readonly PressBar _bar = new(Settings.FirmThreshold);
+        private readonly TextBox _firmBox = Ui.InlineField(Settings.FirmThreshold.ToString(), 72, 18, semibold: true);
         private readonly TextBlock _now = Number("–"), _clickAt = Number("–"), _releaseAt = Number("–");
         private readonly List<int> _downs = new(), _ups = new();
         private bool _editRelease, _down, _running;
@@ -84,13 +85,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _presetsHost.Children.Add(Ui.SettingsCard("Click",
                 // Feedback first: it decides whether Strength and Silent apply
                 ("Feedback", "Off also turns the click off", "vibrate", feedback),
-                ("Strength", "How strong the click feels", "mouse-pointer-click", strength),
+                ("Strength", P.Silent ? "How strong the soft tap feels" : "How strong the click feels", "mouse-pointer-click", strength),
                 ("Silent clicking", "No snap or thump: a soft, quiet tap", "volume-x", silent)));
         }
 
         /// <summary>
-        /// Fine-tune: head (68) with Press / Release on its right; Strength, Sharpness, Depth for the one picked, and
-        /// Release follows press. With the release following, its rows show the values it follows with and are dimmed.
+        /// Fine-tune (Vellum ck-ft): head (68) with Press / Release on its right; the feel pad (across Snap, up
+        /// Intensity) 160 high with Thump centred in the room on its right; under a line, the feel in words and Release
+        /// follows press. With the release following, its pad and Thump show the values it follows with and are dimmed.
         /// </summary>
         private void ShowFine()
         {
@@ -104,42 +106,101 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _editRelease = i == 1;
                 ShowFine();
             });
+            // Release follows press: a round chain badge on the seam between Press and Release (Vellum Click ckd-link),
+            // in a 20 gap with a divider through it, so neither segment slides under it; linked and accent when the
+            // release copies the press, broken and dim when it has its own feel
+            bool follows = P.ReleaseFollows;
+            var gap = new Grid { Width = 20, Margin = new Thickness(0, -2, 0, -2) };   // the seam spans the frame's inside
+            gap.Children.Add(new Border { Width = 1, Background = Ui.B("divider"), HorizontalAlignment = HorizontalAlignment.Center });
+            var link = Lucide.Icon(follows ? "link-2" : "unlink-2", 12, follows ? "accent" : "dim");
+            link.HorizontalAlignment = HorizontalAlignment.Center;
+            link.VerticalAlignment = VerticalAlignment.Center;
+            var badge = new Border
+            {
+                Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = Ui.B("paper"),
+                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = link,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            badge.PointerEntered += (_, _) => badge.Background = Ui.B("selection");
+            badge.PointerExited += (_, _) => badge.Background = Ui.B("paper");
+            badge.Tapped += (_, _) =>
+            {
+                bool on = !P.ReleaseFollows;
+                DriverSettings.Change(p => p with { ReleaseFollows = on, Release = on ? DriverChoices.Follow(p.Press) : p.Release });
+                ShowPresets();
+                ShowFine();
+            };
+            ToolTipService.SetToolTip(badge, follows ? "Release follows press. Click to give the release its own feel." : "Release has its own feel. Click to make it follow press.");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(badge, "Release follows press");
+            gap.Children.Add(badge);
+            Dim(badge, normal);
+            ((StackPanel)which.Child).Children.Insert(1, gap);
             which.HorizontalAlignment = HorizontalAlignment.Right;
             which.VerticalAlignment = VerticalAlignment.Top;
             which.Margin = new Thickness(0, 18, 20, 0);
             g.Children.Add(which);
 
-            FeelSlider Slider(int value, int max, Func<Feel, int, Feel> set)
+            // a change of feel (the preset becomes Custom); the release follows the press if it does
+            void Set(Func<Feel, Feel> set) =>
+                DriverSettings.Change(p => _editRelease ? p with { Release = set(p.Release) } : p.WithPress(set(p.Press)));
+
+            var word = Ui.Text(FeelPad.Words(f.Strength, f.Sharpness, f.Depth), 14, "accent", semibold: true);
+            var numbers = new FeelNumbers(Feel.MaxDepth, size: 14, editable: true, color: "text");
+            numbers.Show(f.Strength, f.Sharpness, f.Depth);
+            numbers.Typed += (strength, snap, depth) =>
             {
-                var s = new FeelSlider(value, max);
-                s.Changed += v =>
-                {
-                    // a slider changes the feel (the preset becomes Custom); the release follows the press if it does
-                    DriverSettings.Change(p => _editRelease ? p with { Release = set(p.Release, v) } : p.WithPress(set(p.Press, v)));
-                    ShowPresets();
-                };
-                Dim(s, normal && !locked);
-                return s;
-            }
-            var rows = new (string Label, string Desc, string Icon, FrameworkElement Control)[]
-            {
-                ("Intensity", "How strong the whole tap is", "zap", Slider(f.Strength, 255, (x, v) => x with { Strength = v })),
-                ("Snap", "A crisp, high click you also hear", "volume-2", Slider(f.Sharpness, Feel.MaxSharpness, (x, v) => x with { Sharpness = v })),
-                ("Thump", "A low knock you feel more than hear", "waves", Slider(f.Depth, Feel.MaxDepth, (x, v) => x with { Depth = v })),
-                ("Release follows press", "Off: set the release on its own", "link", Ui.Switch(P.ReleaseFollows, on =>
-                {
-                    DriverSettings.Change(p => p with { ReleaseFollows = on, Release = on ? DriverChoices.Follow(p.Press) : p.Release });
-                    ShowPresets();
-                    ShowFine();
-                })),
+                Set(x => x with { Strength = strength, Sharpness = snap, Depth = depth });
+                ShowPresets();
+                ShowFine();
             };
-            for (int i = 0; i < rows.Length; i++)
+            void Word()
             {
-                var row = Ui.SettingRow(i, true, rows[i].Label, rows[i].Icon, rows[i].Control, rows[i].Desc);
-                row.Margin = new Thickness(0, 68 + i * 56, 0, 0);
-                g.Children.Add(row);
+                Feel now = _editRelease ? P.Release : P.Press;
+                word.Text = FeelPad.Words(now.Strength, now.Sharpness, now.Depth);
+                numbers.Show(now.Strength, now.Sharpness, now.Depth);
             }
-            Dim(rows[3].Control, normal);
+            var area = new Grid { Height = 160, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 68, 20, 0) };
+            area.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            area.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });   // Thump centred in it (the pad 40 narrower than the card allows)
+            var pad = new FeelPad();
+            pad.SetPoints(new[] { (f.Sharpness, f.Strength) }, 0);
+            pad.Moved += (snap, strength) =>
+            {
+                Set(x => x with { Sharpness = snap, Strength = strength });
+                Word();
+            };
+            pad.Released += ShowPresets;
+            var thump = new VSlider("waves", "Thump", f.Depth, Feel.MaxDepth) { HorizontalAlignment = HorizontalAlignment.Center };
+            thump.Changed += v =>
+            {
+                Set(x => x with { Depth = v });
+                Word();
+            };
+            thump.Released += ShowPresets;
+            area.Children.Add(pad);
+            area.Children.Add(Ui.At(thump, 0, 1));
+            Dim(area, normal && !locked);
+            g.Children.Add(area);
+
+            g.Children.Add(Ui.Divider(new Thickness(20, 240, 0, 0)));
+            var row = Ui.Columns(52, null, 20);
+            row.Height = 56;
+            row.VerticalAlignment = VerticalAlignment.Top;
+            row.Margin = new Thickness(0, 240, 0, 0);
+            var ic = Lucide.Icon("mouse-pointer-click", 18, "dim");
+            ic.HorizontalAlignment = HorizontalAlignment.Left;
+            ic.Margin = new Thickness(20, 0, 0, 0);
+            row.Children.Add(ic);
+            // the feel: its words at the left, its three numbers at the right in fixed cells (Vellum Click ckd-row)
+            word.TextTrimming = TextTrimming.CharacterEllipsis;
+            word.Margin = new Thickness(0, 0, 264, 0);   // clear of the numbers (3 × 68 + 2 × 25 + 10)
+            numbers.HorizontalAlignment = HorizontalAlignment.Right;
+            numbers.VerticalAlignment = VerticalAlignment.Center;
+            numbers.Margin = new Thickness(0, 0, 0, 2);   // mono digits sit low in their line: up 1 to the words' middle (measured)
+            row.Children.Add(Ui.At(word, 0, 1));
+            row.Children.Add(Ui.At(numbers, 0, 1));
+            Dim(numbers, normal && !locked);
+            g.Children.Add(row);
             _fineHost.Children.Clear();
             _fineHost.Children.Add(Ui.Card(g));
         }
@@ -177,7 +238,28 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             grid.ColumnDefinitions.Add(new ColumnDefinition());
             grid.Children.Add(Ui.At(Ui.Divider(new Thickness(0)), 0, 0, 2));
             grid.Children.Add(Ui.At(Ui.Divider(new Thickness(0, 2, 0, 0)), 1, 0, 2));   // between the rows (Vellum ck-try-g-row)
-            var cells = new (string Label, TextBlock Value)[] { ("Now", _now), ("Clicks at", _clickAt), ("Releases at", _releaseAt), ("Firm press", Number(FirmPress.ToString())) };
+            var cells = new (string Label, FrameworkElement Value)[] { ("Now", _now), ("Clicks at", _clickAt), ("Releases at", _releaseAt), ("Firm press", _firmBox) };
+            // the firm press: typed here or dragged on the bar (130-220), saved at once and the agent told
+            // an inline number like its neighbours (18 semibold mono), typed in after a click
+            _firmBox.Padding = new Thickness(0, 2, 0, 0);
+            _firmBox.TextAlignment = TextAlignment.Center;
+            _firmBox.VerticalAlignment = VerticalAlignment.Bottom;
+            // its digits level with the other numbers' (measured: the field put them 5 higher)
+            _firmBox.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform { Y = 5 };
+            ToolTipService.SetToolTip(_firmBox, "Firm press: type 130-220, then Enter (or drag the orange tag)");
+            void Typed()
+            {
+                int v = int.TryParse(_firmBox.Text.Trim(), out int n) ? n : Settings.FirmThreshold;
+                SaveFirm(v);
+            }
+            _firmBox.LostFocus += (_, _) => Typed();
+            _firmBox.KeyDown += (_, e) =>
+            {
+                if (e.Key == global::Windows.System.VirtualKey.Enter)
+                    Typed();
+            };
+            _bar.FirmMoved += v => _firmBox.Text = v.ToString();
+            _bar.FirmSet += SaveFirm;
             for (int k = 0; k < 4; k++)
             {
                 // the key (the mark's own shape on the bar, so the grid is its legend) and the name on one line, 12 in;
@@ -230,6 +312,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _bar.Show(now, f.ButtonDown);
         }
 
+        private void SaveFirm(int v)
+        {
+            v = Math.Clamp(v, Settings.FirmPressThresholdMin, Settings.FirmPressThresholdMax);
+            _firmBox.Text = v.ToString();
+            _bar.Firm = v;
+            if (v == Settings.FirmThreshold)
+                return;
+            Settings.Set(Settings.FirmPressThreshold, v.ToString());
+            SettingsPage.TellAgent();
+        }
+
         private void Redraw()
         {
             ShowPresets();
@@ -246,77 +339,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// A fine-tune slider (Vellum ft_slider): the track (196) with the fill and an 18 thumb at the value, the number
-        /// in a 44 × 32 box 20 to its right. Drag or click on the track.
-        /// </summary>
-        private sealed class FeelSlider : Grid
-        {
-            private const double W = 196;
-            private readonly Canvas _c = new() { Width = W, Height = 32, HorizontalAlignment = HorizontalAlignment.Left, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-            private readonly Border _fill = new() { Height = 4, CornerRadius = new CornerRadius(2) };
-            private readonly Ellipse _thumb = new() { Width = 18, Height = 18, StrokeThickness = 2 };
-            private readonly TextBlock _number = Ui.Text("", 14, semibold: true, font: "CbMonoFont");
-            private readonly int _max;
-            private int _value;
-
-            public event Action<int>? Changed;
-
-            public FeelSlider(int value, int max)
-            {
-                (_value, _max) = (Math.Clamp(value, 0, max), max);
-                Width = W + 20 + 44;
-                Height = 32;
-                var track = new Border { Width = W, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B("edge") };
-                _fill.Background = Ui.B("accent");
-                _thumb.Fill = Ui.B("accent");
-                _thumb.Stroke = Ui.B("tile");
-                Canvas.SetTop(track, 14);
-                Canvas.SetTop(_fill, 14);
-                Canvas.SetTop(_thumb, 7);
-                _c.Children.Add(track);
-                _c.Children.Add(_fill);
-                _c.Children.Add(_thumb);
-                Children.Add(_c);
-                _number.HorizontalAlignment = HorizontalAlignment.Center;
-                Children.Add(new Border
-                {
-                    Width = 44, Height = 32, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8),
-                    Background = Ui.B("paper"), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = _number,
-                });
-                _c.PointerPressed += (_, e) =>
-                {
-                    _c.CapturePointer(e.Pointer);
-                    Pick(e);
-                };
-                _c.PointerMoved += (_, e) =>
-                {
-                    if (e.Pointer.IsInContact)
-                        Pick(e);
-                };
-                _c.PointerReleased += (_, e) => _c.ReleasePointerCapture(e.Pointer);
-                Draw();
-            }
-
-            private void Pick(PointerRoutedEventArgs e)
-            {
-                int v = (int)Math.Round(Math.Clamp(e.GetCurrentPoint(_c).Position.X / W, 0, 1) * _max);
-                if (v == _value)
-                    return;
-                _value = v;
-                Draw();
-                Changed?.Invoke(v);
-            }
-
-            private void Draw()
-            {
-                double x = Math.Round(W * _value / _max);
-                _fill.Width = Math.Max(x, 1);
-                Canvas.SetLeft(_thumb, x - 9);
-                _number.Text = _value.ToString();
-            }
-        }
-
-        /// <summary>
         /// The pressure bar standing in the middle (Vellum ck-try): 0 at the bottom, 255 at the top, the scale's two ends
         /// on its left. Your press now fills it (green while the button is down), its number on the left at the fill's
         /// top. Lines across it: where your clicks trigger (text), release (dim), the firm press (warn), each with a brief
@@ -329,13 +351,27 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             private readonly Border _fill = new() { Width = 10, CornerRadius = new CornerRadius(5) };
             private readonly TextBlock _nowT = Ui.Text("", 12, semibold: true, font: "CbMonoFont");
             private readonly TextBlock _s255 = Ui.Text("255", 11, "dim", font: "CbMonoFont"), _s0 = Ui.Text("0", 11, "dim", font: "CbMonoFont");
-            private readonly (Border Line, StackPanel Label, TextBlock Value)[] _lines;
-            private readonly int?[] _at = { FirmPress, null, null };   // firm, click, release
+            private readonly (Border Line, FrameworkElement Label, TextBlock Value)[] _lines;
+            private readonly int?[] _at = { null, null, null };   // firm, click, release
+            private bool _dragFirm;
+
+            /// <summary>The firm press while its tag is dragged; and where it was let go.</summary>
+            public event Action<int>? FirmMoved, FirmSet;
+
+            public int Firm
+            {
+                set
+                {
+                    _at[0] = value;
+                    Layout();
+                }
+            }
             private int _now;
             private bool _down;
 
-            public PressBar()
+            public PressBar(int firm)
             {
+                _at[0] = firm;
                 _track.Background = Ui.B("paper");
                 _track.BorderBrush = Ui.B("line");
                 _track.BorderThickness = new Thickness(1);
@@ -343,14 +379,50 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     _c.Children.Add(e);
                 _lines = new[] { ("Firm", "warn"), ("Click", "text"), ("Release", "dim") }.Select(m =>
                 {
-                    var line = new Border { Width = 24, Height = 2, CornerRadius = new CornerRadius(1), Background = Ui.B(m.Item2) };
-                    var value = Ui.Text("", 12, m.Item2, font: "CbMonoFont");
-                    var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                    label.Children.Add(Ui.Text(m.Item1, 12, m.Item2));
+                    bool firm = m.Item1 == "Firm";
+                    var line = new Border { Width = firm ? 34 : 24, Height = 2, CornerRadius = new CornerRadius(1), Background = Ui.B(m.Item2) };
+                    var value = Ui.Text("", 12, firm ? "text" : m.Item2, semibold: firm, font: "CbMonoFont");
+                    var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = firm ? 5 : 6 };
+                    label.Children.Add(Ui.Text(m.Item1, 12, m.Item2, semibold: firm));
                     label.Children.Add(value);
+                    FrameworkElement shown = label;
+                    if (firm)
+                    {
+                        // the firm press: a tag on its line, dragged up or down to set it (Vellum ck-try-firm-tag)
+                        var tag = new Border
+                        {
+                            Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(12), Background = Ui.B("tile"),
+                            BorderBrush = Ui.B("warn"), BorderThickness = new Thickness(1.5), Child = label,
+                        };
+                        ToolTipService.SetToolTip(tag, "Drag to set how hard a firm press is");
+                        tag.PointerPressed += (_, e) => _dragFirm = tag.CapturePointer(e.Pointer);
+                        tag.PointerMoved += (_, e) =>
+                        {
+                            if (!_dragFirm || ActualHeight <= 0)
+                                return;
+                            double y = e.GetCurrentPoint(_c).Position.Y;
+                            int v = Math.Clamp((int)Math.Round(255 * (ActualHeight - y) / ActualHeight), Settings.FirmPressThresholdMin, Settings.FirmPressThresholdMax);
+                            if (v == _at[0])
+                                return;
+                            _at[0] = v;
+                            Layout();
+                            FirmMoved?.Invoke(v);
+                        };
+                        void Let(Microsoft.UI.Xaml.Input.Pointer p)
+                        {
+                            if (!_dragFirm)
+                                return;
+                            _dragFirm = false;
+                            tag.ReleasePointerCapture(p);
+                            FirmSet?.Invoke(_at[0] ?? Settings.FirmPressThresholdDefault);
+                        }
+                        tag.PointerReleased += (_, e) => Let(e.Pointer);
+                        tag.PointerCaptureLost += (_, e) => Let(e.Pointer);
+                        shown = tag;
+                    }
                     _c.Children.Add(line);
-                    _c.Children.Add(label);
-                    return (line, label, value);
+                    _c.Children.Add(shown);
+                    return (line, shown, value);
                 }).ToArray();
                 _c.HorizontalAlignment = HorizontalAlignment.Center;
                 Children.Add(_c);
@@ -400,11 +472,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 foreach (int i in shown)
                 {
                     double y = Y(_at[i]!.Value);
-                    Place(_lines[i].Line, -12, y - 1);
+                    double half = i == 0 ? 12 : 9;   // the firm tag is 24 high, the labels 18
+                    Place(_lines[i].Line, i == 0 ? -16 : -12, y - 1);
                     _lines[i].Value.Text = _at[i]!.Value.ToString();
-                    double ly = Math.Max(y - 9, next);
-                    Place(_lines[i].Label, 22, ly);
-                    next = ly + 18;
+                    double ly = Math.Max(y - half, next);
+                    Place(_lines[i].Label, i == 0 ? 18 : 22, ly);
+                    next = ly + 2 * half;
                 }
             }
 

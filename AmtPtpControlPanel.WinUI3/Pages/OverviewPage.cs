@@ -89,6 +89,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 };
                 _tableTimer.Start();
                 ShowDevice(DeviceStatus.Current);
+                // Windows' own 3/4/5-finger gestures are paused while the Overview is open, so a swipe can be watched
+                // instead of switching apps or desktops. The pointer, scrolling and clicks work as usual. Windows only
+                // applies it while CuttingBoard is in front.
+                TouchpadGestures.Claim(true);
             };
         }
 
@@ -103,7 +107,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(65) });
-            Ui.CardHead(g, "Trackpad", "160 × 115 mm, to scale");
+            Ui.CardHead(g, "Trackpad", "160 × 115 mm, to scale · Windows gestures paused on this page");
 
             _live.FitHeight = true;
             _live.Margin = new Thickness(20, 0, 20, 16);
@@ -244,6 +248,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public override void Leave()
         {
+            TouchpadGestures.Claim(false);
             _tableTimer?.Stop();
             if (_running)
                 _live.Shutdown();

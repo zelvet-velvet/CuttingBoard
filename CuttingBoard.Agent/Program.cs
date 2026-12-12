@@ -28,7 +28,7 @@ internal static unsafe class Program
     private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
 
-    /// <summary>Broadcast by the settings app after it changes a setting the agent uses (the tray icon style).</summary>
+    /// <summary>Posted by the settings app after it changes a setting the agent uses (tray icon style, firm press).</summary>
     private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged";
 
     private static IntPtr s_hwnd;
@@ -73,6 +73,7 @@ internal static unsafe class Program
         s_tray.Add();
         RefreshBattery();
         Native.SetTimer(s_hwnd, BatteryTimer, BatteryIntervalMs, IntPtr.Zero);
+        FirmPress.Start();   // its own thread: the click hook never waits on the tray's work
 
         Native.MSG msg;
         while (Native.GetMessage(&msg, IntPtr.Zero, 0, 0) > 0)
@@ -138,6 +139,7 @@ internal static unsafe class Program
             if (msg == s_settingsChanged && s_settingsChanged != 0)
             {
                 s_tray.Redraw(s_battery);
+                FirmPress.Reload();
                 return 0;
             }
 

@@ -245,66 +245,18 @@ internal static unsafe class FirmPress
     }
 }
 
-/// <summary>Key shortcuts as text ("Ctrl+Shift+S"), sent as injected key presses.</summary>
+/// <summary>Key shortcuts as text ("Ctrl+Shift+S", "Ctrl+K+C"), sent as injected key presses in the order written.</summary>
 internal static unsafe class Keys
 {
-    private const ushort VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_LWIN = 0x5B;
+    private const ushort VK_LWIN = 0x5B;
 
-    /// <summary>The virtual keys of a shortcut, modifiers first; empty when it can't be read (or has no main key).</summary>
-    public static ushort[] Parse(string text)
-    {
-        string[] parts = text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-            return Array.Empty<ushort>();
-        var keys = new ushort[parts.Length];
-        for (int i = 0; i < parts.Length; i++)
-        {
-            ushort vk = Key(parts[i]);
-            bool modifier = vk is VK_SHIFT or VK_CONTROL or VK_MENU or VK_LWIN;
-            if (vk == 0 || modifier != (i < parts.Length - 1))
-                return Array.Empty<ushort>();   // unknown key, or a modifier last / a main key in the middle
-            keys[i] = vk;
-        }
-        return keys;
-    }
-
-    private static ushort Key(string name)
-    {
-        string k = name.ToUpperInvariant();
-        if (k.Length == 1 && (k[0] is >= 'A' and <= 'Z' || k[0] is >= '0' and <= '9'))
-            return k[0];
-        if (k.Length is 2 or 3 && k[0] == 'F' && int.TryParse(k.AsSpan(1), out int f) && f is >= 1 and <= 24)
-            return (ushort)(0x6F + f);
-        return k switch
-        {
-            "CTRL" or "CONTROL" => VK_CONTROL,
-            "SHIFT" => VK_SHIFT,
-            "ALT" => VK_MENU,
-            "WIN" or "WINDOWS" => VK_LWIN,
-            "TAB" => 0x09,
-            "ENTER" or "RETURN" => 0x0D,
-            "ESC" or "ESCAPE" => 0x1B,
-            "SPACE" => 0x20,
-            "PAGEUP" or "PGUP" => 0x21,
-            "PAGEDOWN" or "PGDN" => 0x22,
-            "END" => 0x23,
-            "HOME" => 0x24,
-            "LEFT" => 0x25,
-            "UP" => 0x26,
-            "RIGHT" => 0x27,
-            "DOWN" => 0x28,
-            "PRINTSCREEN" or "PRTSC" => 0x2C,
-            "INSERT" or "INS" => 0x2D,
-            "DELETE" or "DEL" => 0x2E,
-            "BACKSPACE" => 0x08,
-            _ => 0,
-        };
-    }
+    /// <summary>The virtual keys of a shortcut in the order written; empty when it can't be read (see KeyNames).</summary>
+    public static ushort[] Parse(string text) => KeyNames.Parse(text);
 
     /// <summary>Presses the keys in order and lets them go in reverse.</summary>
     public static void Send(ushort[] keys)
     {
-        if (keys.Length == 0 || keys.Length > 8)
+        if (keys.Length == 0 || keys.Length > KeyNames.Max)
             return;
         Native.INPUT* inputs = stackalloc Native.INPUT[16];
         uint n = 0;
@@ -317,8 +269,8 @@ internal static unsafe class Keys
 
     private static Native.INPUT KeyInput(ushort vk, bool up)
     {
-        // arrows, Home / End, Page Up / Down, Insert / Delete and Win are extended keys
-        bool extended = vk is >= 0x21 and <= 0x2E or VK_LWIN;
+        // arrows, Home / End, Page Up / Down, Insert / Delete, Win, the menu key and Num/ are extended keys
+        bool extended = vk is >= 0x21 and <= 0x2E or VK_LWIN or 0x5D or 0x6F;
         uint flags = (up ? Native.KEYEVENTF_KEYUP : 0) | (extended ? Native.KEYEVENTF_EXTENDEDKEY : 0);
         return new Native.INPUT { type = Native.INPUT_KEYBOARD, u = { ki = new Native.KEYBDINPUT { wVk = vk, dwFlags = flags } } };
     }

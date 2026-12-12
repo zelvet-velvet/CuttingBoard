@@ -18,7 +18,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public SettingsPage() : base("Settings", "CuttingBoard itself")
         {
-            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2), null);
+            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2), 16, Ui.SettingsCardHeight(true, 1));
             page.Children.Add(Ui.SettingsCard("Startup and tray",
                 ("Start with Windows", null, "power", StartupSwitch()),
                 ("Tray icon", "How the trackpad's battery shows in the taskbar", "panel-bottom", TrayPicker()),
@@ -54,7 +54,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
-            Body.Children.Add(page);
+            // the Tap back panel's built-in patterns (Double, Rising, Heartbeat) shown or not; Single always is
+            page.Children.Add(Ui.At(Ui.SettingsCard("Tap back",
+                ("Built-in patterns", "Double, Rising and Heartbeat on the Tap back panel, beside your own", "vibrate",
+                 Ui.Switch(Settings.GetBool(Settings.GesturesTapBackBuiltIns, true), on => Settings.SetBool(Settings.GesturesTapBackBuiltIns, on)))), 6));
+            // taller than the window now: the page scrolls
+            Body.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 12, 0), Margin = new Thickness(0, 0, -12, 0) });
         }
 
         /// <summary>
@@ -95,7 +100,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Show();
             return new Border
             {
-                Height = 36, Padding = new Thickness(2), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
+                Height = 36, Padding = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
                 BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
             };
         }

@@ -78,7 +78,7 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>
-        /// Segmented control: a paper frame with an edge outline, 32 high, 8 px corners, 2 px inset; options 13 px,
+        /// Segmented control: a paper frame with an edge outline, 32 high, 8 px corners, 2 px in from its outer edge (1 border + 1 padding); options 13 px,
         /// 28 high, every segment as wide as the longest option (measured semibold) plus 10 a side, its word centred, so
         /// the pill keeps its size as the choice moves (2026-12-11). The chosen one is a solid accent pill (6 px corners, semibold), the others dim. Drawn
         /// by hand (not buttons), so a pick shows the moment it is pressed: a button keeps its hover colour until the
@@ -128,7 +128,7 @@ namespace AmtPtpControlPanel.WinUI3
             return new Border
             {
                 Height = 32,
-                Padding = new Thickness(2),
+                Padding = new Thickness(1),   // with the 1 px border: the 28 pill 2 from the frame's outer edge all round, its 6 corners concentric with the 8
                 CornerRadius = new CornerRadius(8),
                 Background = B("paper"),
                 BorderBrush = B("edge"),
@@ -317,13 +317,18 @@ namespace AmtPtpControlPanel.WinUI3
             return b;
         }
 
-        /// <summary>A text field (Vellum textbox): the dropdown's box without the chevron.</summary>
+        /// <summary>
+        /// A text field (Vellum textbox): the dropdown's box without the chevron. Focused: a 1 px accent outline.
+        /// The selection is the quiet selection grey, so selected text stays readable (the accent can be as light as
+        /// the text). No hidden 64 minimum width: it is as wide as asked.
+        /// </summary>
         public static TextBox TextField(string value, double width)
         {
             var t = new TextBox
             {
                 Text = value,
                 Width = width,
+                MinWidth = 0,
                 Height = 32,
                 MinHeight = 32,
                 FontSize = 13,
@@ -339,7 +344,38 @@ namespace AmtPtpControlPanel.WinUI3
                 t.Resources["TextControlBorderBrush" + state] = B(state == "Focused" ? "accent" : "edge");
             }
             t.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
-            t.Resources["TextControlSelectionHighlightColor"] = B("accent");
+            t.Resources["TextControlSelectionHighlightColor"] = B("selection");
+            t.Resources["TextOnAccentFillColorSelectedText"] = ((SolidColorBrush)B("text")).Color;
+            t.SelectionHighlightColor = (SolidColorBrush)B("selection");
+            return t;
+        }
+
+        /// <summary>
+        /// An inline number field: reads as plain text at rest (mono, <paramref name="size"/>), a soft rounded tint on
+        /// hover says it can be typed in, and while typing it has a thin edge outline and a caret. 28 high, 6 corners.
+        /// For a number shown among others (Fine-tune's row, Try it's Firm press); a field among outlined controls
+        /// stays a TextField. Place its text with Padding and TextAlignment.
+        /// </summary>
+        public static TextBox InlineField(string value, double width, double size, bool semibold = false, string color = "text")
+        {
+            var t = TextField(value, width);
+            t.Height = t.MinHeight = 28;
+            t.CornerRadius = new CornerRadius(6);
+            t.FontFamily = F("CbMonoFont");
+            t.FontSize = size;
+            if (semibold)
+                t.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            t.Resources["TextControlBackground"] = clear;
+            t.Resources["TextControlBackgroundPointerOver"] = B("selection");
+            t.Resources["TextControlBackgroundFocused"] = B("paper");
+            t.Resources["TextControlBorderBrush"] = clear;
+            t.Resources["TextControlBorderBrushPointerOver"] = clear;
+            t.Resources["TextControlBorderBrushFocused"] = B("edge");
+            t.Resources["TextControlForeground"] = B(color);
+            t.Resources["TextControlForegroundPointerOver"] = B(color);
+            t.Resources["TextControlForegroundFocused"] = B("text");
+            t.GotFocus += (_, _) => t.SelectAll();
             return t;
         }
 

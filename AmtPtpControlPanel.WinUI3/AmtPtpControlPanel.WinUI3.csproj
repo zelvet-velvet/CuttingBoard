@@ -37,6 +37,7 @@
     <Compile Include="..\CuttingBoard.Agent\TrayIconStyle.cs" Link="Shared\TrayIconStyle.cs" />
     <Compile Include="..\CuttingBoard.Agent\Settings.cs" Link="Shared\Settings.cs" />
     <Compile Include="..\CuttingBoard.Agent\Startup.cs" Link="Shared\Startup.cs" />
+    <Compile Include="..\CuttingBoard.Agent\KeyNames.cs" Link="Shared\KeyNames.cs" />
     <Compile Include="..\CuttingBoard.Helper\HelperProtocol.cs" Link="Shared\HelperProtocol.cs" />
   </ItemGroup>
   <ItemGroup>

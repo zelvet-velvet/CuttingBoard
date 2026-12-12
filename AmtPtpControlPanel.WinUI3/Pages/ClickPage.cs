@@ -17,7 +17,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly TouchpadReader _reader = new();
         private readonly Grid _presetsHost = new(), _fineHost = new();
         private readonly PressBar _bar = new(Settings.FirmThreshold);
-        private readonly TextBox _firmBox = Ui.TextField(Settings.FirmThreshold.ToString(), 72);
+        private readonly TextBox _firmBox = Ui.InlineField(Settings.FirmThreshold.ToString(), 72, 18, semibold: true);
         private readonly TextBlock _now = Number("–"), _clickAt = Number("–"), _releaseAt = Number("–");
         private readonly List<int> _downs = new(), _ups = new();
         private bool _editRelease, _down, _running;
@@ -106,6 +106,35 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _editRelease = i == 1;
                 ShowFine();
             });
+            // Release follows press: a round chain badge on the seam between Press and Release (Vellum Click ckd-link),
+            // in a 20 gap with a divider through it, so neither segment slides under it; linked and accent when the
+            // release copies the press, broken and dim when it has its own feel
+            bool follows = P.ReleaseFollows;
+            var gap = new Grid { Width = 20, Margin = new Thickness(0, -2, 0, -2) };   // the seam spans the frame's inside
+            gap.Children.Add(new Border { Width = 1, Background = Ui.B("divider"), HorizontalAlignment = HorizontalAlignment.Center });
+            var link = Lucide.Icon(follows ? "link-2" : "unlink-2", 12, follows ? "accent" : "dim");
+            link.HorizontalAlignment = HorizontalAlignment.Center;
+            link.VerticalAlignment = VerticalAlignment.Center;
+            var badge = new Border
+            {
+                Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = Ui.B("paper"),
+                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = link,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            badge.PointerEntered += (_, _) => badge.Background = Ui.B("selection");
+            badge.PointerExited += (_, _) => badge.Background = Ui.B("paper");
+            badge.Tapped += (_, _) =>
+            {
+                bool on = !P.ReleaseFollows;
+                DriverSettings.Change(p => p with { ReleaseFollows = on, Release = on ? DriverChoices.Follow(p.Press) : p.Release });
+                ShowPresets();
+                ShowFine();
+            };
+            ToolTipService.SetToolTip(badge, follows ? "Release follows press. Click to give the release its own feel." : "Release has its own feel. Click to make it follow press.");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(badge, "Release follows press");
+            gap.Children.Add(badge);
+            Dim(badge, normal);
+            ((StackPanel)which.Child).Children.Insert(1, gap);
             which.HorizontalAlignment = HorizontalAlignment.Right;
             which.VerticalAlignment = VerticalAlignment.Top;
             which.Margin = new Thickness(0, 18, 20, 0);
@@ -116,10 +145,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 DriverSettings.Change(p => _editRelease ? p with { Release = set(p.Release) } : p.WithPress(set(p.Press)));
 
             var word = Ui.Text(FeelPad.Words(f.Strength, f.Sharpness, f.Depth), 14, "accent", semibold: true);
+            var numbers = new FeelNumbers(Feel.MaxDepth, size: 14, editable: true, color: "text");
+            numbers.Show(f.Strength, f.Sharpness, f.Depth);
+            numbers.Typed += (strength, snap, depth) =>
+            {
+                Set(x => x with { Strength = strength, Sharpness = snap, Depth = depth });
+                ShowPresets();
+                ShowFine();
+            };
             void Word()
             {
                 Feel now = _editRelease ? P.Release : P.Press;
                 word.Text = FeelPad.Words(now.Strength, now.Sharpness, now.Depth);
+                numbers.Show(now.Strength, now.Sharpness, now.Depth);
             }
             var area = new Grid { Height = 160, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 68, 20, 0) };
             area.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -145,7 +183,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Add(area);
 
             g.Children.Add(Ui.Divider(new Thickness(20, 240, 0, 0)));
-            var row = Ui.Columns(52, null, 12, null, 12, 36, 20);
+            var row = Ui.Columns(52, null, 20);
             row.Height = 56;
             row.VerticalAlignment = VerticalAlignment.Top;
             row.Margin = new Thickness(0, 240, 0, 0);
@@ -153,18 +191,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ic.HorizontalAlignment = HorizontalAlignment.Left;
             ic.Margin = new Thickness(20, 0, 0, 0);
             row.Children.Add(ic);
+            // the feel: its words at the left, its three numbers at the right in fixed cells (Vellum Click ckd-row)
+            word.TextTrimming = TextTrimming.CharacterEllipsis;
+            word.Margin = new Thickness(0, 0, 264, 0);   // clear of the numbers (3 × 68 + 2 × 25 + 10)
+            numbers.HorizontalAlignment = HorizontalAlignment.Right;
+            numbers.VerticalAlignment = VerticalAlignment.Center;
+            numbers.Margin = new Thickness(0, 0, 0, 2);   // mono digits sit low in their line: up 1 to the words' middle (measured)
             row.Children.Add(Ui.At(word, 0, 1));
-            var follows = Ui.Text("Release follows press", 13, "dim");
-            follows.HorizontalAlignment = HorizontalAlignment.Right;
-            row.Children.Add(Ui.At(follows, 0, 3));
-            var sw = Ui.Switch(P.ReleaseFollows, on =>
-            {
-                DriverSettings.Change(p => p with { ReleaseFollows = on, Release = on ? DriverChoices.Follow(p.Press) : p.Release });
-                ShowPresets();
-                ShowFine();
-            });
-            row.Children.Add(Ui.At(sw, 0, 5));
-            Dim(sw, normal);
+            row.Children.Add(Ui.At(numbers, 0, 1));
+            Dim(numbers, normal && !locked);
             g.Children.Add(row);
             _fineHost.Children.Clear();
             _fineHost.Children.Add(Ui.Card(g));
@@ -205,12 +240,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             grid.Children.Add(Ui.At(Ui.Divider(new Thickness(0, 2, 0, 0)), 1, 0, 2));   // between the rows (Vellum ck-try-g-row)
             var cells = new (string Label, FrameworkElement Value)[] { ("Now", _now), ("Clicks at", _clickAt), ("Releases at", _releaseAt), ("Firm press", _firmBox) };
             // the firm press: typed here or dragged on the bar (130-220), saved at once and the agent told
-            _firmBox.Height = _firmBox.MinHeight = 28;
-            _firmBox.Padding = new Thickness(0, 4, 0, 0);
+            // an inline number like its neighbours (18 semibold mono), typed in after a click
+            _firmBox.Padding = new Thickness(0, 2, 0, 0);
             _firmBox.TextAlignment = TextAlignment.Center;
-            _firmBox.FontFamily = (Microsoft.UI.Xaml.Media.FontFamily)Application.Current.Resources["CbMonoFont"];
-            _firmBox.FontSize = 14;
             _firmBox.VerticalAlignment = VerticalAlignment.Bottom;
+            // its digits level with the other numbers' (measured: the field put them 5 higher)
+            _firmBox.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform { Y = 5 };
+            ToolTipService.SetToolTip(_firmBox, "Firm press: type 130-220, then Enter (or drag the orange tag)");
             void Typed()
             {
                 int v = int.TryParse(_firmBox.Text.Trim(), out int n) ? n : Settings.FirmThreshold;

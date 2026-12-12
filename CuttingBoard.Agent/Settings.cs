@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Microsoft.Win32;
 
@@ -26,7 +27,8 @@ internal static class Settings
         NumberPadPosition = "NumberPad.Position", ZonesSnap = "Zones.Snap",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
-        GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap";
+        GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
+        GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns";
 
     /// <summary>How hard a firm press is (pressure 0-255), set on the Click page's Try it: 130-220, below that hard
     /// normal clicks set it off, above it it's hard to reach (Phase 2: clicks peaked 65-128, hard presses 199-238).</summary>
@@ -60,6 +62,35 @@ internal static class Settings
                 return new[] { PatternTap.Of(0, v) };
             return PatternTap.Presets[0].Taps;
         }
+    }
+
+    /// <summary>
+    /// The user's own tap-back patterns, saved by name on the Tap back panel's cards (only Single is built in). Saved as
+    /// <c>Gestures.TapBackSaved=Soft double&gt;0:20,4,4;80:20,4,4¦My rising&gt;…</c>: a name may not hold '¦' or '&gt;'
+    /// ('|' can't part them: the file takes it out of every value).
+    /// </summary>
+    public static List<(string Name, PatternTap[] Taps)> TapBackSaved
+    {
+        get
+        {
+            var list = new List<(string, PatternTap[])>();
+            foreach (string entry in Get(GesturesTapBackSaved, "").Split('¦', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int gt = entry.IndexOf('>');
+                var taps = gt > 0 ? PatternTap.Parse(entry[(gt + 1)..]) : Array.Empty<PatternTap>();
+                if (taps.Length > 0)
+                    list.Add((entry[..gt].Trim(), taps));
+            }
+            return list;
+        }
+        set => Set(GesturesTapBackSaved, string.Join('¦', value.Select(p => $"{CleanName(p.Name)}>{PatternTap.Format(p.Taps)}")));
+    }
+
+    /// <summary>A pattern's name as it can be saved: no '¦', '|' or '&gt;', at most 24 characters.</summary>
+    public static string CleanName(string name)
+    {
+        string s = new string(name.Where(c => c != '¦' && c != '|' && c != '>' && !char.IsControl(c)).ToArray()).Trim();
+        return s.Length > 24 ? s[..24].TrimEnd() : s;
     }
 
     /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does.</summary>
@@ -270,14 +301,15 @@ internal readonly record struct PatternTap(int At, int Strength, int Snap, int T
 
     public static PatternTap Of(int at, int value) => new(at, value & 0xFF, Math.Min((value >> 8) & 0xFF, MaxSnap), Math.Min((value >> 16) & 0xFF, MaxThump));
 
-    /// <summary>The presets on the panel's cards (Custom is whatever was edited). Strengths near the click's own
-    /// (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
+    /// <summary>The built-in patterns (then the user's own, <see cref="Settings.TapBackSaved"/>): Single always shows
+    /// (Reset goes back to it), the rest only while Settings › Tap back › Built-in patterns is on. Strengths near the
+    /// click's own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
     public static readonly (string Name, string Desc, PatternTap[] Taps)[] Presets =
     {
-        ("Single", "One firm tap", new PatternTap[] { new(0, 30, 8, 8) }),
-        ("Double", "Two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
-        ("Rising", "Each tap stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
-        ("Heartbeat", "Strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Single", "Built in · one tap", new PatternTap[] { new(0, 30, 8, 8) }),
+        ("Double", "Built in · two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
+        ("Rising", "Built in · each stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
+        ("Heartbeat", "Built in · strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
     };
 
     public static PatternTap[] Parse(string text)

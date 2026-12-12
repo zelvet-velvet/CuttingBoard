@@ -129,7 +129,38 @@ namespace CuttingBoard.Helper
                 Log($"  USB reload {(UsbDevice.ReloadSettings() ? "ok" : "failed")} in {watch.ElapsedMilliseconds} ms");
             watch.Restart();
             Log($"  Bluetooth reload {(BtDevice.SendIoctl(BtDevice.IOCTL_RELOAD_SETTINGS) ? "ok" : "failed")} in {watch.ElapsedMilliseconds} ms");
+            // who may open the haptic device is set when the device starts, not on reload: restart the trackpad
+            if (values.ContainsKey("AllowNonAdminAccess"))
+                RestartTrackpads();
             return Ok;
+        }
+
+        /// <summary>
+        /// Restarts each device the Bluetooth filter serves now (its service's Enum key lists them), so a changed
+        /// AllowNonAdminAccess applies at once: the driver sets its devices' access when they start. A second or two;
+        /// the pointer pauses meanwhile.
+        /// </summary>
+        private static void RestartTrackpads()
+        {
+            try
+            {
+                using RegistryKey? e = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\AmtPtpHidFilter\Enum");
+                if (e?.GetValue("Count") is not int count)
+                    return;
+                for (int i = 0; i < count; i++)
+                {
+                    if (e.GetValue(i.ToString()) is not string id || id.Contains('"'))
+                        continue;
+                    var watch = Stopwatch.StartNew();
+                    using Process? p = Process.Start(new ProcessStartInfo("pnputil.exe", $"/restart-device \"{id}\"") { CreateNoWindow = true, UseShellExecute = false });
+                    bool done = p?.WaitForExit(15000) ?? false;
+                    Log($"  restarted {id}: {(done ? $"exit {p!.ExitCode}" : "no answer")} in {watch.ElapsedMilliseconds} ms");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"  restart failed: {ex.Message}");
+            }
         }
 
         /// <summary>

@@ -368,10 +368,12 @@ namespace AmtPtpControlPanel.WinUI3
 
         /// <summary>
         /// The tap back's pattern, each tap at its time (the Tap back panel's Play pattern; the agent plays it the same way
-        /// when a gesture runs). The timer runs at 1 ms meanwhile, so 80 ms apart is 80, not 78-94.
+        /// when a gesture runs). The timer runs at 1 ms meanwhile, so 80 ms apart is 80, not 78-94. False when no tap
+        /// reached the trackpad (no driver took it: driver access off, or the trackpad not connected).
         /// </summary>
-        internal static void Play(IReadOnlyList<CuttingBoard.Agent.PatternTap> taps)
+        internal static bool Play(IReadOnlyList<CuttingBoard.Agent.PatternTap> taps)
         {
+            bool any = false;
             timeBeginPeriod(1);
             try
             {
@@ -382,13 +384,14 @@ namespace AmtPtpControlPanel.WinUI3
                     long wait = t.At - first - clock.ElapsedMilliseconds;
                     if (wait > 0)
                         System.Threading.Thread.Sleep((int)wait);
-                    Click(t.Value);
+                    any |= Click(t.Value);
                 }
             }
             finally
             {
                 timeEndPeriod(1);
             }
+            return any;
         }
 
         /// <summary>A click of <paramref name="strength"/> (the FeedbackClick encoding). False when no driver took it.</summary>

@@ -5,42 +5,201 @@ using System.Threading;
 namespace CuttingBoard.Agent;
 
 /// <summary>
-/// The firm press (Phase 4): pressing harder than a click runs the action picked in the settings app's Gestures list,
-/// its Firm press row (<c>FirmPress.On</c>, <c>FirmPress.Action</c>, <c>FirmPress.Shortcut</c> in settings.ini), instead of clicking. A left click made while a finger is on the trackpad
-/// is held back for up to 120 ms (a low-level mouse hook swallows the button-down) to see whether the press turns firm
-/// (pressure 150: Phase 2 measured normal clicks peaking at 65-128, presses made hard in one go passing 150 after
-/// 23-44 ms):
+/// The input thread (Phase 4): the firm press and the number pad. Pressing harder than a click runs the action picked
+/// in the settings app's Gestures list, its Firm press row (<c>FirmPress.On</c>, <c>FirmPress.Action</c>,
+/// <c>FirmPress.Shortcut</c>), instead of clicking; the same kind of press turns the number pad on and off (the
+/// Number pad page's Turn on: by default a firm press on the bottom-right corner (Enter) held for a second). A click made while a
+/// finger is on the trackpad is held back for up to 120 ms (a low-level mouse hook swallows the button-down) to see
+/// whether the press turns firm (pressure 150 by default: Phase 2 measured normal clicks peaking at 65-128, presses made
+/// hard in one go passing 150 after 23-44 ms):
 /// <list type="bullet">
-/// <item>the pressure reaches 150: the action runs, the click (down and up) never reaches the app;</item>
+/// <item>firm where the number pad's press is: the hold starts (the countdown's ticks, the pill fills); kept
+/// for the hold time the pad turns on or off, let go early the firm press action runs instead (if one is on);</item>
+/// <item>firm elsewhere: the action runs, the click (down and up) never reaches the app;</item>
 /// <item>the finger lifts first: the click is replayed at once, down and up;</item>
 /// <item>the pointer moves more than 4 px: the down is replayed, so a drag starts;</item>
 /// <item>120 ms pass: the down is replayed and the button stays down as long as it is held.</item>
 /// </list>
-/// Runs on its own thread with its own hidden window, so the hook never waits on the tray's work (a battery read):
-/// a slow hook delays every click and Windows drops hooks that time out. Hook and touch input are only on while an
-/// action is on; off costs nothing.
+/// While the number pad is on, the trackpad's pointer moves and scrolls are dropped, and a click types the key under
+/// the finger that clicked: the one whose pressure rose the most, so other fingers may rest on the keys (the Typing
+/// panel). A tap types nothing: Windows' tap-to-click comes without the trackpad's button. Runs on its own thread with its own hidden window, so the hook never waits on the
+/// tray's work (a battery read): a slow hook delays every click and Windows drops hooks that time out. Hook and touch
+/// input are only on while something needs them; off costs nothing.
 /// </summary>
 internal static unsafe class FirmPress
 {
     private static int s_threshold = Settings.FirmPressThresholdDefault;   // set on the Click page (130-220)
     private const uint HoldMs = 120;
-    private const int MoveSlopPx = 4;
+    // a click where the number pad's press is waits longer: a press built up slowly passes the firm line later than one
+    // made hard in one go (Phase 2: 23-44 ms), and a corner hold that misses the wait can't start at all
+    private const uint PadWaitMs = 350;
+    private const int MoveSlopPx = 4, HoldSlopPx = 12;   // a firm hold may roll the finger a little
     private const long TouchFreshMs = 100;   // a frame with a finger this recent: the click comes from the trackpad
+    // the bottom-right corner, Enter's key (two rows tall), as on the Number pad page (it was the top right, ⌫, until ⌫
+    // was to repeat: user 2026-12-13)
+    private const float CornerX = 0.75f, CornerY = 0.6f;
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
-    private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3;
-    private const nuint HoldTimer = 1;
+    private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
+        WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5;
+    // Hold to repeat: ⌫ and the arrows again after this long held, then this often
+    private const uint RepeatDelayMs = 450, RepeatEveryMs = 70;
+    // Type with Firm click: the clicking finger presses at least this hard (normal clicks peak 65-128; under the firm line)
+    private const int FirmClickPressure = 110;
+    // a number pad key types this long after the press, not when it's let go: long enough to see the press turn firm
+    // (the off press; Phase 2: firm presses pass 150 after 23-44 ms), short enough to feel at once
+    private const uint KeyWaitMs = 45;
 
-    private enum State { Idle, Holding, Firm, Replayed }
+    // Holding: a click held back; Firm: the action ran (its up is dropped); Replayed: the click went on; PadHold: a firm
+    // press held to turn the number pad on or off; PadKey: a key of the number pad is down; Dropped: the rest of this
+    // press (up included) is dropped
+    private enum State { Idle, Holding, Firm, Replayed, PadHold, PadKey, Dropped }
 
     private static IntPtr s_hwnd, s_hook;
     private static State s_state;
+    private static bool s_right;   // the press is a right click (two fingers clicking)
     private static int s_downX, s_downY;
     private static long s_lastTouchMs = long.MinValue;
+    private static Touch s_touch, s_downTouch;
     private static string s_action = Settings.FirmPressDefault;
     private static string s_shortcut = "";
+    private static bool s_firmOn, s_padAllowed;
+    private static string s_padTurnOn = Settings.NumberPadTurnOns[0];
+    private static int s_padHoldMs = 1000, s_padTicks;
+    private static long s_padHoldStart;
+    private static (double At, PatternTap Tap)[] s_ticks = Array.Empty<(double, PatternTap)>();
+    private static bool s_keyTyped;   // this press's key went out already
+    private static long s_downMs;     // when this press's click went down
+    private static int s_downPeak;    // the highest pressure since then, while it was held back
+    private static bool s_padPlace;   // this press began where the number pad's press is
+    private static uint s_upMsg;      // the button-up that ends this press
 
-    /// <summary>Starts the input thread; it reads the settings and turns itself on when the firm press is on.</summary>
+    // typing (the Typing panel): each finger on the pad, the one that clicked. The key is decided once, at the press
+    // (the first frame with the trackpad's button down); letting go never types (user 2026-12-13).
+    private struct Finger
+    {
+        public int Id, P, Rise;
+        public float X, Y, FirstX, FirstY;
+        public bool Pressed;   // this finger's press is used up: it can press again once it eases off
+        public long LandedMs;  // when it touched down
+    }
+
+    // a press while the button is still down from another (1-2-3 rolled fast, the earlier fingers left on): the trackpad
+    // has one button for the whole surface, so the next finger's own pressure says it pressed (Phase 2 and the
+    // numpad.log of 2026-12-13: presses reach 61-141 rising 45 and more; resting fingers sit under 50, a neighbour
+    // pulled along by a press rises up to about 47)
+    // (log of 2026-12-13, 1-2-3 rolled: the third finger pressed at 58-82 while the first held 170-200, so lower)
+    private const int RollPress = 50, RollRise = 35, EasedOff = 30;
+    // a finger that touched down this recently isn't one a press pulled along: it is the next key on its way down
+    private const int FreshFingerMs = 150;
+
+    private const int RiseWindowMs = 150;     // a finger's rise: its pressure now less its lowest in this long before
+    private const float CloseRises = 0.85f;   // a second finger rising this much of the first: can't tell, nothing typed
+    private const int FirmWindowMs = 150;     // Firm click: firm this soon after the press, or nothing
+    private const int Ring = 32;              // pressure samples kept per finger (frames come every 8-11 ms)
+    private static readonly Finger[] s_fingers = new Finger[TouchReader.MaxContacts], s_spare = new Finger[TouchReader.MaxContacts];
+    private static int s_fingerCount;
+    private static readonly int[,] s_ringP = new int[Ring, Ring];
+    private static readonly long[,] s_ringMs = new long[Ring, Ring];
+    private static readonly int[] s_ringAt = new int[Ring];
+    private static bool s_typeFirm, s_resting = true, s_repeat = true, s_landed;
+    private static bool s_decided;      // this press's key is known (or known to be none)
+    private static bool s_noKey;        // decided: nothing to type (can't tell the finger, more than one without Resting fingers, not firm)
+    private static bool s_mayType;      // the key may go out now (at once, or after the off press's wait)
+    private static bool s_onRelease;    // Enter in the corner: also the off hold, so typed when let go (if the hold didn't start)
+    private static Finger s_pick;
+    private static Touch s_keyAt;
+    // while the number pad is on, a press is the trackpad's own button going down and up (its touch frames), not
+    // Windows' click: with three fingers on the pad Windows often sends no click at all, or calls it a tap
+    private static bool s_button, s_buttonPress;
+
+    /// <summary>A hold let go before it was done: no change; from off, the firm press action instead.</summary>
+    private static void HoldLetGo(bool fromOff)
+    {
+        PadLog.Write($"hold let go or moved after {Environment.TickCount64 - s_padHoldStart} of {s_padHoldMs} ms: no change");
+        Native.KillTimer(s_hwnd, PadHoldTimer);
+        NumberPad.Progress(-1);
+        if (fromOff && s_firmOn)
+        {
+            RunAction(s_action, s_shortcut);
+            Haptic.TapIfWanted();
+        }
+    }
+
+    /// <summary>A key's press let go: nothing more types, except Enter in the corner (its hold didn't start), decided at the press.</summary>
+    private static void PadKeyUp()
+    {
+        Native.KillTimer(s_hwnd, KeyTimer);
+        Native.KillTimer(s_hwnd, RepeatTimer);
+        if (!s_decided)
+            PadLog.Write("a tap, not a click: nothing typed");
+        else if (s_onRelease && !s_keyTyped && !s_noKey)
+        {
+            s_mayType = true;
+            TryType();
+        }
+        s_keyTyped = true;
+    }
+
+    /// <summary>The trackpad's button went down while the number pad is on: a key's press starts, decided at once.</summary>
+    private static void ButtonDown(Touch t, int forced = -1)
+    {
+        // a key decided before and waiting for its release (Enter in the corner): the next press means it was let go
+        if (forced >= 0 && s_state == State.PadKey && s_onRelease && !s_keyTyped && !s_noKey)
+        {
+            s_mayType = true;
+            TryType();
+        }
+        Native.KillTimer(s_hwnd, PadHoldTimer);
+        Native.KillTimer(s_hwnd, RepeatTimer);
+        Native.KillTimer(s_hwnd, KeyTimer);
+        s_buttonPress = true;
+        s_right = false;
+        s_downTouch = t;
+        s_downMs = Environment.TickCount64;
+        s_downPeak = t.Pressure;
+        s_downX = s_downY = int.MinValue;   // the hold's slop: from the pointer's place at its next move
+        s_state = State.PadKey;
+        (s_keyTyped, s_decided, s_noKey, s_onRelease) = (false, false, false, false);
+        // in the corner's way only Enter can turn into the off hold, so the others type at once; the other ways wait 45 ms
+        // to see whether the press turns firm (the off press)
+        s_mayType = true;   // only Enter can turn into the off hold (every way turns off there): the others type at once
+        Decide(forced);
+        // this press is used up, and so is any finger it pulled along: none types again until it eases off
+        for (int i = 0; i < s_fingerCount; i++)
+            if (i == forced || s_fingers[i].Id == s_pick.Id
+                || (s_fingers[i].Rise >= RollRise && Environment.TickCount64 - s_fingers[i].LandedMs >= FreshFingerMs))
+                s_fingers[i].Pressed = true;
+        TryType();
+    }
+
+    /// <summary>While the button stays down: another finger pressing in on its own (a rolled press) is the next key.</summary>
+    private static void RolledPress(Touch t)
+    {
+        int best = -1;
+        int need = s_typeFirm ? FirmClickPressure : RollPress;
+        for (int i = 0; i < s_fingerCount; i++)
+            if (!s_fingers[i].Pressed && s_fingers[i].P >= need && s_fingers[i].Rise >= RollRise
+                && (best < 0 || s_fingers[i].Rise > s_fingers[best].Rise))
+                best = i;
+        if (best >= 0)
+            ButtonDown(t, best);
+    }
+
+    /// <summary>The trackpad's button came up: the press ends (a key, or the off hold let go early).</summary>
+    private static void ButtonUp()
+    {
+        s_buttonPress = false;
+        State was = s_state;
+        s_state = State.Idle;
+        if (was == State.PadHold)
+            HoldLetGo(fromOff: false);
+        else if (was == State.PadKey)
+            PadKeyUp();
+    }
+
+    /// <summary>Starts the input thread; it reads the settings and turns itself on when something needs it.</summary>
     public static void Start()
     {
         var t = new Thread(Run) { IsBackground = true, Name = "CuttingBoard input" };
@@ -54,6 +213,16 @@ internal static unsafe class FirmPress
         if (s_hwnd != IntPtr.Zero)
             Native.PostMessage(s_hwnd, WmReload, IntPtr.Zero, IntPtr.Zero);
     }
+
+    /// <summary>The tray's Number pad item: on or off (on the input thread).</summary>
+    public static void TogglePad()
+    {
+        if (s_hwnd != IntPtr.Zero)
+            Native.PostMessage(s_hwnd, WmPadToggle, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    /// <summary>The number pad may be used (the Number pad page's switch): the tray offers it only then.</summary>
+    public static bool PadAllowed => Settings.GetBool(Settings.NumberPadOn, false);
 
     private static void Run()
     {
@@ -86,13 +255,31 @@ internal static unsafe class FirmPress
         }
     }
 
-    /// <summary>Reads the settings; hook and touch input on while the firm press is on, off otherwise.</summary>
+    /// <summary>Reads the settings; hook and touch input on while the firm press or the number pad needs them.</summary>
     private static void Apply()
     {
         s_action = Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault);
         s_shortcut = Settings.Get(Settings.FirmPressShortcut, "");
         s_threshold = Settings.FirmThreshold;
-        bool on = Settings.GetBool(Settings.FirmPressOn, false) && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
+        s_firmOn = Settings.GetBool(Settings.FirmPressOn, false) && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
+        s_padAllowed = PadAllowed;
+        s_padTurnOn = Settings.NumberPadTurnOnNow;
+        s_padHoldMs = Settings.NumberPadHoldMs;
+        s_ticks = Settings.NumberPadHoldTicks();
+        s_typeFirm = Settings.NumberPadTypeWithNow == "Firm click";
+        s_resting = Settings.GetBool(Settings.NumberPadResting, true);
+        s_repeat = Settings.GetBool(Settings.NumberPadRepeat, true);
+        s_landed = Settings.NumberPadBetweenNow == "The key you were on";
+        NumberPad.Read();
+        if (!s_padAllowed && NumberPad.IsOn)
+            SetPad(false);
+        Hook();
+    }
+
+    /// <summary>The hook and touch input on when anything listens, off otherwise.</summary>
+    private static void Hook()
+    {
+        bool on = s_firmOn || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
         if (on && s_hook == IntPtr.Zero)
         {
             TouchReader.Start(s_hwnd);
@@ -109,6 +296,16 @@ internal static unsafe class FirmPress
         }
     }
 
+    private static void SetPad(bool on)
+    {
+        NumberPad.SetOn(on);
+        if (on)
+            Native.SetTimer(s_hwnd, IdleTimer, 1000, IntPtr.Zero);
+        else
+            Native.KillTimer(s_hwnd, IdleTimer);
+        Hook();
+    }
+
     [UnmanagedCallersOnly]
     private static IntPtr WndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
@@ -122,19 +319,66 @@ internal static unsafe class FirmPress
                 case WmReload:
                     Apply();
                     return 0;
+                case WmLogDown:
+                {
+                    Touch u = NumberPad.Upright(s_downTouch);
+                    PadLog.Write($"{(s_right ? "right " : "")}click at ({s_downTouch.X:0.00}, {s_downTouch.Y:0.00}), as held ({u.X:0.00}, {u.Y:0.00}), {Settings.NumberPadTurnNow}: "
+                        + (wParam != IntPtr.Zero ? "in the corner, waits for firm" : "not in the corner (x 0.75 and over, y 0.30 and under)"));
+                    return 0;
+                }
                 case WmReplayDown:
                     ReplayDown();
                     return 0;
                 case WmReplayClick:
+                    if (s_padPlace)
+                        PadLog.Write($"let go after {Environment.TickCount64 - s_downMs} ms, never firm (peak {s_downPeak} of {s_threshold}): a click");
                     Click(down: true, up: true);
+                    return 0;
+                case WmPadToggle:
+                    if (s_padAllowed || NumberPad.IsOn)
+                        SetPad(!NumberPad.IsOn);
+                    return 0;
+                case WmHoldLetGo:
+                    HoldLetGo(fromOff: wParam != IntPtr.Zero);
+                    return 0;
+                case WmPadKey:
+                    PadKeyUp();
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)KeyTimer:
+                    // the off press's wait is over: the key may go out (if it's decided, else when it is)
+                    Native.KillTimer(hwnd, KeyTimer);
+                    if (s_state == State.PadKey)
+                    {
+                        s_mayType = !s_onRelease;
+                        TryType();
+                    }
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)RepeatTimer:
+                    if (s_state == State.PadKey)
+                    {
+                        NumberPad.Repeat();
+                        Native.SetTimer(hwnd, RepeatTimer, RepeatEveryMs, IntPtr.Zero);
+                    }
+                    else
+                        Native.KillTimer(hwnd, RepeatTimer);
                     return 0;
                 case Native.WM_TIMER when wParam == (IntPtr)HoldTimer:
                     Native.KillTimer(hwnd, HoldTimer);
                     if (s_state == State.Holding)
                     {
+                        if (s_padPlace)
+                            PadLog.Write($"not firm in {PadWaitMs} ms (peak {s_downPeak} of {s_threshold}): a click");
                         s_state = State.Replayed;
                         ReplayDown();
                     }
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)PadHoldTimer:
+                    HoldGoesOn();
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)IdleTimer:
+                    if (NumberPad.IsOn && NumberPad.AutoOffMs > 0 && s_state == State.Idle
+                        && Environment.TickCount64 - NumberPad.LastUsedMs >= NumberPad.AutoOffMs)
+                        SetPad(false);
                     return 0;
             }
         }
@@ -144,17 +388,238 @@ internal static unsafe class FirmPress
         return Native.DefWindowProc(hwnd, msg, wParam, lParam);
     }
 
-    private static void OnFrame(bool touch, int pressure)
+    /// <summary>On the bottom-right corner (Enter) as the user holds the trackpad (turned, the corner turns with it).</summary>
+    private static bool InCorner(Touch t)
     {
-        if (touch)
-            s_lastTouchMs = Environment.TickCount64;
-        if (s_state != State.Holding || pressure < s_threshold)
-            return;
-        s_state = State.Firm;
-        Native.KillTimer(s_hwnd, HoldTimer);
-        RunAction(s_action, s_shortcut);
-        Haptic.TapIfWanted();   // felt: the action ran, not just a click
+        t = NumberPad.Upright(t);
+        return t.X >= CornerX && t.Y >= CornerY;
     }
+
+    /// <summary>
+    /// The press's key is decided at the first frame with the trackpad's button down (a tap never has it, so it never
+    /// types): the finger whose pressure rose the most in the last 150 ms clicked. When a second finger rose nearly as
+    /// much (four fifths), or Resting fingers is off and more than one finger is down, nothing is typed: a missed key is
+    /// noticed, a wrong digit may not be. Each decision is written to numpad.log.
+    /// </summary>
+    private static void Decide(int forced = -1)
+    {
+        s_decided = true;
+        if (s_fingerCount == 0)
+        {
+            s_noKey = true;
+            return;
+        }
+        int best = 0, second = -1;
+        for (int i = 1; i < s_fingerCount; i++)
+            if (s_fingers[i].Rise > s_fingers[best].Rise)
+                (second, best) = (best, i);
+            else if (second < 0 || s_fingers[i].Rise > s_fingers[second].Rise)
+                second = i;
+        if (forced >= 0)
+            (best, second) = (forced, -1);   // a rolled press: the finger that pressed in is known
+        s_pick = s_fingers[best];
+        s_keyAt = s_downTouch with { X = s_landed ? s_pick.FirstX : s_pick.X, Y = s_landed ? s_pick.FirstY : s_pick.Y };
+        string why = "";
+        if (s_fingerCount > 1 && !s_resting)
+            why = "more than one finger, Resting fingers off";
+        else if (second >= 0 && s_fingers[second].Rise >= CloseRises * Math.Max(1, s_pick.Rise))
+            why = "two fingers rose about the same";
+        s_noKey = why.Length > 0;
+        // Enter in the corner is the off hold too: typed when let go, so a hold never sends a Backspace first
+        s_onRelease = InCorner(s_keyAt);   // Enter: the off hold, whichever way turned it on
+        if (s_onRelease)
+            s_mayType = false;
+        var sb = new System.Text.StringBuilder(forced >= 0 ? "rolled press: " : "press: ");
+        for (int i = 0; i < s_fingerCount; i++)
+        {
+            string key = NumberPad.Name(s_downTouch with { X = s_fingers[i].X, Y = s_fingers[i].Y });
+            sb.Append($"{key} p{s_fingers[i].P} +{s_fingers[i].Rise}{(i == best ? "*" : "")}  ");
+        }
+        PadLog.Write(sb.Append(s_noKey ? "-> nothing (" + why + ")" : "-> " + NumberPad.Name(s_keyAt)).ToString());
+    }
+
+    /// <summary>The decided key goes out once it may (Firm click: once the finger presses firmly, within 150 ms).</summary>
+    private static void TryType()
+    {
+        if (s_keyTyped || !s_decided || s_noKey || !s_mayType)
+            return;
+        if (s_typeFirm && Pressed(s_pick.Id) < FirmClickPressure)
+        {
+            if (Environment.TickCount64 - s_downMs > FirmWindowMs)
+            {
+                s_noKey = true;
+                PadLog.Write("not a firm click: nothing typed");
+            }
+            return;
+        }
+        s_keyTyped = true;
+        NumberPad.Type(s_keyAt);
+        if (s_repeat && !s_onRelease && NumberPad.LastRepeats)
+            Native.SetTimer(s_hwnd, RepeatTimer, RepeatDelayMs, IntPtr.Zero);
+    }
+
+    /// <summary>How hard the finger with this id presses now (0: lifted).</summary>
+    private static int Pressed(int id)
+    {
+        for (int i = 0; i < s_fingerCount; i++)
+            if (s_fingers[i].Id == id)
+                return s_fingers[i].P;
+        return 0;
+    }
+
+    /// <summary>The fingers of this frame, matched by id to the last (a new one lands where it is), each with its rise:
+    /// its pressure now less its lowest in the last 150 ms.</summary>
+    private static void Track()
+    {
+        long now = Environment.TickCount64;
+        int n = TouchReader.ContactCount;
+        for (int i = 0; i < n; i++)
+        {
+            Contact c = TouchReader.Contacts[i];
+            Finger f = new() { Id = c.Id, P = c.Pressure, X = c.X, Y = c.Y, FirstX = c.X, FirstY = c.Y, LandedMs = now };
+            int slot = c.Id & (Ring - 1);
+            bool known = false;
+            for (int j = 0; j < s_fingerCount; j++)
+                if (s_fingers[j].Id == c.Id)
+                {
+                    (f.FirstX, f.FirstY, known) = (s_fingers[j].FirstX, s_fingers[j].FirstY, true);
+                    f.Pressed = s_fingers[j].Pressed && c.Pressure >= EasedOff;
+                    f.LandedMs = s_fingers[j].LandedMs;
+                    break;
+                }
+            if (!known)
+                for (int k = 0; k < Ring; k++)
+                    s_ringMs[slot, k] = long.MinValue;   // a new finger: no history
+            int at = s_ringAt[slot] = (s_ringAt[slot] + 1) % Ring;
+            s_ringP[slot, at] = c.Pressure;
+            s_ringMs[slot, at] = now;
+            int low = c.Pressure;
+            for (int k = 0; k < Ring; k++)
+                if (now - s_ringMs[slot, k] <= RiseWindowMs)
+                    low = Math.Min(low, s_ringP[slot, k]);
+            f.Rise = c.Pressure - low;
+            s_spare[i] = f;
+        }
+        Array.Copy(s_spare, s_fingers, n);
+        s_fingerCount = n;
+    }
+
+    private static void OnFrame(Touch t)
+    {
+        Track();
+        bool wasDown = s_button;
+        s_button = t.Button;
+        if (TouchReader.ButtonKnown && t.Button != wasDown)
+        {
+            if (t.Button && NumberPad.IsOn)
+                ButtonDown(t);
+            else if (!t.Button && s_buttonPress)
+                ButtonUp();   // also when the press turned the pad off
+        }
+        else if (t.Button && s_buttonPress && s_state == State.PadKey)
+            RolledPress(t);
+        if (t.Touching)
+        {
+            s_lastTouchMs = Environment.TickCount64;
+            s_touch = t;
+        }
+        if (s_state == State.PadKey && !s_keyTyped)
+        {
+            // Windows' click (a trackpad that never reports its button): decided at the next frame
+            if (!s_decided && !TouchReader.ButtonKnown && t.Touching)
+                Decide();
+            TryType();
+        }
+        if (s_state == State.Holding)
+            s_downPeak = Math.Max(s_downPeak, t.Pressure);
+        if (t.Pressure < s_threshold)
+            return;
+        if (s_state == State.Holding)
+        {
+            bool turn = s_padTurnOn switch
+            {
+                "Hold in the corner" => InCorner(s_downTouch),
+                "Hold anywhere" => true,
+                "Two-finger press" => t.Fingers >= 2,
+                _ => false,
+            } && s_padAllowed;
+            if (turn)
+            {
+                PadLog.Write($"firm after {Environment.TickCount64 - s_downMs} ms (pressure {t.Pressure}): {(s_padTurnOn != "Two-finger press" ? "hold starts" : "turns over")}");
+                PadPress();
+            }
+            else if (s_firmOn && !s_right)
+            {
+                s_state = State.Firm;
+                Native.KillTimer(s_hwnd, HoldTimer);
+                RunAction(s_action, s_shortcut);
+                Haptic.TapIfWanted();   // felt: the action ran, not just a click
+            }
+        }
+        else if (s_state == State.PadKey)
+        {
+            // the number pad is on: every way turns it off the same, Enter held firmly (user 2026-12-13), where the
+            // finger that clicked is
+            if (InCorner(s_decided ? s_keyAt : s_downTouch))
+                PadPress();
+        }
+    }
+
+    /// <summary>The number pad's press: the holds start counting, the others turn it on or off at once.</summary>
+    private static void PadPress()
+    {
+        Native.KillTimer(s_hwnd, HoldTimer);
+        Native.KillTimer(s_hwnd, KeyTimer);
+        Native.KillTimer(s_hwnd, RepeatTimer);
+        if (NumberPad.IsOn || s_padTurnOn != "Two-finger press")   // the holds; off is always Enter held
+        {
+            s_state = State.PadHold;
+            s_padHoldStart = Environment.TickCount64;
+            s_padTicks = 0;
+            Count(0);
+            NumberPad.Progress(0);
+            Native.SetTimer(s_hwnd, PadHoldTimer, 30, IntPtr.Zero);
+        }
+        else
+        {
+            s_state = State.Dropped;
+            if (NumberPad.IsOn && s_keyTyped)
+                NumberPad.Untype();
+            SetPad(!NumberPad.IsOn);
+        }
+    }
+
+    /// <summary>The hold counts on: the countdown's ticks, the pill fills; done, the pad turns over.</summary>
+    private static void HoldGoesOn()
+    {
+        if (s_state != State.PadHold)
+        {
+            Native.KillTimer(s_hwnd, PadHoldTimer);
+            return;
+        }
+        double f = (Environment.TickCount64 - s_padHoldStart) / (double)s_padHoldMs;
+        if (f >= 1)
+        {
+            Native.KillTimer(s_hwnd, PadHoldTimer);
+            s_state = State.Dropped;
+            PadLog.Write($"hold done: number pad {(NumberPad.IsOn ? "off" : "on")}");
+            if (NumberPad.IsOn && s_keyTyped)
+                NumberPad.Untype();   // the key went out before the press turned firm: take it back
+            SetPad(!NumberPad.IsOn);
+            return;
+        }
+        NumberPad.Progress(f);
+        Count(f);
+    }
+
+    /// <summary>The countdown's ticks due by <paramref name="f"/> of the hold (the Hold card's Countdown).</summary>
+    private static void Count(double f)
+    {
+        while (s_padTicks < s_ticks.Length && f >= s_ticks[s_padTicks].At)
+            NumberPad.Tick(s_ticks[s_padTicks++].Tap);
+    }
+
+    private static bool TouchFresh => Environment.TickCount64 - s_lastTouchMs <= TouchFreshMs;
 
     /// <summary>The hook only compares and posts: it must return fast or every click waits.</summary>
     [UnmanagedCallersOnly]
@@ -163,41 +628,130 @@ internal static unsafe class FirmPress
         try
         {
             var m = (Native.MSLLHOOKSTRUCT*)lParam;
+            if (code >= 0 && (uint)wParam == Native.WM_MOUSEMOVE && NumberPad.IsOn)
+                NumberPad.PointerAt(m->X, m->Y);   // By the pointer: the pill follows it
             if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
             {
-                switch ((uint)wParam)
+                uint msg = (uint)wParam;
+                switch (msg)
                 {
                     case Native.WM_LBUTTONDOWN:
-                        if (s_state != State.Idle && s_state != State.Holding)
+                    case Native.WM_RBUTTONDOWN:
+                    case Native.WM_MBUTTONDOWN:
+                    {
+                        bool right = msg == Native.WM_RBUTTONDOWN;
+                        // the number pad is on: the trackpad's button is the press (OnFrame); Windows' click is dropped
+                        if (NumberPad.IsOn && TouchReader.ButtonKnown)
+                        {
+                            if (TouchFresh || s_buttonPress)
+                                return 1;
+                            break;
+                        }
+                        if (s_state != State.Idle)
+                        {
+                            Native.KillTimer(s_hwnd, PadHoldTimer);
+                            Native.KillTimer(s_hwnd, RepeatTimer);
                             s_state = State.Idle;   // the last up never came
-                        if (s_state == State.Idle && Environment.TickCount64 - s_lastTouchMs <= TouchFreshMs)
+                        }
+                        // a middle click (three fingers clicking) only types, while the number pad is on
+                        if (!TouchFresh || (msg == Native.WM_MBUTTONDOWN && !NumberPad.IsOn))
+                            break;
+                        s_right = right;
+                        s_upMsg = msg + 1;   // each button's up follows its down
+                        s_downTouch = s_touch;
+                        s_downMs = Environment.TickCount64;
+                        s_downPeak = s_touch.Pressure;
+                        s_downX = m->X;
+                        s_downY = m->Y;
+                        if (NumberPad.IsOn)
+                        {
+                            s_state = State.PadKey;   // decided at the next frame with the button down
+                            (s_keyTyped, s_decided, s_noKey, s_onRelease) = (false, false, false, false);
+                            // in the corner's way only Enter can turn into the off hold, so the others type at once; the other
+                            // ways wait 45 ms to see whether the press turns firm (the off press)
+                            s_mayType = true;   // only Enter can be the off hold, and it waits for its release
+                            return 1;
+                        }
+                        bool pad = s_padAllowed && s_padTurnOn switch
+                        {
+                            // the bottom-right of the trackpad clicks right (Windows' right-click zone): turned left, that's the corner
+                            "Hold in the corner" => InCorner(s_touch),
+                            "Hold anywhere" => true,
+                            "Two-finger press" => true,
+                            _ => false,
+                        };
+                        if (s_padAllowed)
+                            Native.PostMessage(s_hwnd, WmLogDown, pad ? 1 : IntPtr.Zero, IntPtr.Zero);   // written off the hook
+                        if (pad || (s_firmOn && !right))
                         {
                             s_state = State.Holding;
-                            s_downX = m->X;
-                            s_downY = m->Y;
-                            Native.SetTimer(s_hwnd, HoldTimer, HoldMs, IntPtr.Zero);
+                            s_padPlace = pad;
+                            Native.SetTimer(s_hwnd, HoldTimer, pad ? PadWaitMs : HoldMs, IntPtr.Zero);
                             return 1;   // held back for now
                         }
                         break;
-                    case Native.WM_MOUSEMOVE when s_state == State.Holding:
-                        if (Math.Abs(m->X - s_downX) > MoveSlopPx || Math.Abs(m->Y - s_downY) > MoveSlopPx)
+                    }
+                    case Native.WM_MOUSEMOVE:
+                    {
+                        if (s_downX == int.MinValue)
+                            (s_downX, s_downY) = (m->X, m->Y);
+                        int dx = Math.Abs(m->X - s_downX), dy = Math.Abs(m->Y - s_downY);
+                        if (s_state == State.Holding && (dx > MoveSlopPx || dy > MoveSlopPx))
                         {
                             s_state = State.Replayed;
                             Native.KillTimer(s_hwnd, HoldTimer);
                             Native.PostMessage(s_hwnd, WmReplayDown, IntPtr.Zero, IntPtr.Zero);   // a drag
                         }
+                        else if (s_state == State.PadHold && (dx > HoldSlopPx || dy > HoldSlopPx))
+                        {
+                            s_state = State.Dropped;   // moved: not a hold
+                            Native.PostMessage(s_hwnd, WmHoldLetGo, IntPtr.Zero, IntPtr.Zero);
+                        }
+                        if (s_state == State.PadHold || (NumberPad.IsOn && TouchFresh))
+                            return 1;   // the pointer stays still
                         break;
-                    case Native.WM_LBUTTONUP when s_state == State.Holding:
-                        s_state = State.Idle;
-                        Native.KillTimer(s_hwnd, HoldTimer);
-                        Native.PostMessage(s_hwnd, WmReplayClick, IntPtr.Zero, IntPtr.Zero);
-                        return 1;
-                    case Native.WM_LBUTTONUP when s_state == State.Firm:
-                        s_state = State.Idle;
-                        return 1;   // the firm press's click never reaches the app
-                    case Native.WM_LBUTTONUP when s_state == State.Replayed:
-                        s_state = State.Idle;
+                    }
+                    case Native.WM_MOUSEWHEEL:
+                    case Native.WM_MOUSEHWHEEL:
+                        if (NumberPad.IsOn && TouchFresh)
+                            return 1;   // no scrolling under the number pad
                         break;
+                    case Native.WM_LBUTTONUP:
+                    case Native.WM_RBUTTONUP:
+                    case Native.WM_MBUTTONUP:
+                    {
+                        State was = s_state;
+                        if (NumberPad.IsOn && TouchReader.ButtonKnown)
+                        {
+                            // the press that turned it on ends here (its down was held back); every other is the button's
+                            if (!s_buttonPress && was != State.Idle && msg == s_upMsg)
+                                s_state = State.Idle;
+                            if (TouchFresh || s_buttonPress || was != State.Idle)
+                                return 1;
+                            break;
+                        }
+                        if (was == State.Idle || msg != s_upMsg)
+                            break;
+                        s_state = State.Idle;
+                        switch (was)
+                        {
+                            case State.Holding:
+                                Native.KillTimer(s_hwnd, HoldTimer);
+                                Native.PostMessage(s_hwnd, WmReplayClick, IntPtr.Zero, IntPtr.Zero);
+                                return 1;
+                            case State.PadHold:
+                                Native.PostMessage(s_hwnd, WmHoldLetGo, NumberPad.IsOn || s_right ? IntPtr.Zero : 1, IntPtr.Zero);
+                                return 1;
+                            case State.PadKey:
+                                // a key in the right-click zone (Enter, wide) types as any other
+                                Native.PostMessage(s_hwnd, WmPadKey, IntPtr.Zero, IntPtr.Zero);
+                                return 1;
+                            case State.Firm:
+                            case State.Dropped:
+                                return 1;   // the press's click never reaches the app
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -211,12 +765,14 @@ internal static unsafe class FirmPress
 
     private static void Click(bool down, bool up)
     {
+        uint d = s_right ? Native.MOUSEEVENTF_RIGHTDOWN : Native.MOUSEEVENTF_LEFTDOWN;
+        uint u = s_right ? Native.MOUSEEVENTF_RIGHTUP : Native.MOUSEEVENTF_LEFTUP;
         Native.INPUT* inputs = stackalloc Native.INPUT[2];
         uint n = 0;
         if (down)
-            inputs[n++] = new Native.INPUT { type = Native.INPUT_MOUSE, u = { mi = new Native.MOUSEINPUT { dwFlags = Native.MOUSEEVENTF_LEFTDOWN } } };
+            inputs[n++] = new Native.INPUT { type = Native.INPUT_MOUSE, u = { mi = new Native.MOUSEINPUT { dwFlags = d } } };
         if (up)
-            inputs[n++] = new Native.INPUT { type = Native.INPUT_MOUSE, u = { mi = new Native.MOUSEINPUT { dwFlags = Native.MOUSEEVENTF_LEFTUP } } };
+            inputs[n++] = new Native.INPUT { type = Native.INPUT_MOUSE, u = { mi = new Native.MOUSEINPUT { dwFlags = u } } };
         Native.SendInput(n, inputs, sizeof(Native.INPUT));
     }
 
@@ -273,5 +829,28 @@ internal static unsafe class Keys
         bool extended = vk is >= 0x21 and <= 0x2E or VK_LWIN or 0x5D or 0x6F;
         uint flags = (up ? Native.KEYEVENTF_KEYUP : 0) | (extended ? Native.KEYEVENTF_EXTENDEDKEY : 0);
         return new Native.INPUT { type = Native.INPUT_KEYBOARD, u = { ki = new Native.KEYBDINPUT { wVk = vk, dwFlags = flags } } };
+    }
+}
+
+/// <summary>
+/// A log of the number pad's corner presses (%LOCALAPPDATA%\CuttingBoard\numpad.log), to see why a hold didn't start:
+/// where the click was, how hard it got, what came of it. Written on the input thread, never from the hook; kept short.
+/// </summary>
+internal static class PadLog
+{
+    private static readonly string Path = System.IO.Path.Combine(Settings.Folder, "numpad.log");
+
+    public static void Write(string line)
+    {
+        try
+        {
+            var f = new System.IO.FileInfo(Path);
+            if (f.Exists && f.Length > 200_000)
+                f.Delete();
+            System.IO.File.AppendAllText(Path, $"{DateTime.Now:HH:mm:ss.fff} {line}\r\n");
+        }
+        catch
+        {
+        }
     }
 }

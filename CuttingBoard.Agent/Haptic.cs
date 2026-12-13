@@ -30,14 +30,18 @@ internal static unsafe partial class Haptic
             return;
         // read each time: the file is cached until it changes
         PatternTap[] taps = Settings.TapBackPattern;
-        new Thread(() => Play(taps)) { IsBackground = true, Name = "TapBack" }.Start();
+        new Thread(() => Play(taps, AfterClickMs)) { IsBackground = true, Name = "TapBack" }.Start();
     }
+
+    /// <summary>A short pattern now, without waiting for a click's own tap (the number pad's ticks and keys).</summary>
+    public static void Pulse(PatternTap[] taps) =>
+        new Thread(() => Play(taps, 0)) { IsBackground = true, Name = "Pulse" }.Start();
 
     /// <summary>
     /// Each tap at its time. The timer runs at 1 ms meanwhile (Windows' default 15.6 ms would smear 80 ms apart into
     /// 78-94); the device is opened once for the whole pattern.
     /// </summary>
-    private static void Play(PatternTap[] taps)
+    private static void Play(PatternTap[] taps, int after)
     {
         timeBeginPeriod(1);
         IntPtr h = Native.CreateFile(@"\\.\AmtPtpHapticDeviceUm", Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE,
@@ -47,7 +51,7 @@ internal static unsafe partial class Haptic
             var clock = Stopwatch.StartNew();
             foreach (PatternTap t in taps)
             {
-                long wait = AfterClickMs + t.At - clock.ElapsedMilliseconds;
+                long wait = after + t.At - clock.ElapsedMilliseconds;
                 if (wait > 0)
                     Thread.Sleep((int)wait);
                 uint value = (uint)t.Value;

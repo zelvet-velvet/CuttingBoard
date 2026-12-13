@@ -6,8 +6,10 @@ using Microsoft.UI.Xaml.Media.Imaging;
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// Settings (Vellum Settings): startup and the tray icon, the theme, driver access and the kitchen scale's
-    /// calibration. The theme and the tray icon style take effect at once.
+    /// Settings (Vellum Settings, Settings · Features): two tabs, switched in the header, each one page with no scrolling.
+    /// General: startup and the tray icon, the theme, driver access and the kitchen scale's calibration. Features: how the
+    /// Number pad page draws a turned trackpad, and the Tap back panel's built-in patterns. The theme and the tray icon
+    /// style take effect at once.
     /// </summary>
     public sealed class SettingsPage : PageBase
     {
@@ -16,9 +18,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public static Action? Rethemed;
 
+        /// <summary>The tab shown, kept while the window is open (a new theme rebuilds the page).</summary>
+        private static int s_tab;
+
         public SettingsPage() : base("Settings", "CuttingBoard itself")
         {
-            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2), 16, Ui.SettingsCardHeight(true, 1));
+            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2));
             page.Children.Add(Ui.SettingsCard("Startup and tray",
                 ("Start with Windows", null, "power", StartupSwitch()),
                 ("Tray icon", "How the trackpad's battery shows in the taskbar", "panel-bottom", TrayPicker()),
@@ -54,12 +59,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
+            var features = Ui.Rows(null, 16, Ui.SettingsCardHeight(true, 1));
+            features.Children.Add(PreviewCard());
             // the Tap back panel's built-in patterns (Double, Rising, Heartbeat) shown or not; Single always is
-            page.Children.Add(Ui.At(Ui.SettingsCard("Tap back",
+            features.Children.Add(Ui.At(Ui.SettingsCard("Tap back",
                 ("Built-in patterns", "Double, Rising and Heartbeat on the Tap back panel, beside your own", "vibrate",
-                 Ui.Switch(Settings.GetBool(Settings.GesturesTapBackBuiltIns, true), on => Settings.SetBool(Settings.GesturesTapBackBuiltIns, on)))), 6));
-            // taller than the window now: the page scrolls
-            Body.Children.Add(new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 12, 0), Margin = new Thickness(0, 0, -12, 0) });
+                 Ui.Switch(Settings.GetBool(Settings.GesturesTapBackBuiltIns, true), on => Settings.SetBool(Settings.GesturesTapBackBuiltIns, on)))), 2));
+            void Show(int tab)
+            {
+                s_tab = tab;
+                page.Visibility = tab == 0 ? Visibility.Visible : Visibility.Collapsed;
+                features.Visibility = tab == 1 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            HeaderRight.Children.Add(Ui.Segmented(new[] { "General", "Features" }, s_tab, Show));
+            Body.Children.Add(page);
+            Body.Children.Add(features);
+            Show(s_tab);
         }
 
         /// <summary>
@@ -192,6 +207,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 tile.Resources["ButtonBackgroundPressed"] = tile.Background;
                 tile.BorderBrush = Ui.B("line");
                 tile.Resources["ButtonBorderBrush"] = tile.BorderBrush;
+                tile.Resources.Remove("ButtonBorderBrushPointerOver");   // set by Paint: a key is added once
                 tile.Resources["ButtonBorderBrushPointerOver"] = Ui.B("edge");
                 tile.Resources["ButtonBorderBrushPressed"] = tile.BorderBrush;
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, $"{name} theme");
@@ -217,6 +233,101 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             g.Children.Add(tiles);
             return Ui.Card(g);
+        }
+
+        /// <summary>
+        /// Number pad preview (Vellum ap-np): two pictures of a trackpad turned left, sharing the card's width 16 apart and
+        /// its height: As you hold it (standing tall, its top edge the band on the left, the keys upright) and Always
+        /// landscape (as it's made, the band on top, the keypad turned inside it). The corner key in accent. A click picks.
+        /// </summary>
+        private static Border PreviewCard()
+        {
+            var g = new Grid();
+            Ui.CardHead(g, "Number pad preview", "How the Number pad page draws the trackpad when it's turned");
+            var tiles = Ui.Columns(null, 16, null);
+            tiles.Margin = new Thickness(20, 66, 20, 20);
+            bool land = Settings.NumberPadPreviewLandscape;
+            for (int i = 0; i < 2; i++)
+            {
+                string name = Settings.NumberPadPreviews[i];
+                bool sel = (i == 1) == land;
+                var cell = Ui.Rows(null, 8, 20);
+                var tile = new Button
+                {
+                    Content = new Viewbox { Child = TurnedPad(i == 1), Margin = new Thickness(24), Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform },
+                    Padding = new Thickness(0), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+                };
+                Ui.Paint(tile, "paper", "line");
+                tile.Resources.Remove("ButtonBorderBrushPointerOver");   // set by Paint: a key is added once
+                tile.Resources["ButtonBorderBrushPointerOver"] = Ui.B("edge");
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(tile, $"Number pad preview: {name}");
+                tile.Click += (_, _) =>
+                {
+                    Settings.Set(Settings.NumberPadPreview, name);
+                    Go?.Invoke("app");
+                };
+                if (sel)   // the pick: a 2 px accent ring 4 px outside the tile, as the theme tiles
+                    cell.Children.Add(new Border
+                    {
+                        Margin = new Thickness(-4), CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(2), BorderBrush = Ui.B("accent"),
+                    });
+                cell.Children.Add(tile);
+                var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                label.Children.Add(Lucide.Icon(sel ? "circle-check" : "circle", 16, sel ? "accent" : "dim"));
+                label.Children.Add(Ui.Text(name, 13, semibold: sel));
+                cell.Children.Add(Ui.At(label, 2));
+                tiles.Children.Add(Ui.At(cell, 0, i * 2));
+            }
+            g.Children.Add(tiles);
+            return Ui.Card(g);
+        }
+
+        /// <summary>A trackpad turned left with the numpad's keys as plain shapes: standing tall, or wide with the keypad turned.</summary>
+        private static Grid TurnedPad(bool landscape)
+        {
+            const double Long = 364, Short = 261;
+            var pad = new Grid { Width = landscape ? Long : Short, Height = landscape ? Short : Long };
+            pad.Children.Add(new Border { CornerRadius = new CornerRadius(10), Background = Ui.B("paper"), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1) });
+            pad.Children.Add(new Border
+            {
+                Background = Ui.B("text"),   // the top edge in white (the text colour), as on the Number pad preview (user 2026-12-13)
+                Width = landscape ? double.NaN : 3, Height = landscape ? 3 : double.NaN,
+                Margin = landscape ? new Thickness(18, 0, 18, 0) : new Thickness(0, 18, 0, 18),
+                HorizontalAlignment = landscape ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+                VerticalAlignment = landscape ? VerticalAlignment.Top : VerticalAlignment.Stretch,
+                CornerRadius = landscape ? new CornerRadius(0, 0, 2, 2) : new CornerRadius(0, 2, 2, 0),
+            });
+            var keys = new Grid { Padding = new Thickness(8), RowSpacing = 5, ColumnSpacing = 5 };
+            for (int i = 0; i < (landscape ? 4 : 5); i++)
+                keys.RowDefinitions.Add(new RowDefinition());
+            for (int i = 0; i < (landscape ? 5 : 4); i++)
+                keys.ColumnDefinitions.Add(new ColumnDefinition());
+            // the numpad as held (row, column, rows, columns); wide, turned a quarter clockwise
+            (int R, int C, int Rs, int Cs)[] held =
+            {
+                (0, 0, 1, 1), (0, 1, 1, 1), (0, 2, 1, 1), (0, 3, 1, 1), (1, 0, 1, 1), (1, 1, 1, 1), (1, 2, 1, 1), (1, 3, 1, 1),
+                (2, 0, 1, 1), (2, 1, 1, 1), (2, 2, 1, 1), (2, 3, 1, 1), (3, 0, 1, 1), (3, 1, 1, 1), (3, 2, 1, 1), (3, 3, 2, 1),
+                (4, 0, 1, 2), (4, 2, 1, 1),
+            };
+            foreach (var (r, c, rs, cs) in held)
+            {
+                bool corner = r == 3 && c == 3;   // Enter, the marked corner (bottom right as held)
+                var key = new Border
+                {
+                    CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1),
+                    Background = Ui.B(corner ? "accent" : "tile"), BorderBrush = Ui.B(corner ? "accent" : "line"), Opacity = corner ? 0.7 : 1,
+                };
+                var (row, col, rows, cols) = landscape ? (c, 5 - r - rs, cs, rs) : (r, c, rs, cs);
+                Grid.SetRow(key, row);
+                Grid.SetColumn(key, col);
+                Grid.SetRowSpan(key, rows);
+                Grid.SetColumnSpan(key, cols);
+                keys.Children.Add(key);
+            }
+            pad.Children.Add(keys);
+            return pad;
         }
 
         private static Border Bar(double w, double h, double r, double x, double y, Microsoft.UI.Xaml.Media.Brush fill) => new()

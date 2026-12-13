@@ -85,6 +85,8 @@ namespace AmtPtpControlPanel.WinUI3
             TitleIcon.RenderTransform = new TranslateTransform { Y = Math.Round(14 / 18.0, 1) };   // as Lucide.Icon
             PaintTitleBar();
             BuildRail();
+            if (Content is FrameworkElement root)
+                Corners.Attach(root);   // rounded frames drawn joined at their corners
 
             PageBase.Go = Navigate;
             SettingsPage.Rethemed = () =>

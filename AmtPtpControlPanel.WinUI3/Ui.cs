@@ -59,6 +59,10 @@ namespace AmtPtpControlPanel.WinUI3
             if (icon is not null)
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                // play's triangle sits right of its box's middle (4 px clear on its left, under 3 on its right): the
+                // icon and word together are moved back so their ink is centred (measured 3 px off, 2026-12-13)
+                if (icon == "play")
+                    row.RenderTransform = new Microsoft.UI.Xaml.Media.TranslateTransform { X = -2 };
                 row.Children.Add(Lucide.Icon(icon, 16, fg));
                 row.Children.Add((UIElement)content);
                 content = row;
@@ -84,7 +88,7 @@ namespace AmtPtpControlPanel.WinUI3
         /// by hand (not buttons), so a pick shows the moment it is pressed: a button keeps its hover colour until the
         /// pointer leaves.
         /// </summary>
-        public static Border Segmented(string[] options, int chosen, Action<int> picked)
+        public static Border Segmented(string[] options, int chosen, Action<int> picked, double width = double.NaN)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             var parts = new List<Pressable>();
@@ -96,6 +100,8 @@ namespace AmtPtpControlPanel.WinUI3
                 segW = Math.Max(segW, probe.DesiredSize.Width);
             }
             segW = Math.Ceiling(segW) + 20;
+            if (!double.IsNaN(width))   // as wide as asked, the segments sharing it (inside the 1 border and 1 padding)
+                segW = Math.Max(segW, Math.Floor((width - 4) / options.Length));
             void Show(int c)
             {
                 for (int i = 0; i < parts.Count; i++)
@@ -377,6 +383,56 @@ namespace AmtPtpControlPanel.WinUI3
             t.Resources["TextControlForegroundFocused"] = B("text");
             t.GotFocus += (_, _) => t.SelectAll();
             return t;
+        }
+
+        /// <summary>
+        /// A number you can edit (design rule: every editable number looks like this, as the Click page's Fine-tune
+        /// numbers): an optional dim icon, the digits in mono as plain text at rest (a soft tint on hover, an outline and a
+        /// caret while typing), the unit right after them. Enter or leaving it commits: <paramref name="commit"/> gets
+        /// what was typed and returns the digits to show (its own clamped value, or the old one).
+        /// </summary>
+        public static StackPanel NumberEdit(string digits, string unit, double fieldW, double size, Func<string, string> commit, string? icon = null, string tip = "")
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (icon is not null)
+            {
+                var ic = Lucide.Icon(icon, size, "dim");
+                ic.VerticalAlignment = VerticalAlignment.Center;
+                ic.Margin = new Thickness(0, 0, 2, 0);
+                row.Children.Add(ic);
+            }
+            var box = InlineField(digits, fieldW, size);
+            box.TextAlignment = TextAlignment.Right;
+            box.VerticalAlignment = VerticalAlignment.Center;
+            box.Padding = new Thickness(6, 7, 2, 0);   // the digits on the row's centre line, right against the unit
+            if (tip.Length > 0)
+                ToolTipService.SetToolTip(box, tip);
+            string shown = digits;
+            void Commit()
+            {
+                string next = commit(box.Text.Trim());
+                shown = next;
+                box.Text = next;
+            }
+            box.LostFocus += (_, _) => Commit();
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key == global::Windows.System.VirtualKey.Enter)
+                {
+                    Commit();
+                    e.Handled = true;
+                }
+                else if (e.Key == global::Windows.System.VirtualKey.Escape)
+                {
+                    box.Text = shown;
+                    e.Handled = true;
+                }
+            };
+            row.Children.Add(box);
+            var u = Text(unit, size, "text", font: "CbMonoFont");
+            u.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(u);
+            return row;
         }
 
         /// <summary>A state (Vellum status): a coloured icon 14 and a word (12, semibold) in a soft pill 28 high.</summary>

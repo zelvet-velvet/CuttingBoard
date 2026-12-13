@@ -23,8 +23,11 @@ internal static class Settings
     /// <summary>The keys, so both programs spell them the same.</summary>
     public const string TrayIconStyle = "TrayIconStyle", LowBatteryAlert = "LowBatteryAlert", Theme = "Theme",
         NumberPadOn = "NumberPad.On", NumberPadTurnOn = "NumberPad.TurnOn", NumberPadTurnOff = "NumberPad.TurnOff",
-        NumberPadLayout = "NumberPad.Layout", NumberPadHaptic = "NumberPad.HapticPerKey", NumberPadAutoOff = "NumberPad.AutoOff",
-        NumberPadPosition = "NumberPad.Position", ZonesSnap = "Zones.Snap",
+        NumberPadHaptic = "NumberPad.HapticPerKey", NumberPadAutoOff = "NumberPad.AutoOff",
+        NumberPadPosition = "NumberPad.Position", NumberPadPillStyle = "NumberPad.PillStyle", NumberPadHold = "NumberPad.Hold", NumberPadTurn = "NumberPad.Turn", NumberPadCountdown = "NumberPad.Countdown", NumberPadPreview = "NumberPad.Preview",
+        NumberPadDone = "NumberPad.Done", NumberPadHoldTaps = "NumberPad.HoldPattern", NumberPadHoldSaved = "NumberPad.HoldSaved",
+        NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
+        NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
         GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
@@ -71,18 +74,7 @@ internal static class Settings
     /// </summary>
     public static List<(string Name, PatternTap[] Taps)> TapBackSaved
     {
-        get
-        {
-            var list = new List<(string, PatternTap[])>();
-            foreach (string entry in Get(GesturesTapBackSaved, "").Split('¦', StringSplitOptions.RemoveEmptyEntries))
-            {
-                int gt = entry.IndexOf('>');
-                var taps = gt > 0 ? PatternTap.Parse(entry[(gt + 1)..]) : Array.Empty<PatternTap>();
-                if (taps.Length > 0)
-                    list.Add((entry[..gt].Trim(), taps));
-            }
-            return list;
-        }
+        get => ReadSaved(GesturesTapBackSaved, PatternTap.SpanMs, PatternTap.MaxTaps);
         set => Set(GesturesTapBackSaved, string.Join('¦', value.Select(p => $"{CleanName(p.Name)}>{PatternTap.Format(p.Taps)}")));
     }
 
@@ -92,6 +84,223 @@ internal static class Settings
         string s = new string(name.Where(c => c != '¦' && c != '|' && c != '>' && !char.IsControl(c)).ToArray()).Trim();
         return s.Length > 24 ? s[..24].TrimEnd() : s;
     }
+
+    /// <summary>
+    /// How the number pad turns on and off, the Number pad page's Turn on. Off is always on the trackpad, Enter held firmly whichever way turned it on
+    /// (while it's on the trackpad is the keypad and the pointer can't reach the tray): the default, a firm press held for
+    /// <see cref="NumberPadHoldMs"/> on the bottom-right corner (Enter) as held; held anywhere; two fingers pressing firmly; or on
+    /// from the tray, off with a firm press held anywhere. Auto off turns it off too.
+    /// </summary>
+    public static readonly string[] NumberPadTurnOns = { "Hold in the corner", "Hold anywhere", "Two-finger press", "From the tray" };
+
+    /// <summary>What each way says under its name in the Turn on menu.</summary>
+    public static readonly string[] NumberPadTurnOnHints =
+    {
+        "Hold the marked corner (Enter) 1 s, on and off", "A firm press held 1 s anywhere; hold Enter to stop",
+        "Two fingers press firmly; hold Enter to stop", "On from the tray; hold Enter to stop",
+    };
+
+    public static readonly string[] NumberPadHolds = { "1 s", "1.5 s", "2 s" };
+
+    public static string NumberPadTurnOnNow
+    {
+        get
+        {
+            // the earlier ways: Tray only is From the tray, Press in the corner (one firm press, easy to set off) the hold
+            string v = Get(NumberPadTurnOn, NumberPadTurnOns[0]) switch { "Tray only" => "From the tray", var x => x };
+            return Array.IndexOf(NumberPadTurnOns, v) >= 0 ? v : NumberPadTurnOns[0];
+        }
+    }
+
+    /// <summary>
+    /// How the trackpad is held for the number pad (the Number pad page's Trackpad tiles): wide as usual (the default), or
+    /// turned a quarter to stand tall, its top edge (the battery side) on the user's left or right, so the 4 × 5 keys
+    /// come out near square.
+    /// </summary>
+    public static readonly string[] NumberPadTurns = { "Wide", "Turned left", "Turned right" };
+
+    public static string NumberPadTurnNow
+    {
+        get
+        {
+            string v = Get(NumberPadTurn, NumberPadTurns[0]);
+            return Array.IndexOf(NumberPadTurns, v) >= 0 ? v : NumberPadTurns[0];
+        }
+    }
+
+    /// <summary>
+    /// How the Number pad page draws a turned trackpad (Settings › Features › Number pad preview): always landscape (the
+    /// default: the trackpad as it's made, its top edge on top, the keypad turned inside it) or as you hold it (standing
+    /// tall, the keys upright).
+    /// </summary>
+    public static readonly string[] NumberPadPreviews = { "As you hold it", "Always landscape" };
+
+    public static bool NumberPadPreviewLandscape => Get(NumberPadPreview, "Always landscape") != "As you hold it";
+
+    /// <summary>How long the hold to turn the number pad on or off lasts (the Number pad page's Hold card, On at).</summary>
+    /// <summary>The hold in ms: any time typed on the Hold card's On at ("1.2 s"), 0.5 to 3 s, to a tenth.</summary>
+    public static int NumberPadHoldMs
+    {
+        get
+        {
+            string v = Get(NumberPadHold, "1 s").Replace("s", "").Trim();
+            return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double s)
+                ? (int)Math.Round(Math.Clamp(s, 0.5, 3) * 10) * 100 : 1000;
+        }
+    }
+
+    /// <summary>A hold time as it's saved and shown: "1 s", "1.5 s".</summary>
+    public static string HoldWords(int ms) => (ms / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " s";
+
+    /// <summary>
+    /// What the hold feels like as it counts (the Number pad page's Hold card, Countdown): Thirds (the default, a light tick
+    /// at the start, a third and two thirds: steady), Build-up (ticks coming faster and stronger: you feel the end
+    /// coming), Last call (quiet, then one firm tap at 70%: let go now to cancel) or Silent (only the done taps).
+    /// Each for a different need (user 2026-12-13); Quarters and Rising, too alike, were folded in.
+    /// </summary>
+    public static readonly string[] NumberPadCountdowns = { "Thirds", "Build-up", "Last call", "Silent" };
+
+    /// <summary>What is felt when the hold is done (the Hold card, When done): Rise, fall (the default: on two taps
+    /// rising, off falling), Double, Heartbeat.</summary>
+    public static readonly string[] NumberPadDones = { "Rise, fall", "Double", "Heartbeat" };
+
+    public static string NumberPadCountdownNow => Get(NumberPadCountdown, "Thirds") switch
+    {
+        "Rising" => "Build-up",   // the old picks, kept close
+        "Quarters" => "Thirds",
+        _ => Pick(NumberPadCountdown, NumberPadCountdowns),
+    };
+
+    public static string NumberPadDoneNow => Pick(NumberPadDone, NumberPadDones);
+
+    /// <summary>Where the pill shows while the number pad is on (Vellum Number pad · Pill option B): the corners, the
+    /// middles of the top and bottom (above the taskbar), by the pointer, or hidden.</summary>
+    public static readonly string[] NumberPadPillPlaces =
+        { "Top left", "Top centre", "Top right", "Bottom left", "Bottom centre", "Bottom right", "By the pointer", "Hidden" };
+
+    public static string NumberPadPillPlaceNow => Get(NumberPadPosition, "Bottom centre") switch
+    {
+        "Top of the screen" => "Top centre",   // the old two places
+        "Above the taskbar" => "Bottom centre",
+        var v when Array.IndexOf(NumberPadPillPlaces, v) >= 0 => v,
+        _ => "Bottom centre",
+    };
+
+    /// <summary>How much the pill says: Full (Num Lock's badge, the title, how to stop), Compact (badge and title), Badge.</summary>
+    public static readonly string[] NumberPadPillStyles = { "Full", "Compact", "Badge" };
+
+    public static string NumberPadPillStyleNow => Pick(NumberPadPillStyle, NumberPadPillStyles);
+
+    private static string Pick(string key, string[] choices)
+    {
+        string v = Get(key, choices[0]);
+        return Array.IndexOf(choices, v) >= 0 ? v : choices[0];
+    }
+
+    /// <summary>The countdown's ticks: each at a fraction of the hold, and how it feels.</summary>
+    public static (double At, PatternTap Tap)[] NumberPadTicks(string countdown) => countdown switch
+    {
+        "Build-up" => new[] { (0.0, Tick(8)), (0.40, Tick(12)), (0.65, Tick(17)), (0.82, Tick(23)), (0.94, Tick(30)) },
+        "Last call" => new[] { (0.70, new PatternTap(0, 32, 8, 6)) },
+        "Silent" => Array.Empty<(double, PatternTap)>(),
+        _ => new[] { (0.0, Tick(14)), (1 / 3.0, Tick(14)), (2 / 3.0, Tick(14)) },
+    };
+
+    private static PatternTap Tick(int strength) => new(0, strength, 4, 0);
+
+    /// <summary>The taps felt when the hold is done and the number pad turns <paramref name="on"/> or off.</summary>
+    public static PatternTap[] NumberPadDoneTaps(string done, bool on) => done switch
+    {
+        "Double" => new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) },
+        "Heartbeat" => new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) },
+        _ => on ? new PatternTap[] { new(0, 24, 6, 6), new(90, 34, 10, 10) } : new PatternTap[] { new(0, 34, 10, 10), new(90, 18, 4, 0) },
+    };
+
+    /// <summary>
+    /// The hold as one pattern in its own time (the Hold pattern panel): a tap before <see cref="HoldOn"/> is a countdown
+    /// tap at that share of the hold, in thousandths (so it stretches with On at); one from HoldOn on is felt when the
+    /// hold is done, that many ms after it. Up to <see cref="HoldMaxTaps"/>, the done ones within 300 ms.
+    /// </summary>
+    public const int HoldOn = 1000, HoldDoneMs = 300, HoldMaxTaps = 10;
+
+    /// <summary>A built-in hold: the countdown's ticks, then the done taps (turning <paramref name="on"/> or off).</summary>
+    public static PatternTap[] NumberPadBuiltInHold(string countdown, string done, bool on)
+    {
+        var all = new List<PatternTap>();
+        foreach (var (at, tap) in NumberPadTicks(countdown))
+            all.Add(tap with { At = (int)Math.Round(at * HoldOn) });
+        foreach (PatternTap t in NumberPadDoneTaps(done, on))
+            all.Add(t with { At = HoldOn + t.At });
+        return all.ToArray();
+    }
+
+    /// <summary>The user's own hold (empty: the Countdown and When done picks).</summary>
+    public static PatternTap[] NumberPadCustomHold => PatternTap.Parse(Get(NumberPadHoldTaps, ""), HoldOn + HoldDoneMs, HoldMaxTaps);
+
+    /// <summary>The hold felt now, in its own time: the user's own, or the built-in Countdown and When done.</summary>
+    public static PatternTap[] NumberPadHoldTapsNow(bool on)
+    {
+        var custom = NumberPadCustomHold;
+        return custom.Length > 0 ? custom : NumberPadBuiltInHold(NumberPadCountdownNow, NumberPadDoneNow, on);
+    }
+
+    /// <summary>A hold's time in ms from its start, for a hold of <paramref name="holdMs"/>.</summary>
+    public static int HoldRealMs(int at, int holdMs) => at < HoldOn ? (int)Math.Round(at * (double)holdMs / HoldOn) : holdMs + at - HoldOn;
+
+    /// <summary>Back from ms (a hold of <paramref name="holdMs"/>) to the hold's own time.</summary>
+    public static int HoldOwnTime(int ms, int holdMs) =>
+        ms < holdMs ? Math.Min(HoldOn - 1, (int)Math.Round(ms * (double)HoldOn / holdMs)) : HoldOn + Math.Min(HoldDoneMs, ms - holdMs);
+
+    /// <summary>A whole hold as one pattern, ms from its start: the countdown, then the done taps at On (the Hold card's Play).</summary>
+    public static PatternTap[] NumberPadHoldPattern(int holdMs, bool on) =>
+        NumberPadHoldTapsNow(on).Select(t => t with { At = HoldRealMs(t.At, holdMs) }).ToArray();
+
+    /// <summary>The countdown's taps, each at its share of the hold (0-1).</summary>
+    public static (double At, PatternTap Tap)[] NumberPadHoldTicks() =>
+        NumberPadHoldTapsNow(true).Where(t => t.At < HoldOn).Select(t => (t.At / (double)HoldOn, t with { At = 0 })).ToArray();
+
+    /// <summary>The taps felt as the hold is done and the pad turns <paramref name="on"/> or off, ms after.</summary>
+    public static PatternTap[] NumberPadDoneTapsNow(bool on) =>
+        NumberPadHoldTapsNow(on).Where(t => t.At >= HoldOn).Select(t => t with { At = t.At - HoldOn }).ToArray();
+
+    /// <summary>The user's own holds, saved by name on the Hold pattern panel's cards (as <see cref="TapBackSaved"/>).</summary>
+    public static List<(string Name, PatternTap[] Taps)> NumberPadHoldSavedList
+    {
+        get => ReadSaved(NumberPadHoldSaved, HoldOn + HoldDoneMs, HoldMaxTaps);
+        set => Set(NumberPadHoldSaved, string.Join('¦', value.Select(p => $"{CleanName(p.Name)}>{PatternTap.Format(p.Taps)}")));
+    }
+
+    private static List<(string Name, PatternTap[] Taps)> ReadSaved(string key, int span, int max)
+    {
+        var list = new List<(string, PatternTap[])>();
+        foreach (string entry in Get(key, "").Split('¦', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int gt = entry.IndexOf('>');
+            var taps = gt > 0 ? PatternTap.Parse(entry[(gt + 1)..], span, max) : Array.Empty<PatternTap>();
+            if (taps.Length > 0)
+                list.Add((entry[..gt].Trim(), taps));
+        }
+        return list;
+    }
+
+    // ---- typing while the number pad is on (the Typing panel)
+
+    /// <summary>What types a key: a click (the default) or a firm click, for a hand resting heavily. A tap never types.</summary>
+    public static readonly string[] NumberPadTypeWiths = { "Click", "Firm click" };
+
+    /// <summary>The feel of each key: off, light (the default) or firm; Enter a double tap, ⌫ a softer one.</summary>
+    public static readonly string[] NumberPadFeels = { "Off", "Light", "Firm" };
+
+    /// <summary>A click on the line between two keys: the key nearer the finger now (the default), or the one it landed on.</summary>
+    public static readonly string[] NumberPadBetweens = { "The nearer key", "The key you were on" };
+
+    public static string NumberPadTypeWithNow => Pick(NumberPadTypeWith, NumberPadTypeWiths);
+
+    /// <summary>The feel per key; before the Typing panel, Haptic per key off was Off.</summary>
+    public static string NumberPadFeelNow => Get(NumberPadFeel, "") is var v && Array.IndexOf(NumberPadFeels, v) >= 0 ? v
+        : GetBool(NumberPadHaptic, true) ? "Light" : "Off";
+
+    public static string NumberPadBetweenNow => Pick(NumberPadBetween, NumberPadBetweens);
 
     /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does.</summary>
     public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H);
@@ -306,13 +515,16 @@ internal readonly record struct PatternTap(int At, int Strength, int Snap, int T
     /// click's own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
     public static readonly (string Name, string Desc, PatternTap[] Taps)[] Presets =
     {
-        ("Single", "Built in · one tap", new PatternTap[] { new(0, 30, 8, 8) }),
-        ("Double", "Built in · two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
-        ("Rising", "Built in · each stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
-        ("Heartbeat", "Built in · strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Single", "Built in, one tap", new PatternTap[] { new(0, 30, 8, 8) }),
+        ("Double", "Built in, two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
+        ("Rising", "Built in, each stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
+        ("Heartbeat", "Built in, strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
     };
 
-    public static PatternTap[] Parse(string text)
+    public static PatternTap[] Parse(string text) => Parse(text, SpanMs, MaxTaps);
+
+    /// <summary>A pattern written as text, its times within <paramref name="span"/> ms, at most <paramref name="max"/> taps.</summary>
+    public static PatternTap[] Parse(string text, int span, int max)
     {
         var taps = new List<PatternTap>();
         foreach (string part in text.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -322,8 +534,8 @@ internal readonly record struct PatternTap(int At, int Strength, int Snap, int T
             if (f.Length != 3 || !int.TryParse(tv[0], out int at) || !int.TryParse(f[0], out int st) || !int.TryParse(f[1], out int sn)
                 || !int.TryParse(f[2], out int th))
                 continue;
-            taps.Add(new(Math.Clamp(at, 0, SpanMs), Math.Clamp(st, 0, 255), Math.Clamp(sn, 0, MaxSnap), Math.Clamp(th, 0, MaxThump)));
-            if (taps.Count == MaxTaps)
+            taps.Add(new(Math.Clamp(at, 0, span), Math.Clamp(st, 0, 255), Math.Clamp(sn, 0, MaxSnap), Math.Clamp(th, 0, MaxThump)));
+            if (taps.Count == max)
                 break;
         }
         taps.Sort((a, b) => a.At.CompareTo(b.At));

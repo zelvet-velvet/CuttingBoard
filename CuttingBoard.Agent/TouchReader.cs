@@ -6,19 +6,23 @@ namespace CuttingBoard.Agent;
 
 /// <summary>
 /// The trackpad's touch frames through Raw Input, decoded with the HID parser (no driver access): per frame, whether a
-/// finger touches and the highest finger pressure. A lean copy of the settings app's TouchpadReader for the agent
-/// (NativeAOT, no delegates): only what the firm press needs. Input reaches the window given to Start even while
+/// finger touches, how many, the highest finger pressure and where that finger is. A lean copy of the settings app's TouchpadReader for the agent
+/// (NativeAOT): only what the firm press and the number pad need. Input reaches the window given to Start even while
 /// another app is in front (RIDEV_INPUTSINK).
 /// </summary>
 internal static unsafe class TouchReader
 {
     private const ushort PageGenericDesktop = 0x01, PageDigitizer = 0x0D;
-    private const ushort UsageX = 0x30, UsageTouchPad = 0x05, UsagePressure = 0x30, UsageTipSwitch = 0x42, UsageContactCount = 0x54;
+    private const ushort UsageY = 0x31;
+    private const ushort UsageX = 0x30, UsageTouchPad = 0x05, UsagePressure = 0x30, UsageTipSwitch = 0x42, UsageContactCount = 0x54, UsageContactId = 0x51;
+    private const ushort PageButton = 0x09;
+    public const int MaxContacts = 16;
 
     private sealed class Device
     {
         public IntPtr Preparsed;
         public ushort[] Fingers = Array.Empty<ushort>();   // the link collections holding one finger each
+        public int MinX, MaxX = 1, MinY, MaxY = 1;          // the surface in the report's units
     }
 
     private static readonly Dictionary<IntPtr, Device?> s_devices = new();
@@ -26,10 +30,24 @@ internal static unsafe class TouchReader
     private static uint s_bufferSize;
     private static int s_pending;        // contacts still to come in this frame (hybrid reporting)
     private static bool s_frameTouch;
-    private static int s_framePressure;
+    private static int s_framePressure, s_frameFingers;
+    private static float s_frameX, s_frameY;
+    private static bool s_frameButton;
+    private static readonly Contact[] s_building = new Contact[MaxContacts];
+    private static int s_buildingCount;
 
-    /// <summary>A whole frame: does a finger touch, and the highest pressure of the touching fingers (0-255).</summary>
-    public static Action<bool, int>? Frame;
+    /// <summary>Every finger of the last whole frame (the first <see cref="ContactCount"/>): its id, where, how hard.</summary>
+    public static readonly Contact[] Contacts = new Contact[MaxContacts];
+    public static int ContactCount { get; private set; }
+
+    /// <summary>The trackpad has reported its button pressed at least once: a click can be told from a tap.</summary>
+    public static bool ButtonKnown { get; private set; }
+
+    /// <summary>
+    /// A whole frame: does a finger touch, the highest pressure of the touching fingers (0-255), how many touch, and
+    /// where the pressing one is, in fractions of the surface (0,0 top left; the one with the highest pressure).
+    /// </summary>
+    public static Action<Touch>? Frame;
 
     public static bool Start(IntPtr hwnd) => Register(hwnd, Native.RIDEV_INPUTSINK);
 
@@ -82,7 +100,17 @@ internal static unsafe class TouchReader
         {
             s_pending = (int)contacts;
             s_frameTouch = false;
-            s_framePressure = 0;
+            s_framePressure = -1;
+            s_frameFingers = 0;
+            s_buildingCount = 0;
+            // the physical button (the click itself; Windows' tap-to-click never sets it)
+            s_frameButton = false;
+            uint bn = 8;
+            ushort* buttons = stackalloc ushort[8];
+            if (Native.HidP_GetUsages(Native.HidP_Input, PageButton, 0, buttons, &bn, d.Preparsed, report, length) == Native.HIDP_STATUS_SUCCESS)
+                for (int i = 0; i < bn; i++)
+                    s_frameButton |= buttons[i] == 1;
+            ButtonKnown |= s_frameButton;
         }
 
         ushort* usages = stackalloc ushort[16];
@@ -99,13 +127,30 @@ internal static unsafe class TouchReader
             if (!tip)
                 continue;
             s_frameTouch = true;
-            uint pressure = 0;
-            if (Native.HidP_GetUsageValue(Native.HidP_Input, PageDigitizer, link, UsagePressure, &pressure, d.Preparsed, report, length) == Native.HIDP_STATUS_SUCCESS)
-                s_framePressure = Math.Max(s_framePressure, (int)pressure);
+            s_frameFingers++;
+            uint pressure = 0, x = 0, y = 0, id = 0;
+            Native.HidP_GetUsageValue(Native.HidP_Input, PageDigitizer, link, UsagePressure, &pressure, d.Preparsed, report, length);
+            Native.HidP_GetUsageValue(Native.HidP_Input, PageDigitizer, link, UsageContactId, &id, d.Preparsed, report, length);
+            Native.HidP_GetUsageValue(Native.HidP_Input, PageGenericDesktop, link, UsageX, &x, d.Preparsed, report, length);
+            Native.HidP_GetUsageValue(Native.HidP_Input, PageGenericDesktop, link, UsageY, &y, d.Preparsed, report, length);
+            float fx = Math.Clamp((float)((int)x - d.MinX) / Math.Max(1, d.MaxX - d.MinX), 0, 1);
+            float fy = Math.Clamp((float)((int)y - d.MinY) / Math.Max(1, d.MaxY - d.MinY), 0, 1);
+            if (s_buildingCount < MaxContacts)
+                s_building[s_buildingCount++] = new Contact((int)id, (int)pressure, fx, fy);
+            if ((int)pressure > s_framePressure)
+            {
+                s_framePressure = (int)pressure;
+                s_frameX = fx;
+                s_frameY = fy;
+            }
         }
 
         if (s_pending <= 0)
-            Frame?.Invoke(s_frameTouch, s_framePressure);
+        {
+            Array.Copy(s_building, Contacts, s_buildingCount);
+            ContactCount = s_buildingCount;
+            Frame?.Invoke(new Touch(s_frameTouch, Math.Max(0, s_framePressure), s_frameFingers, s_frameX, s_frameY, s_frameButton));
+        }
     }
 
     private static Device? GetDevice(IntPtr handle)
@@ -137,16 +182,32 @@ internal static unsafe class TouchReader
         ushort n = 32;
         Native.HIDP_VALUE_CAPS* xs = stackalloc Native.HIDP_VALUE_CAPS[32];
         var fingers = new List<ushort>();
+        var d = new Device();
         if (Native.HidP_GetSpecificValueCaps(Native.HidP_Input, PageGenericDesktop, 0, UsageX, xs, &n, preparsed) == Native.HIDP_STATUS_SUCCESS)
             for (int i = 0; i < n; i++)
+            {
                 if (!fingers.Contains(xs[i].LinkCollection))
                     fingers.Add(xs[i].LinkCollection);
+                (d.MinX, d.MaxX) = (xs[i].LogicalMin, xs[i].LogicalMax);
+            }
+        n = 32;
+        if (Native.HidP_GetSpecificValueCaps(Native.HidP_Input, PageGenericDesktop, 0, UsageY, xs, &n, preparsed) == Native.HIDP_STATUS_SUCCESS && n > 0)
+            (d.MinY, d.MaxY) = (xs[0].LogicalMin, xs[0].LogicalMax);
         if (fingers.Count == 0)
         {
             NativeMemory.Free((void*)preparsed);
             return null;
         }
         fingers.Sort();
-        return new Device { Preparsed = preparsed, Fingers = fingers.ToArray() };
+        d.Preparsed = preparsed;
+        d.Fingers = fingers.ToArray();
+        return d;
     }
 }
+
+/// <summary>One touch frame: a finger down, the highest pressure, how many fingers, where the pressing one is (0-1), the
+/// trackpad's button pressed (a real click, not a tap).</summary>
+internal readonly record struct Touch(bool Touching, int Pressure, int Fingers, float X, float Y, bool Button = false);
+
+/// <summary>One finger in a frame: the trackpad's id for it (kept while it stays down), how hard, where (0-1).</summary>
+internal readonly record struct Contact(int Id, int Pressure, float X, float Y);

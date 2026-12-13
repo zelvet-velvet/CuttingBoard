@@ -69,6 +69,20 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 headRight.VerticalAlignment = VerticalAlignment.Top;
                 headRight.Margin = new Thickness(0, 20, 20, 0);
                 g.Children.Add(headRight);
+                // the title and line under it stay clear of what's on the right (a narrow page: the sidebar open), ending
+                // in … with the whole line on hover
+                var heads = g.Children.OfType<TextBlock>().ToList();
+                foreach (var t in heads)
+                {
+                    t.TextTrimming = TextTrimming.CharacterEllipsis;
+                    t.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => ToolTipService.SetToolTip(t, t.Text));
+                    ToolTipService.SetToolTip(t, t.Text);
+                }
+                headRight.SizeChanged += (_, _) =>
+                {
+                    foreach (var t in heads)
+                        t.Margin = new Thickness(t.Margin.Left, t.Margin.Top, headRight.ActualWidth + 20 + 16, 0);
+                };
             }
             var padHost = new Grid { Margin = new Thickness(20, 0, 20, 16) };
             padHost.Children.Add(pad);

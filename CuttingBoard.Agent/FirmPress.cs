@@ -271,30 +271,38 @@ internal static unsafe class FirmPress
         s_repeat = Settings.GetBool(Settings.NumberPadRepeat, true);
         s_landed = Settings.NumberPadBetweenNow == "The key you were on";
         NumberPad.Read();
+        DesktopLoop.Read();
         if (!s_padAllowed && NumberPad.IsOn)
             SetPad(false);
         Hook();
     }
 
-    /// <summary>The hook and touch input on when anything listens, off otherwise.</summary>
+    /// <summary>The hook and touch input on when anything listens, off otherwise. The desktop loop needs only the
+    /// touches, never the mouse hook.</summary>
     private static void Hook()
     {
         bool on = s_firmOn || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
+        bool touches = on || DesktopLoop.On;
+        if (touches && !s_touching)
+            s_touching = TouchReader.Start(s_hwnd);
         if (on && s_hook == IntPtr.Zero)
-        {
-            TouchReader.Start(s_hwnd);
             s_hook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, &Hook, Native.GetModuleHandle(null), 0);
-        }
         else if (!on && s_hook != IntPtr.Zero)
         {
             if (s_state == State.Holding)
                 ReplayDown();   // don't leave a held click behind
             Native.UnhookWindowsHookEx(s_hook);
             s_hook = IntPtr.Zero;
-            TouchReader.Stop();
             s_state = State.Idle;
         }
+        if (!touches && s_touching)
+        {
+            TouchReader.Stop();
+            s_touching = false;
+        }
     }
+
+    private static bool s_touching;
 
     private static void SetPad(bool on)
     {
@@ -506,6 +514,9 @@ internal static unsafe class FirmPress
 
     private static void OnFrame(Touch t)
     {
+        DesktopLoop.OnFrame(t);
+        if (s_hook == IntPtr.Zero)
+            return;   // touches on for the desktop loop only
         Track();
         bool wasDown = s_button;
         s_button = t.Button;

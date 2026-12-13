@@ -31,7 +31,11 @@ internal static class Settings
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
         GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
-        GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns";
+        GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns",
+        LoopDesktops = "Gestures.LoopDesktops", LoopDesktopsMode = "Gestures.LoopDesktopsMode";
+
+    /// <summary>Loop desktops jumps with Windows' slide (default) or at once.</summary>
+    public static bool LoopDesktopsInstant => Get(LoopDesktopsMode, "Slide") == "Instant";
 
     /// <summary>How hard a firm press is (pressure 0-255), set on the Click page's Try it: 130-220, below that hard
     /// normal clicks set it off, above it it's hard to reach (Phase 2: clicks peaked 65-128, hard presses 199-238).</summary>

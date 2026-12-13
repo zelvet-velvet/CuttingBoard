@@ -12,13 +12,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// </summary>
     public sealed class OverviewPage : PageBase
     {
-        // The feature switches; each comes alive in the phase that builds it, off until then.
-        private static readonly (string Label, string? Icon, string Phase)[] Features =
+        // The feature switches; each comes alive in the phase that builds it, off until then. A built one carries its
+        // settings.ini key, the same one its own page's switch saves (Number pad page, Gestures › Firm press).
+        private static readonly (string Label, string? Icon, string Phase, string? Key)[] Features =
         {
-            ("Gestures", "hand", "Phase 5"),
-            ("Zones", "layout-grid", "Phase 5"),
-            ("Number pad", "calculator", "Phase 4"),
-            ("Pressure actions", null, "Phase 4"),
+            ("Gestures", "hand", "Phase 5", null),
+            ("Zones", "layout-grid", "Phase 5", null),
+            ("Number pad", "calculator", "Phase 4", Settings.NumberPadOn),
+            ("Pressure actions", null, "Phase 4", Settings.FirmPressOn),
         };
 
         // Contacts columns (Vellum ov-contacts): heading, distance of its right edge from the card's right edge. ID: left, 20.
@@ -238,9 +239,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Ui.CardHead(g, "Features");
             for (int i = 0; i < Features.Length; i++)
             {
-                var (label, icon, phase) = Features[i];
-                var toggle = Ui.Toggle(false);
-                ToolTipService.SetToolTip(toggle, $"Comes with {phase}");
+                var (label, icon, phase, key) = Features[i];
+                Grid toggle;
+                if (key is null)
+                {
+                    toggle = Ui.Toggle(false);
+                    ToolTipService.SetToolTip(toggle, $"Comes with {phase}");
+                }
+                else
+                    toggle = Ui.Switch(Settings.GetBool(key, false), v => { Settings.SetBool(key, v); SettingsPage.TellAgent(); });
                 g.Children.Add(Ui.SettingRow(i, true, label, icon, toggle));
             }
             return Ui.Card(g);

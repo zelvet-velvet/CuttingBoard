@@ -25,13 +25,19 @@ internal static unsafe class Program
     private const uint BatteryIntervalMs = 60_000; // the driver itself refreshes the level every 60 s
     private const uint PendingIntervalMs = 5_000;  // not reported yet: the driver publishes ~3 s after the trackpad connects
 
-    private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4;
+    private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4, CmdNumberPad = 5;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
 
     /// <summary>Posted by the settings app after it changes a setting the agent uses (tray icon style, firm press).</summary>
     private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged";
 
     private static IntPtr s_hwnd;
+
+    /// <summary>The window property saying the number pad is on, so the app's Number pad page draws it as it is now.</summary>
+    internal const string PadOnProp = "CuttingBoard.NumberPadOn";
+
+    /// <summary>Marks the agent's window with the number pad's state (read by the app's Number pad page).</summary>
+    internal static void ShowPadState(bool on) => Native.SetProp(s_hwnd, PadOnProp, on ? 1 : 0);
     private static TrayIcon s_tray = null!;
     private static uint s_taskbarCreated;
     private static uint s_settingsChanged;
@@ -193,6 +199,8 @@ internal static unsafe class Program
         IntPtr menu = Native.CreatePopupMenu();
         Native.AppendMenu(menu, Native.MF_STRING, CmdOpen, "Open CuttingBoard");
         Native.AppendMenu(menu, Native.MF_STRING, CmdRefresh, "Refresh Battery Status");
+        if (FirmPress.PadAllowed || NumberPad.IsOn)
+            Native.AppendMenu(menu, Native.MF_STRING | (NumberPad.IsOn ? Native.MF_CHECKED : 0), CmdNumberPad, "Number pad");
         Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
         Native.AppendMenu(menu, Native.MF_STRING | (Startup.IsOn ? Native.MF_CHECKED : 0), CmdStartup, "Start with Windows");
 
@@ -232,6 +240,9 @@ internal static unsafe class Program
                 break;
             case CmdRefresh:
                 RefreshBattery();
+                break;
+            case CmdNumberPad:
+                FirmPress.TogglePad();
                 break;
             case CmdStartup:
                 Startup.Set(!Startup.IsOn);

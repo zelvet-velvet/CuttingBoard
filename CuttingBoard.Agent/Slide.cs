@@ -12,11 +12,10 @@ namespace CuttingBoard.Agent;
 internal static class Slide
 {
     private const int TapGapMs = 40;         // a fast slide: no closer than this, they would blur into a buzz
-    private static readonly PatternTap[] s_tick = { new(0, 14, 2, 2) };
 
     private static readonly Contact[] s_before = new Contact[TouchReader.MaxContacts];
     private static int s_beforeCount, s_fingers;
-    private static bool s_upright, s_taps, s_dial;
+    private static bool s_upright, s_dial;
     private static string s_what = "";        // its action
     private static ushort[] s_undo = Array.Empty<ushort>(), s_redo = Array.Empty<ushort>();   // none: not in this app
     private static TurnMeter s_turn;
@@ -24,7 +23,7 @@ internal static class Slide
     private static double s_perMm;            // playback: seconds, else percent
     private static double s_every, s_feltAt;  // a tap back after this much (percent, seconds), and where the last one was
     private static float s_wayBack;          // gone this far against the way the arrows point, mm
-    private static bool s_back, s_moving;
+    private static bool s_back, s_moving, s_atEnd;
     private static float s_stepMm, s_along;  // movement not yet made into a step
     private static int s_steps;
     private static long s_tapAt;
@@ -36,10 +35,10 @@ internal static class Slide
     public static void Start(Gesture g)
     {
         SlideTarget t = SlideTarget.Parse(g.Shortcut);
-        (s_upright, s_taps, s_stepMm, s_fingers, s_name) = (g.SlidesUpright, t.Taps, t.StepMm, g.Fingers, g.Name);
+        (s_upright, s_stepMm, s_fingers, s_name) = (g.SlidesUpright, t.StepMm, g.Fingers, g.Name);
         (s_dial, s_what) = (g.Kind == SlideKind.Round, g.Action);
         s_perMm = s_what == Settings.PlaybackSlide ? t.SecondsPerMm : 2 / t.StepMm;
-        (s_every, s_feltAt, s_wayBack, s_back, s_moving) = (t.EveryFor(s_what), 0, 0, false, false);
+        (s_every, s_feltAt, s_wayBack, s_back, s_moving, s_atEnd) = (TapMoment.Every(s_what), 0, 0, false, false, true);
         (s_turn, s_x, s_y) = (default, 0, 0);
         (s_along, s_steps, s_tapAt) = (0, 0, 0);
         On = true;
@@ -154,8 +153,14 @@ internal static class Slide
             Settings.BrightnessSlide => Brightness.Now,
             _ => Volume.Now,
         };
-        if (state == Media.State.Found)
-            Felt(at - from);
+        if (state != Media.State.Found)
+            return;
+        Felt(at - from);
+        double top = s_what == Settings.PlaybackSlide ? Media.Now.Length : 100;
+        bool end = at <= 0 || at >= top;
+        if (end && !s_atEnd)
+            Haptic.Moment(TapMoment.End);   // it came to an end, not began there
+        s_atEnd = end;
     }
 
     /// <summary>Its pill as it is now; none for undo (the app shows it).</summary>
@@ -174,10 +179,10 @@ internal static class Slide
     private static void Tap()
     {
         long now = Environment.TickCount64;
-        if (!s_taps || now - s_tapAt < TapGapMs)
+        if (now - s_tapAt < TapGapMs)
             return;
         s_tapAt = now;
-        Haptic.Pulse(s_tick);
+        Haptic.Moment(TapMoment.Step);
     }
 
     public static void Stop()

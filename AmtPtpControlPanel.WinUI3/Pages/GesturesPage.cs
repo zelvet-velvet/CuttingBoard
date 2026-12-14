@@ -144,6 +144,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private static string FingerWords(int n) => n == 1 ? "1 finger" : $"{n} fingers";
 
+        /// <summary>Firm Press, then Draw is on (Vellum Gestures · Press, then draw).</summary>
+        private static bool PressDraw => Settings.GetBool(Settings.GesturesPressDraw, false);
+        private const string PressDrawName = "Firm Press, then Draw";
+
+        /// <summary>A gesture that can only run after a firm press: 3 or 4 fingers while Windows uses that many.</summary>
+        private static bool NeedsPressDraw(int fingers) => WindowsGestures.Uses(fingers);
+
         private void ShowPad()
         {
             _art?.Stop();
@@ -155,8 +162,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             GestureTake? take = _draft is Draft done ? done.Takes[^1] : _selected >= 0 ? _mine[_selected].Takes[0] : null;
             _art = new GestureArt(take, PadW, PadH);
-            Put(_padHost, PadHead(take is null ? "Firm press" : _draft is Draft n ? n.Name.Length > 0 ? n.Name : "New gesture" : _mine[_selected].Name,
-                take is null ? "1 finger, pressed harder than a click"
+            Put(_padHost, PadHead(take is null ? PressDraw ? PressDrawName : "Firm press" : _draft is Draft n ? n.Name.Length > 0 ? n.Name : "New gesture" : _mine[_selected].Name,
+                take is null ? PressDraw ? "Press firmly, lift, then draw any gesture with 1 to 5 fingers" : "1 finger, pressed harder than a click"
                 : $"{FingerWords(take.Fingers)}, {(!take.Firm ? "starts on touch" : take.Fingers == 2 ? "starts with a click" : "starts with a firm press")}, {Math.Max(0.1, take.Ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture)} s",
                 _art, take));
         }
@@ -334,7 +341,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 return;
             if (go is { Fingers: 1, Still: true })
                 _warning = "Keep pressing as you draw: that was only a press";
-            else if (WindowsGestures.Uses(go.Fingers))
+            else if (!PressDraw && WindowsGestures.Uses(go.Fingers))
                 _warning = $"Windows uses {go.Fingers} fingers for its own swipes. Use 1, 2 or 5 fingers";
             else if (d.Takes.Count > 0 && d.Takes[0].Fingers != go.Fingers)
                 _warning = $"That was {FingerWords(go.Fingers)}, take 1 had {d.Takes[0].Fingers}. Once more";
@@ -356,7 +363,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void ShowRecording(Draft d)
         {
-            string sub = _warning ?? (d.Takes.Count == 0 ? "Use 1, 2 or 5 fingers. 1: press hard and draw. 2: click and draw" : d.Takes.Count == 1 ? "Good. Now the same again" : "Once more");
+            string sub = _warning ?? (d.Takes.Count == 0 ? PressDraw ? "Do it three times, with 1 to 5 fingers" : "Use 1, 2 or 5 fingers. 1: press hard and draw. 2: click and draw" : d.Takes.Count == 1 ? "Good. Now the same again" : "Once more");
             _live = new LiveArt();
             Put(_padHost, PadCard(d.Again >= 0 ? d.Name : "New gesture", sub, Pad(_live.Drawing), Takes(d), Cancel("Cancel [ Esc ]"), Ui.Status("Recording", "circle-dot", "loud"), warn: _warning is not null));
         }
@@ -459,10 +466,36 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void ShowList()
         {
-            var g = Ui.Rows(46, null, 46);
-            Ui.CardHead(g, "All gestures");
+            // the head is Firm Press, then Draw (Vellum option B, user 2026-12-14): its name, what it does, its switch in
+            // line with every row's; a click on it shows its settings. Then a line, then the gestures.
+            // as Vellum: the line at 68, the first row 10 under it; the head shows it is picked by its title alone, no fill
+            var g = Ui.Rows(68, null, 46);
+            var head = new Pressable(PressDrawName) { Hover = "selection", CornerRadius = new CornerRadius(10, 10, 0, 0) };
+            head.Pressed += () =>
+            {
+                if (_draft is null && _selected != FirmPress)
+                    Pick(FirmPress);
+            };
+            g.Children.Add(head);
+            Ui.CardHead(g, PressDrawName, "Starts every gesture");
+            var headOn = Ui.Switch(PressDraw, v =>
+            {
+                Settings.SetBool(Settings.GesturesPressDraw, v);
+                SettingsPage.TellAgent();
+                ShowAll();
+            });
+            headOn.HorizontalAlignment = HorizontalAlignment.Right;
+            headOn.VerticalAlignment = VerticalAlignment.Top;
+            headOn.Margin = new Thickness(0, 24, 20, 0);
+            g.Children.Add(headOn);
+            var line0 = Ui.Divider(new Thickness(20, 0, 20, 0));
+            line0.VerticalAlignment = VerticalAlignment.Bottom;
+            g.Children.Add(line0);
+            if (_draft is not null)
+                head.IsHitTestVisible = headOn.IsHitTestVisible = false;
             var rows = new StackPanel { Spacing = 4 };
-            var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) };
+            bool pressDraw = PressDraw;
             FrameworkElement? picked = null;
             FrameworkElement Row(int i, UIElement art, string name, string fingers, bool on, Action<bool> switched)
             {
@@ -474,16 +507,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         Pick(i);
                 };
                 r.Children.Add(open);
-                var line = Ui.Columns(8, 36, 10, null, 12, null, 14, 36, 12);
-                line.ColumnDefinitions[5].Width = GridLength.Auto;
+                var line = Ui.Columns(8, 36, 10, null, 12, 10, 4, 44, 14, 36, 12);
                 line.Children.Add(Ui.At((FrameworkElement)art, 0, 1));
                 var n = Ui.Text(name, 13);
                 n.TextTrimming = TextTrimming.CharacterEllipsis;
                 line.Children.Add(Ui.At(n, 0, 3));
-                line.Children.Add(Ui.At(Ui.Text(fingers, 12, "dim"), 0, 5));
+                string[] f = fingers.Split(' ');
+                var num = Ui.Text(f[0], 12, "dim");
+                num.HorizontalAlignment = HorizontalAlignment.Right;
+                line.Children.Add(Ui.At(num, 0, 5));
+                line.Children.Add(Ui.At(Ui.Text(f.Length > 1 ? f[1] : "", 12, "dim"), 0, 7));
                 var sw = Ui.Switch(on, switched);
                 sw.VerticalAlignment = VerticalAlignment.Center;
-                line.Children.Add(Ui.At(sw, 0, 7));
+                line.Children.Add(Ui.At(sw, 0, 9));
                 r.Children.Add(line);
                 if (_draft is not null)
                     r.Opacity = 0.5;
@@ -517,22 +553,24 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 rows.Children.Add(r);
             }
 
-            rows.Children.Add(Row(FirmPress, new GestureArt(null, 36, 26).Tile(), "Firm press", "1 finger", Settings.GetBool(Settings.FirmPressOn, false), v =>
-            {
-                Settings.SetBool(Settings.FirmPressOn, v);
-                SettingsPage.TellAgent();
-            }));
             for (int i = 0; i < _mine.Count; i++)
             {
                 if (_removed?.At == i)
                     Undo();
                 int at = i;
                 Gesture m = _mine[i];
-                rows.Children.Add(Row(i, new GestureArt(m.Takes[0], 36, 26).Tile(), m.Name, FingerWords(m.Fingers), m.On, v =>
+                var row = Row(i, new GestureArt(m.Takes[0], 36, 26).Tile(), m.Name, FingerWords(m.Fingers), m.On, v =>
                 {
                     _mine[at] = _mine[at] with { On = v };
                     Persist();
-                }));
+                });
+                if (!pressDraw && _draft is null && NeedsPressDraw(m.Fingers))
+                {
+                    // Windows takes 3 and 4 fingers: without Firm Press, then Draw this one can't run
+                    row.Opacity = 0.45;
+                    ToolTipService.SetToolTip(row, $"Needs {PressDrawName}: Windows uses {m.Fingers} fingers for its own gestures");
+                }
+                rows.Children.Add(row);
             }
             if (_removed is { } gone && gone.At >= _mine.Count)
                 Undo();
@@ -629,17 +667,44 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 var (action, detail) = Settings.Upgraded(Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault), Settings.Get(Settings.FirmPressShortcut, ""));
                 if (Array.IndexOf(Settings.GestureActions, action) < 0)
                     action = Settings.FirmPressDefault;
-                var firm = new List<(string, string?, string?, FrameworkElement)>
+                bool pd = PressDraw, firmOn = Settings.GetBool(Settings.FirmPressOn, false);
+                var firm = new List<(string, string?, string?, FrameworkElement)>();
+                if (pd)
                 {
-                    ("Action", null, null, Ui.Dropdown(action, 170, Settings.GestureActions, v =>
+                    int[] secs = { 1000, 2000, 3000 };
+                    var within = Ui.Segmented(new[] { "1 s", "2 s", "3 s" }, Array.IndexOf(secs, Settings.DrawWithinMs), i =>
+                    {
+                        Settings.Set(Settings.GesturesDrawWithin, secs[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        SettingsPage.TellAgent();
+                    }, 170);
+                    ToolTipService.SetToolTip(within, "How long you have to start a gesture once the firm press is let go. Once you start moving, you can finish it");
+                    firm.Add(("Draw within", null, null, within));
+                    // where the pill shows, as the number pad's (its Hidden: no pill, the front is still taken)
+                    // as the number pad's Pill row: Customize opens the same picker (user 2026-12-14), Where only
+                    var pill = Ui.Button("Customize", width: 104);
+                    ToolTipService.SetToolTip(pill, PillPicker.Words(gestures: true));
+                    pill.Click += (_, _) => PillPicker.Show(pill, () => ToolTipService.SetToolTip(pill, PillPicker.Words(gestures: true)), gestures: true);
+                    firm.Add(("Pill", null, null, pill));
+                }
+                // Nothing: the firm press does nothing of its own (FirmPress.On off)
+                string[] choices = new[] { "Nothing" }.Concat(Settings.GestureActions).ToArray();
+                firm.Add((pd ? "No gesture" : "Action", null, null, Ui.Dropdown(firmOn ? action : "Nothing", 170, choices, v =>
+                {
+                    Settings.SetBool(Settings.FirmPressOn, v != "Nothing");
+                    if (v != "Nothing")
                     {
                         if (v != action)
                             Settings.Set(Settings.FirmPressShortcut, "");
                         Settings.Set(Settings.FirmPressAction, v);
-                        SettingsPage.TellAgent();
-                        ShowEditor();
-                    })),
-                };
+                    }
+                    SettingsPage.TellAgent();
+                    ShowEditor();
+                })));
+                if (!firmOn)
+                {
+                    Put(_editorHost, Ui.SettingsCard(pd ? PressDrawName : "Firm press", firm.ToArray()));
+                    return;
+                }
                 if (Detail(action, detail, "Firm press", v =>
                 {
                     Settings.Set(Settings.FirmPressAction, action);   // Open Calculator becomes Open app when changed here
@@ -647,7 +712,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     SettingsPage.TellAgent();
                 }) is { } fd)
                     firm.Add(fd);
-                Put(_editorHost, Ui.SettingsCard("Firm press", firm.ToArray()));
+                Put(_editorHost, Ui.SettingsCard(pd ? PressDrawName : "Firm press", firm.ToArray()));
                 return;
             }
             int at = _selected;
@@ -735,7 +800,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             var b = new Button
             {
-                Content = DetailContent(icon, text, mono), Width = 170, Height = 32, Padding = new Thickness(12, 0, 10, 0),
+                Content = DetailContent(icon, text, mono), Width = 170, Height = 32, Padding = new Thickness(12, 0, 12, 0),
                 CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Stretch,
             };
             Ui.Paint(b, "paper", "edge");
@@ -744,17 +809,24 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private static Grid DetailContent(FrameworkElement? icon, string text, bool mono)
         {
-            var g = new Grid { ColumnSpacing = 8 };
+            // laid out as Ui.Dropdown: the words where a dropdown's are, the chevron 8 after them (no gap where there's no icon)
+            var g = new Grid();
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (icon is not null)
+            {
+                icon.Margin = new Thickness(0, 0, 8, 0);
+                icon.VerticalAlignment = VerticalAlignment.Center;
                 g.Children.Add(icon);
+            }
             var t = Ui.Text(text, mono ? 12 : 13, font: mono ? "CbMonoFont" : "CbUiFont");
             t.TextTrimming = TextTrimming.CharacterEllipsis;
             ToolTipService.SetToolTip(g, text);
             g.Children.Add(Ui.At(t, 0, 1));
-            g.Children.Add(Ui.At(Lucide.Icon("chevron-right", 16, "dim"), 0, 2));
+            var chev = Lucide.Icon("chevron-right", 16, "dim");
+            chev.Margin = new Thickness(8, 0, 0, 0);
+            g.Children.Add(Ui.At(chev, 0, 2));
             return g;
         }
 

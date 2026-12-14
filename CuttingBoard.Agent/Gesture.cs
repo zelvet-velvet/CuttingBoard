@@ -1,0 +1,384 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace CuttingBoard.Agent;
+
+/// <summary>
+/// One go at a gesture: how many fingers, whether it started with a firm press, how long it took, and each finger's path
+/// as <see cref="Points"/> points an even distance apart, in mm on the trackpad (160 × 114.9). Shared with the settings
+/// app (which records) as a linked file; the agent compares what the fingers do with what was recorded.
+/// </summary>
+internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, float Y)[][] Paths)
+{
+    public const int Points = 24;
+    public const float PadW = 160f, PadH = 114.9f;
+    /// <summary>A path that stays within this many mm: the finger stood still (a tap).</summary>
+    private const float StillMm = 6;
+
+    /// <summary>The largest finger path's size, mm (its box's diagonal).</summary>
+    public float Size
+    {
+        get
+        {
+            float size = 0;
+            foreach (var p in Paths)
+                size = Math.Max(size, Extent(p));
+            return size;
+        }
+    }
+
+    public bool Still => Size < StillMm;
+
+    private static float Extent(IReadOnlyList<(float X, float Y)> p)
+    {
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        foreach (var (x, y) in p)
+            (x0, y0, x1, y1) = (Math.Min(x0, x), Math.Min(y0, y), Math.Max(x1, x), Math.Max(y1, y));
+        return MathF.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+    }
+
+    private static float Dist((float X, float Y) a, (float X, float Y) b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>A finger's raw path as <see cref="Points"/> points an even distance apart (the speed drawn at doesn't count).</summary>
+    public static (float X, float Y)[] Even(List<(float X, float Y)> raw)
+    {
+        var o = new (float X, float Y)[Points];
+        float total = 0;
+        for (int i = 1; i < raw.Count; i++)
+            total += Dist(raw[i - 1], raw[i]);
+        if (raw.Count < 2 || total < 0.01f)
+        {
+            Array.Fill(o, raw[0]);
+            return o;
+        }
+        float step = total / (Points - 1), along = 0;
+        int at = 1, n = 1;
+        o[0] = raw[0];
+        while (n < Points && at < raw.Count)
+        {
+            float d = Dist(raw[at - 1], raw[at]);
+            if (along + d >= step * n && d > 0)
+            {
+                float f = (step * n - along) / d;
+                o[n++] = (raw[at - 1].X + (raw[at].X - raw[at - 1].X) * f, raw[at - 1].Y + (raw[at].Y - raw[at - 1].Y) * f);
+            }
+            else
+            {
+                along += d;
+                at++;
+            }
+        }
+        while (n < Points)
+            o[n++] = raw[^1];
+        return o;
+    }
+
+    /// <summary>
+    /// How different two takes are: 0 the same, about 0.1 the same gesture done again, 0.3 and over another one (null:
+    /// can't be the same: other fingers, another start, one moves and one doesn't, far bigger or slower). Where on the
+    /// trackpad it is drawn doesn't count, nor its size up to 2.5 times; which way it goes does. Fingers are paired the
+    /// way that fits best, as they land in any order.
+    /// </summary>
+    public static float? Difference(GestureTake a, GestureTake b)
+    {
+        if (a.Fingers != b.Fingers || a.Firm != b.Firm || a.Paths.Length != b.Paths.Length || a.Still != b.Still)
+            return null;
+        float sa = a.Size, sb = b.Size;
+        if (!a.Still && (sa > sb * 2.5f || sb > sa * 2.5f))
+            return null;
+        if (a.Ms > b.Ms * 3 + 250 || b.Ms > a.Ms * 3 + 250)
+            return null;
+        int n = a.Paths.Length;
+        var pa = Parts(a);
+        var pb = Parts(b);
+        var cost = new float[n, n];
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+            {
+                float move = 0;
+                if (!a.Still)
+                {
+                    for (int k = 0; k < Points; k++)
+                    {
+                        var u = (pa[i].Path[k].X / sa, pa[i].Path[k].Y / sa);
+                        move += Dist(u, (pb[j].Path[k].X / sb, pb[j].Path[k].Y / sb));
+                    }
+                    move /= Points;
+                }
+                // where the fingers stand among each other: a light part of it, hands differ a little each time
+                cost[i, j] = move + Dist(pa[i].Start, pb[j].Start) / (a.Still ? 60f : 150f);
+            }
+        return Best(cost, n, 0, 0) / n;
+    }
+
+    private static ((float X, float Y) Start, (float X, float Y)[] Path)[] Parts(GestureTake t)
+    {
+        var parts = new ((float X, float Y) Start, (float X, float Y)[] Path)[t.Paths.Length];
+        float mx = 0, my = 0;
+        foreach (var p in t.Paths)
+            (mx, my) = (mx + p[0].X / t.Paths.Length, my + p[0].Y / t.Paths.Length);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            var p = t.Paths[i];
+            float cx = 0, cy = 0;
+            foreach (var (x, y) in p)
+                (cx, cy) = (cx + x / Points, cy + y / Points);
+            var q = new (float X, float Y)[Points];
+            for (int k = 0; k < Points; k++)
+                q[k] = (p[k].X - cx, p[k].Y - cy);
+            parts[i] = ((p[0].X - mx, p[0].Y - my), q);
+        }
+        return parts;
+    }
+
+    /// <summary>The cheapest way to pair the fingers (up to five: at most 120 ways).</summary>
+    private static float Best(float[,] cost, int n, int row, int used)
+    {
+        if (row == n)
+            return 0;
+        float best = float.MaxValue;
+        for (int j = 0; j < n; j++)
+            if ((used & (1 << j)) == 0)
+                best = Math.Min(best, cost[row, j] + Best(cost, n, row + 1, used | 1 << j));
+        return best;
+    }
+
+    // Fingers,Firm,Ms;x y x y …;x y …  (mm to a tenth, written as whole tenths)
+    public string Format()
+    {
+        var sb = new StringBuilder();
+        sb.Append(CultureInfo.InvariantCulture, $"{Fingers},{(Firm ? 1 : 0)},{Ms}");
+        foreach (var p in Paths)
+        {
+            sb.Append(';');
+            for (int k = 0; k < p.Length; k++)
+                sb.Append(CultureInfo.InvariantCulture, $"{(k > 0 ? " " : "")}{MathF.Round(p[k].X * 10)} {MathF.Round(p[k].Y * 10)}");
+        }
+        return sb.ToString();
+    }
+
+    public static GestureTake? Parse(string text)
+    {
+        string[] parts = text.Split(';');
+        string[] head = parts[0].Split(',');
+        if (head.Length != 3 || !int.TryParse(head[0], out int fingers) || !int.TryParse(head[2], out int ms)
+            || fingers is < 1 or > GestureCapture.MaxFingers || parts.Length != fingers + 1)
+            return null;
+        var paths = new (float X, float Y)[fingers][];
+        for (int i = 0; i < fingers; i++)
+        {
+            string[] v = parts[i + 1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (v.Length != Points * 2)
+                return null;
+            paths[i] = new (float X, float Y)[Points];
+            for (int k = 0; k < Points; k++)
+            {
+                if (!int.TryParse(v[2 * k], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int x)
+                    || !int.TryParse(v[2 * k + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int y))
+                    return null;
+                paths[i][k] = (x / 10f, y / 10f);
+            }
+        }
+        return new GestureTake(fingers, head[1] == "1", ms, paths);
+    }
+}
+
+/// <summary>A recorded gesture: its name, what it runs (Shortcut: the action's detail, the keys, app or command, kept
+/// escaped so a | in a command is safe), how closely it must match, and the takes it was recorded with.</summary>
+internal sealed record Gesture(string Name, string Action, string Shortcut, bool On, string Match, GestureTake[] Takes)
+{
+    public static readonly string[] Matches = { "Loose", "Normal", "Strict" };
+
+    public int Fingers => Takes[0].Fingers;
+    public bool Firm => Takes[0].Firm;
+
+    /// <summary>How different a go may be and still be this gesture: wider when the takes differ more among themselves.</summary>
+    public float Limit
+    {
+        get
+        {
+            float spread = 0;
+            for (int i = 0; i < Takes.Length; i++)
+                for (int j = i + 1; j < Takes.Length; j++)
+                    spread = Math.Max(spread, GestureTake.Difference(Takes[i], Takes[j]) ?? 0);
+            float limit = Math.Clamp(0.08f + spread, 0.13f, 0.22f);
+            return Match switch { "Loose" => limit * 1.35f, "Strict" => limit * 0.7f, _ => limit };
+        }
+    }
+
+    /// <summary>How different a go is from the nearest take; null when it can't be this gesture.</summary>
+    public float? Difference(GestureTake go)
+    {
+        float? best = null;
+        foreach (GestureTake t in Takes)
+            if (GestureTake.Difference(t, go) is float d && (best is null || d < best))
+                best = d;
+        return best;
+    }
+
+    /// <summary>The gesture a go is: of those it fits, the one it fits best (for its own limit); null for none.</summary>
+    public static Gesture? Find(IEnumerable<Gesture> all, GestureTake go)
+    {
+        Gesture? best = null;
+        float bestShare = 1;
+        foreach (Gesture g in all)
+            if (g.Difference(go) is float d && d / g.Limit is var share && share <= bestShare)
+                (best, bestShare) = (g, share);
+        return best;
+    }
+
+    // Gesture=Name|Action|Shortcut|On|Match|take/take/take
+    public static Gesture? Parse(string line)
+    {
+        string[] p = line.Split('|');
+        if (p.Length != 6)
+            return null;
+        var takes = new List<GestureTake>();
+        foreach (string t in p[5].Split('/'))
+        {
+            if (GestureTake.Parse(t) is not GestureTake take)
+                return null;
+            takes.Add(take);
+        }
+        var (action, detail) = Settings.Upgraded(p[1], Uri.UnescapeDataString(p[2]));
+        return new Gesture(p[0], action, detail, p[3] == "1", Array.IndexOf(Matches, p[4]) >= 0 ? p[4] : "Normal", takes.ToArray());
+    }
+
+    public string Format() =>
+        $"{Clean(Name)}|{Clean(Action)}|{Uri.EscapeDataString(Shortcut)}|{(On ? 1 : 0)}|{Match}|{string.Join('/', Array.ConvertAll(Takes, t => t.Format()))}";
+
+    private static string Clean(string s) => s.Replace("|", "").Replace("\r", "").Replace("\n", "").Trim();
+}
+
+/// <summary>
+/// Follows the fingers from touching down to lifting and makes a <see cref="GestureTake"/> of it. It starts over when
+/// another finger joins early on (they never land at the very same moment) and when the press turns firm before the
+/// fingers moved; the path ends as soon as the first of its fingers lifts, as they never lift together either.
+/// </summary>
+internal sealed class GestureCapture
+{
+    public const int MaxFingers = 5;
+    private const float EarlyMm = 8;     // moved less than this: not under way yet
+    private const int TooLongMs = 5000;
+    private const float RestMm = 1.2f;   // a finger going no further than this rests
+
+    private readonly int[] _ids = new int[MaxFingers];
+    private readonly List<(float X, float Y)>[] _paths = new List<(float X, float Y)>[MaxFingers];
+    private int _count;
+    private bool _ended;
+    private long _start, _last, _movedAt;
+    private readonly (float X, float Y)[] _rest = new (float X, float Y)[MaxFingers];
+
+    /// <summary>The first of its fingers has lifted: nothing more is added.</summary>
+    public bool Ended => _ended;
+    /// <summary>How long no finger has moved, ms.</summary>
+    public int RestMs => (int)(_last - _movedAt);
+
+    public GestureCapture()
+    {
+        for (int i = 0; i < MaxFingers; i++)
+            _paths[i] = new List<(float X, float Y)>(256);
+    }
+
+    public int Fingers => _count;
+    public bool Firm { get; private set; }
+    /// <summary>Fingers are on the trackpad (or were at the last frame).</summary>
+    public bool Active => _count > 0;
+    /// <summary>When the last frame with a finger came.</summary>
+    public long LastMs => _last;
+
+    public IReadOnlyList<(float X, float Y)> Path(int finger) => _paths[finger];
+
+    public void Reset()
+    {
+        _count = 0;
+        Firm = _ended = false;
+    }
+
+    /// <summary>A frame with at least one finger (no palms), in fractions of the surface; <paramref name="firm"/>: pressed firmly.</summary>
+    public void Frame(ReadOnlySpan<(int Id, float X, float Y)> now, bool firm, long ms)
+    {
+        if (now.Length == 0)
+            return;
+        _last = ms;
+        if (_ended)
+            return;
+        bool starts = _count == 0 || (firm && !Firm && Moved() < EarlyMm) || (now.Length > _count && _count < MaxFingers && Moved() < EarlyMm);
+        if (starts)
+        {
+            Firm |= firm;
+            _count = Math.Min(now.Length, MaxFingers);
+            _start = _movedAt = ms;
+            for (int i = 0; i < _count; i++)
+            {
+                _ids[i] = now[i].Id;
+                _paths[i].Clear();
+                _rest[i] = (float.MinValue, 0);
+            }
+        }
+        for (int i = 0; i < _count; i++)
+        {
+            bool there = false;
+            foreach (var (id, x, y) in now)
+                if (id == _ids[i])
+                {
+                    (float X, float Y) at = (x * GestureTake.PadW, y * GestureTake.PadH);
+                    _paths[i].Add(at);
+                    if (MathF.Abs(at.X - _rest[i].X) > RestMm || MathF.Abs(at.Y - _rest[i].Y) > RestMm)
+                        (_rest[i], _movedAt) = (at, ms);
+                    there = true;
+                    break;
+                }
+            if (!there)
+            {
+                _ended = true;
+                _last = ms;
+                _end = ms;
+                return;
+            }
+        }
+        _end = ms;
+        if (ms - _start > TooLongMs)
+            _ended = true;
+    }
+
+    private long _end;
+
+    private float Moved()
+    {
+        float most = 0;
+        for (int i = 0; i < _count; i++)
+            if (_paths[i].Count > 0)
+            {
+                var (x0, y0) = _paths[i][0];
+                var (x, y) = _paths[i][^1];
+                most = Math.Max(most, MathF.Sqrt((x - x0) * (x - x0) + (y - y0) * (y - y0)));
+            }
+        return most;
+    }
+
+    /// <summary>All fingers lifted: what they did (null: nothing, or far too long), and ready for the next.</summary>
+    public GestureTake? Finish()
+    {
+        GestureTake? take = SoFar();
+        Reset();
+        return take;
+    }
+
+    /// <summary>What the fingers have done until now; null: nothing, or far too long.</summary>
+    public GestureTake? SoFar()
+    {
+        GestureTake? take = null;
+        long ms = _end - _start;
+        if (_count > 0 && ms <= TooLongMs)
+        {
+            var paths = new (float X, float Y)[_count][];
+            for (int i = 0; i < _count; i++)
+                paths[i] = GestureTake.Even(_paths[i]);
+            take = new GestureTake(_count, Firm, (int)ms, paths);
+        }
+        return take;
+    }
+}

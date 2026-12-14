@@ -51,7 +51,16 @@ internal static class Settings
     /// snap &lt;&lt; 8, thump &lt;&lt; 16).</summary>
     public const int TapBackDefault = 0x08081E;
 
-    private const string ZoneKey = "Zone";
+    private const string ZoneKey = "Zone", GestureKey = "Gesture";
+
+    /// <summary>Open Calculator, from before Open app: Open app with Calculator picked. Its detail (the keys of a custom
+    /// shortcut, the app, the command) otherwise as it was.</summary>
+    public static (string Action, string Detail) Upgraded(string action, string detail) =>
+        action == "Open Calculator" ? ("Open app", AppTarget.Calculator.Format()) : (action, detail);
+
+    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction).</summary>
+    public static readonly string[] GestureActions =
+        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", "Mute", "Play / pause", "Custom shortcut" };
 
     /// <summary>
     /// The tap back's pattern (the Gestures page's Tap back panel): up to <see cref="PatternTap.MaxTaps"/> taps, each at
@@ -314,6 +323,7 @@ internal static class Settings
     private static readonly object s_lock = new();
     private static Dictionary<string, string> s_values = new(StringComparer.OrdinalIgnoreCase);
     private static List<Zone> s_zones = new();
+    private static List<Gesture> s_gestures = new();
     private static DateTime s_readTime = DateTime.MinValue;
 
     public static string Get(string key, string fallback)
@@ -363,6 +373,29 @@ internal static class Settings
                 Refresh();
                 return s_values.ContainsKey("Zones");
             }
+        }
+    }
+
+    /// <summary>The recorded gestures (Gestures page), in the order they were added.</summary>
+    public static IReadOnlyList<Gesture> Gestures
+    {
+        get
+        {
+            lock (s_lock)
+            {
+                Refresh();
+                return s_gestures.ToArray();
+            }
+        }
+    }
+
+    public static void SetGestures(IEnumerable<Gesture> gestures)
+    {
+        lock (s_lock)
+        {
+            Refresh();
+            s_gestures = new List<Gesture>(gestures);
+            Save();
         }
     }
 
@@ -419,6 +452,7 @@ internal static class Settings
         }
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var zones = new List<Zone>();
+        var gestures = new List<Gesture>();
         foreach (string raw in lines)
         {
             string line = raw.Trim();
@@ -433,11 +467,17 @@ internal static class Settings
                 if (ParseZone(value) is Zone z)
                     zones.Add(z);
             }
+            else if (key.Equals(GestureKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (Gesture.Parse(value) is Gesture g)
+                    gestures.Add(g);
+            }
             else
                 values[key] = value;
         }
         s_values = values;
         s_zones = zones;
+        s_gestures = gestures;
         s_readTime = time;
     }
 
@@ -491,6 +531,8 @@ internal static class Settings
                   .Append(Clean(z.Action)).Append('|').Append(z.Haptic ? '1' : '0').Append('|').Append(Num(z.X)).Append('|')
                   .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').AppendLine(Num(z.H));
         }
+        foreach (Gesture g in s_gestures)
+            sb.Append(GestureKey).Append('=').AppendLine(g.Format());
         try
         {
             Directory.CreateDirectory(Folder);

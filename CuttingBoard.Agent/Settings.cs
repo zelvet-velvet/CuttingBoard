@@ -66,6 +66,35 @@ internal static class Settings
     public const string VolumeSlide = "Volume slide", PlaybackSlide = "Playback slide",
         BrightnessSlide = "Brightness slide", UndoRedo = "Undo / redo";
 
+    /// <summary>The Swipes tab's five fingers: what each does, and its detail (keys, app, command); "": nothing.</summary>
+    public static readonly string[] FiveWays = { "Tap", "Up", "Down", "Left", "Right" };
+
+    public static (string Action, string Detail) Five(string way)
+    {
+        string v = Get("Five." + way, "");
+        int bar = v.IndexOf(':');   // the file takes '|' out of every value; the detail is escaped, so ':' only parts them
+        return bar < 0 ? (v, "") : (v[..bar], Uri.UnescapeDataString(v[(bar + 1)..]));
+    }
+
+    public static void SetFive(string way, string action, string detail) =>
+        Set("Five." + way, action.Length == 0 ? "" : action + ":" + Uri.EscapeDataString(detail));
+
+    /// <summary>One speed for every slide (the Swipes tab's Slides card); until set, what a slide gesture had.</summary>
+    public static string SlideSpeed
+    {
+        get
+        {
+            string v = Get("Slides.Speed", "");
+            if (Array.IndexOf(SlideTarget.Speeds, v) >= 0)
+                return v;
+            foreach (Gesture g in Gestures)
+                if (IsSlide(g.Action))
+                    return SlideTarget.Parse(g.Shortcut).Speed;
+            return "Normal";
+        }
+        set => Set("Slides.Speed", value);
+    }
+
     /// <summary>An action that follows the fingers (the agent's Slide).</summary>
     public static bool IsSlide(string action) => action is VolumeSlide or BrightnessSlide or PlaybackSlide or UndoRedo;
 

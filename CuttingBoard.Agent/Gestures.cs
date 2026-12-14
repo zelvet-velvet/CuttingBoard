@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace CuttingBoard.Agent;
 
@@ -71,7 +72,7 @@ internal static class Gestures
         s_freeSlides = new List<Gesture>();
         (s_touch, FirmOne, FirmMany) = (false, false, false);
         bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
-        foreach (Gesture g in Settings.Gestures)
+        foreach (Gesture g in Settings.Gestures.Concat(Gesture.FiveFingers()))
             if (g.On && (g.Slides || !Settings.IsSlide(g.Action)) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
                 (g.Slides ? s_slides : s_on).Add(g);

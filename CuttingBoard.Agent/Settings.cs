@@ -32,7 +32,7 @@ internal static class Settings
         GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
         GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
-        GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns",
+        GesturesTapBackSaved = "Gestures.TapBackSaved",
         LoopDesktops = "Gestures.LoopDesktops", LoopDesktopsMode = "Gestures.LoopDesktopsMode";
 
     /// <summary>Loop desktops jumps with Windows' slide (default) or at once.</summary>
@@ -87,7 +87,7 @@ internal static class Settings
                 return taps;
             if (int.TryParse(Get(GesturesTapBackFeel, ""), out int v) && v > 0 && v <= 0xFFFFFF)
                 return new[] { PatternTap.Of(0, v) };
-            return PatternTap.Presets[0].Taps;
+            return PatternTap.Preset("Single");
         }
     }
 
@@ -562,23 +562,42 @@ internal static class Settings
 /// <summary>One tap of the tap back's pattern: when (ms after the first) and how it feels (the driver's three bytes).</summary>
 internal readonly record struct PatternTap(int At, int Strength, int Snap, int Thump)
 {
-    public const int MaxTaps = 6, SpanMs = 300, MaxSnap = 0x20, MaxThump = 0x40;
+    public const int MaxTaps = 6, SpanMs = 800, MaxSnap = 0x20, MaxThump = 0x40;
+
+    /// <summary>
+    /// How long a pattern's bar can be, ms; <see cref="SpanMs"/> is the longest. Not any number: 300 fits a gesture, as a tap
+    /// is only felt with a finger on the trackpad and they are off soon after one; longer is for a finger that stays.
+    /// </summary>
+    public static readonly int[] Lengths = { 300, 500, 800 };
 
     /// <summary>The driver's 24-bit value: strength, snap, thump from the low byte up, each in its safe range.</summary>
     public int Value => Math.Clamp(Strength, 0, 255) | Math.Clamp(Snap, 0, MaxSnap) << 8 | Math.Clamp(Thump, 0, MaxThump) << 16;
 
     public static PatternTap Of(int at, int value) => new(at, value & 0xFF, Math.Min((value >> 8) & 0xFF, MaxSnap), Math.Min((value >> 16) & 0xFF, MaxThump));
 
-    /// <summary>The built-in patterns (then the user's own, <see cref="Settings.TapBackSaved"/>): Single always shows
-    /// (Reset goes back to it), the rest only while Settings › Tap back › Built-in patterns is on. Strengths near the
-    /// click's own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
+    /// <summary>The built-in patterns (then the user's own, <see cref="Settings.TapBackSaved"/>). Strengths near the click's
+    /// own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
     public static readonly (string Name, string Desc, PatternTap[] Taps)[] Presets =
     {
-        ("Single", "Built in, one tap", new PatternTap[] { new(0, 30, 8, 8) }),
-        ("Double", "Built in, two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
-        ("Rising", "Built in, each stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
-        ("Heartbeat", "Built in, strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Tick", "A light touch", new PatternTap[] { new(0, 16, 4, 0) }),
+        ("Single", "One tap", new PatternTap[] { new(0, 30, 8, 8) }),
+        ("Thud", "One deep tap", new PatternTap[] { new(0, 38, 2, 40) }),
+        ("Double", "Two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
+        ("Knock", "Two, further apart", new PatternTap[] { new(0, 34, 12, 14), new(180, 34, 12, 14) }),
+        ("Triple", "Three quick taps", new PatternTap[] { new(0, 26, 8, 6), new(70, 26, 8, 6), new(140, 26, 8, 6) }),
+        ("Rising", "Softer, then firm", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
+        ("Falling", "Firm, then softer", new PatternTap[] { new(0, 36, 10, 12), new(90, 26, 6, 8), new(150, 18, 4, 4) }),
+        ("Heartbeat", "Strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Gallop", "Two pairs", new PatternTap[] { new(0, 30, 8, 8), new(60, 18, 4, 4), new(160, 30, 8, 8), new(220, 18, 4, 4) }),
+        ("Roll", "Six, building up", new PatternTap[] { new(0, 12, 4, 0), new(50, 16, 4, 2), new(100, 20, 6, 4), new(150, 24, 6, 6), new(200, 28, 8, 8), new(250, 34, 10, 10) }),
+        ("Buzz", "Blunt, for a no", new PatternTap[] { new(0, 22, 0, 12), new(35, 22, 0, 12), new(70, 22, 0, 12), new(105, 22, 0, 12) }),
     };
+
+    /// <summary>A built-in pattern's taps by its name.</summary>
+    public static PatternTap[] Preset(string name) => Array.Find(Presets, p => p.Name == name).Taps;
+
+    /// <summary>As felt with silent clicking: no snap, no thump, every tap as soft as the click is then.</summary>
+    public static PatternTap[] Quiet(PatternTap[] taps) => Array.ConvertAll(taps, t => t with { Snap = 0, Thump = 0 });
 
     public static PatternTap[] Parse(string text) => Parse(text, SpanMs, MaxTaps);
 

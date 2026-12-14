@@ -143,7 +143,7 @@ internal static unsafe class FirmPress
         if (fromOff && s_firmOn)
         {
             RunAction(s_action, s_shortcut);
-            Haptic.TapIfWanted();
+            Haptic.Moment(TapMoment.Run, afterClick: true);
         }
     }
 
@@ -873,7 +873,7 @@ internal static unsafe class FirmPress
                 s_state = State.Firm;
                 Native.KillTimer(s_hwnd, HoldTimer);
                 RunAction(s_action, s_shortcut);
-                Haptic.TapIfWanted();   // felt: the action ran, not just a click
+                Haptic.Moment(TapMoment.Run, afterClick: true);   // felt: the action ran, not just a click
             }
         }
         else if (s_state == State.PadKey)
@@ -933,7 +933,10 @@ internal static unsafe class FirmPress
         if (g is not null)
             EndListen(g, false);
         else if (!Gestures.LastStill)
+        {
+            Haptic.Moment(TapMoment.No);   // felt only where a finger still rests
             EndListen(null, false);   // a shape that is none of yours: done, nothing runs
+        }
         else if (!Listen.Shown)
             Released();
     }
@@ -950,6 +953,7 @@ internal static unsafe class FirmPress
         if (Gestures.StillSoFar)
             Gestures.Drop();
         Listen.Show();
+        Haptic.Moment(TapMoment.Ready, afterClick: true);
         s_shownAt = Environment.TickCount64;
     }
 
@@ -977,7 +981,9 @@ internal static unsafe class FirmPress
         bool drew = !Gestures.LastStill && !timedOut;
         Gestures.Listening = false;
         if (g is not null || (timedOut && s_firmOn))
-            Haptic.TapIfWanted(afterClick: false);   // felt at once, before the action shows
+            Haptic.Moment(TapMoment.Run);   // felt at once, before the action shows
+        else if (drawing)
+            Haptic.Moment(TapMoment.No);   // cut off by the time: the finger is still down, so it is felt
         IntPtr before = Listen.Before;
         Listen.Stop();   // the front back first: the action (Copy, a shortcut) goes to that app
         Gestures.Log($"after the press: {((g ?? slide) is Gesture ran ? ran.Name : drawing ? "time out while drawing" : timedOut ? "nothing drawn" + (s_firmOn ? $", {s_action}" : "") : drew ? "no match" : "cancelled")}");
@@ -1043,12 +1049,12 @@ internal static unsafe class FirmPress
     {
         if (g is not null)
         {
-            Haptic.TapIfWanted(afterClick: false);
+            Haptic.Moment(TapMoment.Run);
             RunAction(g.Action, g.Shortcut, g.Name);
         }
         else if (press && s_firmOn && !s_right)
         {
-            Haptic.TapIfWanted();
+            Haptic.Moment(TapMoment.Run, afterClick: true);
             RunAction(s_action, s_shortcut);
         }
         else if (press)

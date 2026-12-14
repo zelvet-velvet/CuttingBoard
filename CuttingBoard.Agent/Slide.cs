@@ -21,7 +21,8 @@ internal static class Slide
     private static TurnMeter s_turn;
     private static float s_x, s_y;           // the fingers' middle since it started, mm
     private static double s_perMm;            // playback: seconds, else percent
-    private static double s_every, s_feltAt;  // a tap back after this much (percent, seconds), and where the last one was
+    private static double s_every;           // a tap back after this much (percent, seconds)
+    private static long s_mark;              // the number shown last (long.MinValue: not read yet)
     private static float s_wayBack;          // gone this far against the way the arrows point, mm
     private static bool s_back, s_moving, s_atEnd;
     private static float s_stepMm, s_along;  // movement not yet made into a step
@@ -38,7 +39,7 @@ internal static class Slide
         (s_upright, s_stepMm, s_fingers, s_name) = (g.SlidesUpright, t.StepMm, g.Fingers, g.Name);
         (s_dial, s_what) = (g.Kind == SlideKind.Round, g.Action);
         s_perMm = s_what == Settings.PlaybackSlide ? t.SecondsPerMm : 2 / t.StepMm;
-        (s_every, s_feltAt, s_wayBack, s_back, s_moving, s_atEnd) = (TapMoment.Every(s_what), 0, 0, false, false, true);
+        (s_every, s_mark, s_wayBack, s_back, s_moving, s_atEnd) = (TapMoment.Every(s_what), long.MinValue, 0, false, false, true);
         (s_turn, s_x, s_y) = (default, 0, 0);
         (s_along, s_steps, s_tapAt) = (0, 0, 0);
         On = true;
@@ -119,16 +120,22 @@ internal static class Slide
             (s_back, s_wayBack) = (!s_back, 0);
     }
 
-    /// <summary>It is this far from where it began: a tap back for every <see cref="s_every"/>.</summary>
-    private static void Felt(double gone)
+    /// <summary>
+    /// A tap back as the number shown reaches the next step (user 2026-12-14): every 10 % at 40, 50, 60…, whatever it began
+    /// at; every 1 % at each change of the number. Playback by the seconds shown.
+    /// </summary>
+    private static void Felt(double at)
     {
-        if (Math.Abs(gone - s_feltAt) < s_every)
+        long shown = (long)(s_what == Settings.PlaybackSlide ? Math.Floor(at) : Math.Round(at)), was = s_mark;
+        if (shown == was)
             return;
-        s_feltAt += Math.Truncate((gone - s_feltAt) / s_every) * s_every;
-        Tap();
+        s_mark = shown;
+        // a step reached on the way, either way: 39 to 40 going up, 61 to 60 going down
+        double e = s_every;
+        if (was != long.MinValue && (shown > was ? Math.Floor(shown / e) > Math.Floor(was / e) : Math.Ceiling(shown / e) < Math.Ceiling(was / e)))
+            Tap();
     }
 
-    /// <summary>Volume, brightness and playback: as far as the fingers went, not in steps.</summary>
     private static void Far(float mm)
     {
         double by = mm * s_perMm;
@@ -147,7 +154,7 @@ internal static class Slide
             }
         ShowPill();
         // as far as it really went: nothing is felt past the end, or with nothing to move
-        var (state, at, from) = s_what switch
+        var (state, at, _) = s_what switch
         {
             Settings.PlaybackSlide => (Media.Now.State, Media.Now.At, Media.Now.From),
             Settings.BrightnessSlide => Brightness.Now,
@@ -155,7 +162,7 @@ internal static class Slide
         };
         if (state != Media.State.Found)
             return;
-        Felt(at - from);
+        Felt(at);
         double top = s_what == Settings.PlaybackSlide ? Media.Now.Length : 100;
         bool end = at <= 0 || at >= top;
         if (end && !s_atEnd)

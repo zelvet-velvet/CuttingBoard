@@ -120,7 +120,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static Image Icon(AppEntry a)
         {
             var img = new Image { Width = 20, Height = 20, Stretch = Stretch.Uniform };
-            _ = Load(img, a.Logo, a.Exe);
+            Show(img, a.Key, () => Load(a.Logo, a.Exe));
             return img;
         }
 
@@ -130,22 +130,78 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (!t.IsApp)
                 return Lucide.Icon(t.Launch.Contains("://") ? "link" : "external-link", 16, "text");
             var img = new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform };
-            _ = LoadFor(img, t);
+            Show(img, KeyOf(t), () => LoadFor(t));
             return img;
         }
 
-        private static async Task LoadFor(Image img, AppTarget t)
+        private static string KeyOf(AppTarget t) => (t.Aumid ?? t.Exe).ToLowerInvariant();
+
+        // each app's icon is read once, then kept: shown again it is there at once, not after an empty moment (user
+        // 2026-12-14). UI thread only, as the pictures are.
+        private static readonly Dictionary<string, Task<ImageSource?>> s_icons = new();
+
+        private static Task<ImageSource?> Kept(string key, Func<Task<ImageSource?>> load) =>
+            s_icons.TryGetValue(key, out var t) && !(t.IsCompleted && t.Result is null) ? t : s_icons[key] = Safe(load);
+
+        private static async Task<ImageSource?> Safe(Func<Task<ImageSource?>> load)
         {
-            if (t.Aumid is { } id)
+            try
             {
-                AppEntry? a = (await All()).FirstOrDefault(x => string.Equals(x.Aumid, id, StringComparison.OrdinalIgnoreCase));
-                await Load(img, a?.Logo, "");
+                return await load();
             }
-            else
-                await Load(img, null, t.Exe);
+            catch
+            {
+                return null;
+            }
         }
 
-        private static async Task Load(Image img, RandomAccessStreamGetter? logo, string exe)
+        private static async void Show(Image img, string key, Func<Task<ImageSource?>> load)
+        {
+            var t = Kept(key, load);
+            img.Source = t.IsCompleted ? t.Result : await t;
+        }
+
+        /// <summary>Reads the icons the Gestures page will show, as the app starts, so they are there when it opens.</summary>
+        public static void Preload()
+        {
+            var details = Settings.Gestures.Where(g => g.Action == "Open app").Select(g => g.Shortcut).ToList();
+            if (Settings.Get(Settings.FirmPressAction, "") == "Open app")
+                details.Add(Settings.Get(Settings.FirmPressShortcut, ""));
+            foreach (string d in details)
+                if (AppTarget.Parse(d) is { IsApp: true } t)
+                    _ = Kept(KeyOf(t), () => LoadFor(t));
+        }
+
+        private static async Task<ImageSource?> LoadFor(AppTarget t)
+        {
+            if (t.Aumid is not { } id)
+                return await Load(null, t.Exe);
+            return await Load(await Task.Run(() => LogoOf(id)) ?? (await All()).FirstOrDefault(x => string.Equals(x.Aumid, id, StringComparison.OrdinalIgnoreCase))?.Logo, "");
+        }
+
+        /// <summary>A Store app's logo straight from its package (the id starts with the package's family name); the whole list takes a second or two.</summary>
+        private static RandomAccessStreamGetter? LogoOf(string id)
+        {
+            try
+            {
+                int bang = id.IndexOf('!');
+                if (bang > 0)
+                    foreach (var p in new global::Windows.Management.Deployment.PackageManager().FindPackagesForUser("", id[..bang]))
+                        foreach (var e in p.GetAppListEntries())
+                            if (string.Equals(e.AppUserModelId, id, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var info = e.DisplayInfo;
+                                return () => info.GetLogo(new global::Windows.Foundation.Size(64, 64));
+                            }
+            }
+            catch
+            {
+                // looked up in the list instead
+            }
+            return null;
+        }
+
+        private static async Task<ImageSource?> Load(RandomAccessStreamGetter? logo, string exe)
         {
             try
             {
@@ -157,8 +213,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     {
                         var src = new SoftwareBitmapSource();
                         await src.SetBitmapAsync(trimmed);
-                        img.Source = src;
-                        return;
+                        return src;
                     }
                     s = await r.OpenReadAsync();
                 }
@@ -168,14 +223,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     s = await f.GetThumbnailAsync(global::Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 32);
                 }
                 if (s is null)
-                    return;
+                    return null;
                 var b = new BitmapImage();
                 await b.SetSourceAsync(s);
-                img.Source = b;
+                return b;
             }
             catch
             {
-                // no icon: the name still says it
+                return null;   // no icon: the name still says it
             }
         }
 

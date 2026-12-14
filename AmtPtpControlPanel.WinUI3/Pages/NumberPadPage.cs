@@ -16,6 +16,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>A key of a full-size keyboard's numpad: its cells, its label, and what it is with Num Lock off.</summary>
         private sealed record Key(int Row, int Col, int Rows, int Cols, string Label, string Nav = "");
 
+        /// <summary>C, bottom left (user 2026-12-14): sends Esc, which clears Windows' Calculator; here, Typed.</summary>
+        private const string ClearKey = "C";
+
         // the agent's NumberPad hits the same cells
         private static readonly Key[] Calculator =
         {
@@ -23,7 +26,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             new(1, 0, 1, 1, "7", "Home"), new(1, 1, 1, 1, "8", "↑"), new(1, 2, 1, 1, "9", "PgUp"), new(1, 3, 1, 1, "−"),
             new(2, 0, 1, 1, "4", "←"), new(2, 1, 1, 1, "5"), new(2, 2, 1, 1, "6", "→"), new(2, 3, 1, 1, "+"),
             new(3, 0, 1, 1, "1", "End"), new(3, 1, 1, 1, "2", "↓"), new(3, 2, 1, 1, "3", "PgDn"), new(3, 3, 2, 1, "Enter"),
-            new(4, 0, 1, 2, "0", "Ins"), new(4, 2, 1, 1, ".", "Del"),
+            new(4, 0, 1, 1, ClearKey, "clear"), new(4, 1, 1, 1, "0", "Ins"), new(4, 2, 1, 1, ".", "Del"),
         };
 
         /// <summary>The agent marks its window with this while the number pad is on (CuttingBoard.Agent Program.PadOnProp).</summary>
@@ -382,6 +385,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _typed.Text = _typed.Text.Length > 0 ? _typed.Text[..^1] : "";
                 Flash("⌫");
             }
+            else if (k == Windows.System.VirtualKey.Escape)
+            {
+                _typed.Text = "";
+                Flash(ClearKey);
+            }
             else
             {
                 _typed.Text += add;
@@ -527,7 +535,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         /// <summary>
         /// The numpad of a full-size keyboard, 4 × 5 cells 12 from the surface's edge and 8 apart, its tall + split into
-        /// − and + and Backspace at the top right: Enter two rows tall, 0 two wide, what each is with Num Lock off printed
+        /// − and + and Backspace at the top right: Enter two rows tall, the wide 0 split into C and 0, what each is with Num Lock off printed
         /// small under it; all but the digits, . and Backspace dim. A click types the key; Num Lock is just a label here.
         /// </summary>
         private void ShowKeys()
@@ -542,6 +550,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             foreach (Key k in Calculator)
             {
                 bool digit = k.Label.Length == 1 && (char.IsDigit(k.Label[0]) || k.Label == ".");
+                bool lined = digit || k.Label == ClearKey;   // C stands on the digits' line
                 bool word = k.Label.Length > 1;
                 var label = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 if (k.Label == "⌫")
@@ -565,7 +574,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
                 // under each digit (and .) a slot of the same height (empty on 5), so the digits of a
                 // row sit on one line whether an arrow, a word or nothing is under them
-                if (digit)   // the digits and . line up; the symbols (/ * − +) and ⌫ stay centred in their keys
+                if (lined)   // the digits, . and C line up; the symbols (/ * − +) and ⌫ stay centred in their keys
                 {
                     string? arrow = k.Nav switch { "↑" => "arrow-up", "↓" => "arrow-down", "←" => "arrow-left", "→" => "arrow-right", _ => null };
                     var slot = new Grid { Height = 22, Margin = new Thickness(0, 2, 0, 0) };
@@ -596,7 +605,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 };
                 Ui.Paint(key, "tile", "line");
                 string typed = k.Label switch { "−" => "-", "Enter" or "Num\nLock" => "", _ => k.Label };
-                key.Click += (_, _) => _typed.Text = k.Label == "⌫" ? (_typed.Text.Length > 0 ? _typed.Text[..^1] : "") : _typed.Text + typed;
+                key.Click += (_, _) => _typed.Text = k.Label == ClearKey ? "" : k.Label == "⌫" ? (_typed.Text.Length > 0 ? _typed.Text[..^1] : "") : _typed.Text + typed;
                 Ui.At(key, k.Row, k.Col, k.Cols);
                 if (k.Rows > 1)
                     Grid.SetRowSpan(key, k.Rows);

@@ -107,6 +107,7 @@ namespace AmtPtpControlPanel.WinUI3
             };
 
             Navigate("home");
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AmtPtpControlPanel.WinUI3.Pages.AppList.Preload);
             ShowDevice();
         }
 

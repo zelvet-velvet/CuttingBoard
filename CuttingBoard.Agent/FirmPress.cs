@@ -22,7 +22,8 @@ namespace CuttingBoard.Agent;
 /// </list>
 /// While the number pad is on, the trackpad's pointer moves and scrolls are dropped, and a click types the key under
 /// the finger that clicked: the one whose pressure rose the most, so other fingers may rest on the keys (the Typing
-/// panel). A tap types nothing: Windows' tap-to-click comes without the trackpad's button. Runs on its own thread with its own hidden window, so the hook never waits on the
+/// panel). A tap types nothing: Windows' tap-to-click comes without the trackpad's button. With Type with on Touch a finger
+/// types by landing on a key instead, and every click and tap is dropped (TouchTyping). Runs on its own thread with its own hidden window, so the hook never waits on the
 /// tray's work (a battery read): a slow hook delays every click and Windows drops hooks that time out. Hook and touch
 /// input are only on while something needs them; off costs nothing.
 /// </summary>
@@ -83,7 +84,21 @@ internal static unsafe class FirmPress
         public float X, Y, FirstX, FirstY;
         public bool Pressed;   // this finger's press is used up: it can press again once it eases off
         public long LandedMs;  // when it touched down
+        public bool Palm;
+        public Land Key;       // Type with Touch: what its landing has come to
     }
+
+    // Type with Touch: a finger that landed waits a moment (for a palm to show itself, or a second finger), then
+    // types; on Enter it waits until it lifts, as Enter held firmly turns the pad off; Done: nothing more from it
+    private enum Land { Done, Settling, Enter }
+    private const int SettleMs = 20;        // two or three frames: not felt
+    private const int TogetherMs = 40;      // a second finger landing this close to the one that typed: an accident
+    private const int PadOnGraceMs = 100;   // fingers already there when the pad turns on type nothing
+    // a tap's click comes from Windows after the finger has lifted: later than this it isn't the trackpad's
+    private const long TapClickMs = 500;
+    private static bool s_typeTouch;
+    private static long s_padOnMs, s_landedMs;
+    private static int s_repeatFinger = -1;   // the finger holding a key that repeats (-1: none)
 
     // a press while the button is still down from another (1-2-3 rolled fast, the earlier fingers left on): the trackpad
     // has one button for the whole surface, so the next finger's own pressure says it pressed (Phase 2 and the
@@ -100,6 +115,8 @@ internal static unsafe class FirmPress
     private const int Ring = 32;              // pressure samples kept per finger (frames come every 8-11 ms)
     private static readonly Finger[] s_fingers = new Finger[TouchReader.MaxContacts], s_spare = new Finger[TouchReader.MaxContacts];
     private static int s_fingerCount;
+    private static readonly Finger[] s_lifted = new Finger[TouchReader.MaxContacts];   // gone since the last frame
+    private static int s_liftedCount;
     private static readonly int[,] s_ringP = new int[Ring, Ring];
     private static readonly long[,] s_ringMs = new long[Ring, Ring];
     private static readonly int[] s_ringAt = new int[Ring];
@@ -187,6 +204,90 @@ internal static unsafe class FirmPress
             ButtonDown(t, best);
     }
 
+    /// <summary>
+    /// Type with Touch, each frame while the number pad is on:
+    /// a finger that landed types its key once settled, or as it lifts when it was quicker than that. Sliding on types
+    /// nothing. Enter types as it lifts; pressed firmly it is the off hold, which ends with the trackpad's button (ButtonUp).
+    /// </summary>
+    private static void TouchTyping(Touch t)
+    {
+        long now = Environment.TickCount64;
+        for (int i = 0; i < s_liftedCount; i++)
+        {
+            Finger f = s_lifted[i];
+            if (f.Id == s_repeatFinger)
+                StopRepeat();
+            if (s_state == State.PadHold)
+                continue;
+            if (f.Key == Land.Settling)
+                Landed(ref f);
+            if (f.Key == Land.Enter)
+                TypeTouched(f);
+        }
+        for (int i = 0; i < s_fingerCount; i++)
+        {
+            ref Finger f = ref s_fingers[i];
+            if (s_state == State.PadHold)
+            {
+                f.Key = Land.Done;   // the pad is being turned off: nothing else counts
+                continue;
+            }
+            if (f.Key == Land.Settling && now - f.LandedMs >= SettleMs)
+                Landed(ref f);
+            if (f.Key == Land.Enter && t.Button && f.P >= s_threshold)
+            {
+                f.Key = Land.Done;
+                StopRepeat();
+                s_buttonPress = true;   // ButtonUp ends it
+                s_right = false;
+                s_downTouch = t;
+                s_downMs = now;
+                s_downX = s_downY = int.MinValue;
+                s_keyTyped = false;     // nothing went out for this press: nothing to take back
+                PadLog.Write($"touch: Enter firm (pressure {f.P}), hold starts");
+                PadPress();
+            }
+        }
+    }
+
+    /// <summary>A settled finger: types its key, waits (Enter), or is nothing (a palm, a second finger landing with another).</summary>
+    private static void Landed(ref Finger f)
+    {
+        f.Key = Land.Done;
+        if (f.Palm || f.LandedMs - s_landedMs < TogetherMs)
+        {
+            PadLog.Write($"touch: nothing ({(f.Palm ? "a palm" : "landed together with another finger")})");
+            return;
+        }
+        s_landedMs = f.LandedMs;
+        if (InCorner(KeyPlace(f)))
+            f.Key = Land.Enter;
+        else
+            TypeTouched(f);
+    }
+
+    /// <summary>The key a finger landed on counts, wherever it slid after.</summary>
+    private static Touch KeyPlace(Finger f) => new(true, f.P, 1, f.FirstX, f.FirstY);
+
+    private static void TypeTouched(Finger f)
+    {
+        Touch at = KeyPlace(f);
+        PadLog.Write($"touch: p{f.P} -> {NumberPad.Name(at)}");
+        StopRepeat();
+        NumberPad.Type(at);
+        if (s_repeat && f.Key != Land.Enter && NumberPad.LastRepeats)
+        {
+            s_repeatFinger = f.Id;
+            Native.SetTimer(s_hwnd, RepeatTimer, RepeatDelayMs, IntPtr.Zero);
+        }
+    }
+
+    private static void StopRepeat()
+    {
+        s_repeatFinger = -1;
+        Native.KillTimer(s_hwnd, RepeatTimer);
+    }
+
     /// <summary>The trackpad's button came up: the press ends (a key, or the off hold let go early).</summary>
     private static void ButtonUp()
     {
@@ -267,6 +368,9 @@ internal static unsafe class FirmPress
         s_padHoldMs = Settings.NumberPadHoldMs;
         s_ticks = Settings.NumberPadHoldTicks();
         s_typeFirm = Settings.NumberPadTypeWithNow == "Firm click";
+        s_typeTouch = Settings.NumberPadTypeWithNow == "Touch";
+        if (!s_typeTouch && s_repeatFinger >= 0)
+            StopRepeat();
         s_resting = Settings.GetBool(Settings.NumberPadResting, true);
         s_repeat = Settings.GetBool(Settings.NumberPadRepeat, true);
         s_landed = Settings.NumberPadBetweenNow == "The key you were on";
@@ -307,6 +411,9 @@ internal static unsafe class FirmPress
     private static void SetPad(bool on)
     {
         NumberPad.SetOn(on);
+        s_padOnMs = Environment.TickCount64;
+        if (s_repeatFinger >= 0)
+            StopRepeat();
         if (on)
             Native.SetTimer(s_hwnd, IdleTimer, 1000, IntPtr.Zero);
         else
@@ -362,7 +469,7 @@ internal static unsafe class FirmPress
                     }
                     return 0;
                 case Native.WM_TIMER when wParam == (IntPtr)RepeatTimer:
-                    if (s_state == State.PadKey)
+                    if (s_state == State.PadKey || (s_repeatFinger >= 0 && NumberPad.IsOn))
                     {
                         NumberPad.Repeat();
                         Native.SetTimer(hwnd, RepeatTimer, RepeatEveryMs, IntPtr.Zero);
@@ -484,7 +591,7 @@ internal static unsafe class FirmPress
         for (int i = 0; i < n; i++)
         {
             Contact c = TouchReader.Contacts[i];
-            Finger f = new() { Id = c.Id, P = c.Pressure, X = c.X, Y = c.Y, FirstX = c.X, FirstY = c.Y, LandedMs = now };
+            Finger f = new() { Id = c.Id, P = c.Pressure, X = c.X, Y = c.Y, FirstX = c.X, FirstY = c.Y, LandedMs = now, Palm = c.Palm };
             int slot = c.Id & (Ring - 1);
             bool known = false;
             for (int j = 0; j < s_fingerCount; j++)
@@ -493,8 +600,12 @@ internal static unsafe class FirmPress
                     (f.FirstX, f.FirstY, known) = (s_fingers[j].FirstX, s_fingers[j].FirstY, true);
                     f.Pressed = s_fingers[j].Pressed && c.Pressure >= EasedOff;
                     f.LandedMs = s_fingers[j].LandedMs;
+                    f.Key = s_fingers[j].Key;
+                    f.Palm |= s_fingers[j].Palm;
                     break;
                 }
+            if (!known && NumberPad.IsOn && s_typeTouch && now - s_padOnMs > PadOnGraceMs)
+                f.Key = Land.Settling;
             if (!known)
                 for (int k = 0; k < Ring; k++)
                     s_ringMs[slot, k] = long.MinValue;   // a new finger: no history
@@ -507,6 +618,15 @@ internal static unsafe class FirmPress
                     low = Math.Min(low, s_ringP[slot, k]);
             f.Rise = c.Pressure - low;
             s_spare[i] = f;
+        }
+        s_liftedCount = 0;
+        for (int j = 0; j < s_fingerCount; j++)
+        {
+            bool still = false;
+            for (int i = 0; i < n; i++)
+                still |= s_spare[i].Id == s_fingers[j].Id;
+            if (!still)
+                s_lifted[s_liftedCount++] = s_fingers[j];
         }
         Array.Copy(s_spare, s_fingers, n);
         s_fingerCount = n;
@@ -523,7 +643,10 @@ internal static unsafe class FirmPress
         if (TouchReader.ButtonKnown && t.Button != wasDown)
         {
             if (t.Button && NumberPad.IsOn)
-                ButtonDown(t);
+            {
+                if (!s_typeTouch)
+                    ButtonDown(t);
+            }
             else if (!t.Button && s_buttonPress)
                 ButtonUp();   // also when the press turned the pad off
         }
@@ -533,6 +656,11 @@ internal static unsafe class FirmPress
         {
             s_lastTouchMs = Environment.TickCount64;
             s_touch = t;
+        }
+        if (NumberPad.IsOn && s_typeTouch)
+        {
+            TouchTyping(t);
+            return;
         }
         if (s_state == State.PadKey && !s_keyTyped)
         {
@@ -630,7 +758,10 @@ internal static unsafe class FirmPress
             NumberPad.Tick(s_ticks[s_padTicks++].Tap);
     }
 
-    private static bool TouchFresh => Environment.TickCount64 - s_lastTouchMs <= TouchFreshMs;
+    private static bool TouchFresh => Environment.TickCount64 - s_lastTouchMs <= (NumberPad.IsOn && s_typeTouch ? TapClickMs : TouchFreshMs);
+
+    /// <summary>The number pad is on and reads the presses itself (the trackpad's button, or fingers landing): Windows' clicks are dropped.</summary>
+    private static bool PadReadsPresses => NumberPad.IsOn && (TouchReader.ButtonKnown || s_typeTouch);
 
     /// <summary>The hook only compares and posts: it must return fast or every click waits.</summary>
     [UnmanagedCallersOnly]
@@ -652,7 +783,7 @@ internal static unsafe class FirmPress
                     {
                         bool right = msg == Native.WM_RBUTTONDOWN;
                         // the number pad is on: the trackpad's button is the press (OnFrame); Windows' click is dropped
-                        if (NumberPad.IsOn && TouchReader.ButtonKnown)
+                        if (PadReadsPresses)
                         {
                             if (TouchFresh || s_buttonPress)
                                 return 1;
@@ -732,7 +863,7 @@ internal static unsafe class FirmPress
                     case Native.WM_MBUTTONUP:
                     {
                         State was = s_state;
-                        if (NumberPad.IsOn && TouchReader.ButtonKnown)
+                        if (PadReadsPresses)
                         {
                             // the press that turned it on ends here (its down was held back); every other is the button's
                             if (!s_buttonPress && was != State.Idle && msg == s_upMsg)

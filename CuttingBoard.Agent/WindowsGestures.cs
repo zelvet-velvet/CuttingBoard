@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Microsoft.Win32;
 
 namespace CuttingBoard.Agent;
@@ -10,7 +12,7 @@ namespace CuttingBoard.Agent;
 /// </summary>
 internal static class WindowsGestures
 {
-    private const string Key = @"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad";
+    public const string Key = @"Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad";
     private const int Custom = 0xFFFF;   // "set per direction" for a swipe, "a choice outside the old list" for a tap
 
     public const int SwitchDesktops = 4;
@@ -37,12 +39,16 @@ internal static class WindowsGestures
         public string Sideways => Left == Right ? Left : $"Left: {Left} · Right: {Right}";
     }
 
+    /// <summary>What a cell showing a custom shortcut starts with, before its keys.</summary>
+    private const string CustomName = "Custom shortcut";
+
     public static Row Read(int fingers)
     {
         using RegistryKey? k = Registry.CurrentUser.OpenSubKey(Key);
         string name = fingers == 3 ? "Three" : "Four";
         int[] swipe = Directions(k, name, fingers);
-        return new Row(TapName(k, name, fingers), SwipeName(swipe[0]), SwipeName(swipe[1]), SwipeName(swipe[2]), SwipeName(swipe[3]));
+        string Swipe(int i, string way) => SwipeName(swipe[i], Value(k, $"{name}Finger{way}KeyParams"));
+        return new Row(TapName(k, name, fingers), Swipe(0, "Up"), Swipe(1, "Down"), Swipe(2, "Left"), Swipe(3, "Right"));
     }
 
     /// <summary>Windows switches desktops with a 4-finger swipe both ways: the desktop loop builds on that.</summary>
@@ -72,11 +78,34 @@ internal static class WindowsGestures
             v = e;
         // Windows' defaults: 3 fingers open search, 4 the notification center
         int tap = v ?? (fingers == 3 ? 1 : 2);
+        if (tap == Array.IndexOf(Taps, CustomName))
+            return Shortcut(Value(k, $"Custom{name}FingerTapKeyParams"));
         return tap >= 0 && tap < Taps.Length ? Taps[tap] : "Other";
     }
 
-    private static string SwipeName(int v) =>
-        v == Custom ? "Custom shortcut" : v >= 0 && v < Swipes.Length ? Swipes[v] : "Other";
+    /// <summary>
+    /// A custom shortcut's keys ("Shortcut: [ Ctrl+L Win+Right ]"), from its KeyParams value: the key's virtual-key code in the high word
+    /// (0: modifiers alone), the modifiers in the low one: 1 Ctrl, 2 Shift, 4 left Win, 8 right Win, 16 Alt. Undocumented:
+    /// read from how Windows' own sender (twinui.dll, build 26300) takes it apart. No value, or bits it doesn't know:
+    /// only "Custom shortcut", never a guess.
+    /// </summary>
+    private static string Shortcut(int? keyParams)
+    {
+        uint v = (uint)(keyParams ?? 0), mods = v & 0xFFFF, vk = v >> 16;
+        if (v == 0 || (mods & ~0x1Fu) != 0 || vk > 0xFE)
+            return CustomName;
+        var keys = new List<string>();
+        if ((mods & 1) != 0) keys.Add("Ctrl");
+        if ((mods & 4) != 0) keys.Add("L Win");
+        if ((mods & 8) != 0) keys.Add("R Win");
+        if ((mods & 0x10) != 0) keys.Add("Alt");
+        if ((mods & 2) != 0) keys.Add("Shift");
+        if (vk != 0) keys.Add(KeyNames.Name((ushort)vk));
+        return $"Shortcut: [ {string.Join("+", keys)} ]";
+    }
+
+    private static string SwipeName(int v, int? keyParams) =>
+        v == Custom ? Shortcut(keyParams) : v >= 0 && v < Swipes.Length ? Swipes[v] : "Other";
 
     private static int? Value(RegistryKey? k, string name) => k?.GetValue(name) is int v ? v : null;
 }

@@ -16,6 +16,9 @@ internal static class Gestures
     // those that run without Firm Press, then Draw: not with 3 or 4 fingers while Windows uses that many
     private static List<Gesture> s_free = new();
 
+    // the slides (Volume slide), apart: they start as the fingers move, never by the shape they made
+    private static List<Gesture> s_slides = new(), s_freeSlides = new();
+
     /// <summary>Firm Press, then Draw is listening: every touch is followed, and any gesture may come, however it starts.</summary>
     public static bool Listening
     {
@@ -46,7 +49,7 @@ internal static class Gestures
     public static bool FirmOne { get; private set; }
     public static bool FirmMany { get; private set; }
 
-    public static bool On => s_on.Count > 0 || RecorderOpen;
+    public static bool On => s_on.Count > 0 || s_slides.Count > 0 || RecorderOpen;
 
     /// <summary>The settings app is recording a gesture, in front or not: the touches and the mouse hook stay on.</summary>
     public static bool RecorderOpen => s_recorder != IntPtr.Zero && Native.IsWindow(s_recorder);
@@ -64,15 +67,17 @@ internal static class Gestures
     {
         s_on = new List<Gesture>();
         s_free = new List<Gesture>();
+        s_slides = new List<Gesture>();
+        s_freeSlides = new List<Gesture>();
         (s_touch, FirmOne, FirmMany) = (false, false, false);
         bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
         foreach (Gesture g in Settings.Gestures)
-            if (g.On && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
+            if (g.On && (g.Slides || g.Action != Settings.VolumeSlide) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
-                s_on.Add(g);
+                (g.Slides ? s_slides : s_on).Add(g);
                 if (g.Fingers == 3 && three || g.Fingers == 4 && four)
                     continue;   // Windows would take it: only after a firm press (Firm Press, then Draw)
-                s_free.Add(g);
+                (g.Slides ? s_freeSlides : s_free).Add(g);
                 s_touch |= !g.Firm;
                 FirmOne |= g.Firm && g.Fingers == 1;
                 FirmMany |= g.Firm && g.Fingers > 1;
@@ -100,7 +105,7 @@ internal static class Gestures
     /// </summary>
     public static bool Frame(bool drawing)
     {
-        if (s_on.Count == 0 || Paused)
+        if ((s_on.Count == 0 && s_slides.Count == 0) || Paused)
             return false;
         Span<(int Id, float X, float Y)> now = stackalloc (int, float, float)[TouchReader.MaxContacts];
         int n = 0;
@@ -112,6 +117,27 @@ internal static class Gestures
             return s_capture.Active;
         s_capture.Frame(now[..n], drawing, Environment.TickCount64);
         return true;
+    }
+
+    /// <summary>The slide the fingers have just started, after a frame; null for none (yet).</summary>
+    public static Gesture? SlideStarts()
+    {
+        if (s_done || Paused || !s_capture.Active || s_capture.Ended)
+            return null;
+        foreach (Gesture g in s_listening ? s_slides : s_freeSlides)
+        {
+            if (g.Fingers != s_capture.Fingers || (!s_listening && g.Firm != s_capture.Firm))
+                continue;
+            float dx = 0, dy = 0;
+            for (int i = 0; i < s_capture.Fingers; i++)
+            {
+                var p = s_capture.Path(i);
+                (dx, dy) = (dx + (p[^1].X - p[0].X) / s_capture.Fingers, dy + (p[^1].Y - p[0].Y) / s_capture.Fingers);
+            }
+            if (GestureTake.StartsSlide(dx, dy, g.SlidesUpright))
+                return g;
+        }
+        return null;
     }
 
     /// <summary>
@@ -184,23 +210,12 @@ internal static class Gestures
 
     public static void Drop()
     {
+        Slide.Stop();
         s_capture.Reset();
         s_done = s_looked = false;
     }
 
     private static readonly string LogPath = System.IO.Path.Combine(Settings.Folder, "gestures.log");
 
-    public static void Log(string line)
-    {
-        try
-        {
-            var f = new System.IO.FileInfo(LogPath);
-            if (f.Exists && f.Length > 100_000)
-                f.Delete();
-            System.IO.File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss.fff} {line}\r\n");
-        }
-        catch
-        {
-        }
-    }
+    public static void Log(string line) => LogFile.Write(LogPath, 100_000, line);
 }

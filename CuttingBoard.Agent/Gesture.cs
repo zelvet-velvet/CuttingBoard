@@ -31,6 +31,37 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
 
     public bool Still => Size < StillMm;
 
+    /// <summary>Moving this far, mm, starts a slide: fingers resting or shifting a little don't.</summary>
+    private const float SlideMm = 8;
+
+    /// <summary>Whether fingers that moved this far on average (mm) have started a slide along its axis.</summary>
+    public static bool StartsSlide(float dx, float dy, bool upright)
+    {
+        var (along, across) = upright ? (MathF.Abs(dy), MathF.Abs(dx)) : (MathF.Abs(dx), MathF.Abs(dy));
+        return along >= SlideMm && along > across * 1.5f;
+    }
+
+    /// <summary>Doing this starts a slide along that axis on the way.</summary>
+    public bool StartsSlide(bool upright)
+    {
+        for (int k = 1; k < Points; k++)
+        {
+            var (dx, dy) = Moved(k);
+            if (StartsSlide(dx, dy, upright))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>How far the fingers are from where they started at a point of their paths, on average, mm.</summary>
+    public (float X, float Y) Moved(int k)
+    {
+        float dx = 0, dy = 0;
+        foreach (var p in Paths)
+            (dx, dy) = (dx + (p[k].X - p[0].X) / Paths.Length, dy + (p[k].Y - p[0].Y) / Paths.Length);
+        return (dx, dy);
+    }
+
     private static float Extent(IReadOnlyList<(float X, float Y)> p)
     {
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
@@ -185,6 +216,23 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
     }
 }
 
+/// <summary>How a Volume slide moves: how far the fingers go for 2 %, and whether each 10 % is felt. Kept as "Normal,1".</summary>
+internal sealed record SlideTarget(string Speed, bool Taps)
+{
+    public static readonly string[] Speeds = { "Slow", "Normal", "Fast" };
+
+    /// <summary>50 steps from silent to full: 125, 80 or 50 mm of the trackpad's 115.</summary>
+    public float StepMm => Speed switch { "Slow" => 2.5f, "Fast" => 1f, _ => 1.6f };
+
+    public static SlideTarget Parse(string text)
+    {
+        string[] p = text.Split(',');
+        return new SlideTarget(Array.IndexOf(Speeds, p[0]) >= 0 ? p[0] : "Normal", p.Length < 2 || p[1] != "0");
+    }
+
+    public string Format() => $"{Speed},{(Taps ? 1 : 0)}";
+}
+
 /// <summary>A recorded gesture: its name, what it runs (Shortcut: the action's detail, the keys, app or command, kept
 /// escaped so a | in a command is safe), how closely it must match, and the takes it was recorded with.</summary>
 internal sealed record Gesture(string Name, string Action, string Shortcut, bool On, string Match, GestureTake[] Takes)
@@ -193,6 +241,22 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
 
     public int Fingers => Takes[0].Fingers;
     public bool Firm => Takes[0].Firm;
+
+    /// <summary>Its action follows the fingers as they move (Slide): only their number, the start and the axis count.</summary>
+    public bool Slides => Action == Settings.VolumeSlide && !Takes[0].Still;
+
+    /// <summary>It slides up and down (else left and right): the way the first take went.</summary>
+    public bool SlidesUpright
+    {
+        get
+        {
+            var (dx, dy) = Takes[0].Moved(GestureTake.Points - 1);
+            return MathF.Abs(dy) >= MathF.Abs(dx);
+        }
+    }
+
+    /// <summary>Doing this take would start this slide, so another gesture done that way never runs.</summary>
+    public bool SlideTakes(GestureTake t) => Slides && t.Fingers == Fingers && t.Firm == Firm && t.StartsSlide(SlidesUpright);
 
     /// <summary>How different a go may be and still be this gesture: wider when the takes differ more among themselves.</summary>
     public float Limit

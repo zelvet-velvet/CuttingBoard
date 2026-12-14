@@ -62,9 +62,12 @@ internal static class Settings
     /// <summary>Firm Press, then Draw: how long it waits for a gesture once the fingers have lifted, ms (1, 2 or 3 s).</summary>
     public static int DrawWithinMs => int.TryParse(Get(GesturesDrawWithin, ""), out int v) && v is 1000 or 2000 or 3000 ? v : 2000;
 
-    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction).</summary>
+    /// <summary>The action that follows the fingers while they move (Slide), not once they are done: only for a gesture that moves.</summary>
+    public const string VolumeSlide = "Volume slide";
+
+    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction; Volume slide: gestures only, Slide).</summary>
     public static readonly string[] GestureActions =
-        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", "Mute", "Play / pause", "Custom shortcut" };
+        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", "Volume slide", "Mute", "Play / pause", "Custom shortcut" };
 
     /// <summary>
     /// The tap back's pattern (the Gestures page's Tap back panel): up to <see cref="PatternTap.MaxTaps"/> taps, each at

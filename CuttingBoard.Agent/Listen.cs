@@ -43,6 +43,10 @@ internal static unsafe partial class Listen
         if (!On || Shown)
             return;
         Shown = true;
+        s_dpi = Launcher.CursorDpi();   // the monitor it shows on, not the main one (125 % and 100 % side by side)
+        int moves = 1;
+        Native.SystemParametersInfo(0x1042, 0, &moves, 0);   // SPI_GETCLIENTAREAANIMATION: Windows' Animation effects
+        s_drawMs = moves != 0 ? Environment.TickCount64 : 0;
         Draw(1);
         Launcher.ToFront(s_pill);
         Claim(true);
@@ -175,17 +179,29 @@ internal static unsafe partial class Listen
 
     private static int Scale(int v, uint dpi) => (int)Math.Round(v * dpi / 96.0);
 
-    /// <summary>The pill: a dotted stroke, "Draw a gesture", and under them the time left as a line.</summary>
+    // ---- its layout, at 100 % (user 2026-12-14): two columns, as the number pad's pill. The icon stands on the left;
+    // beside it the words over the time left, both from the same left edge to the same right edge. 12 clear above the
+    // capitals and under the line; 16 before the icon, 20 after the words (a round end beside letters wants a little more)
+    private const int High = 44, IconLeft = 16, Gap = 12, RightPad = 20;
+    private const float IconScale = 1.2f, IconWide = 19.55f * IconScale;   // its ink: 19.55 of its 20
+    private const float ColumnLeft = IconLeft + IconWide + Gap, Bearing = 1.2f;   // the D starts this far into its own room
+    private const float LineMiddle = 30.5f;
+
+    // what doesn't change while it is up (the frame, the words, the line's track), drawn once
+    private static float[] s_still = Array.Empty<float>();
+
+    /// <summary>The pill: a finger drawing a line (<see cref="Icon"/>), "Draw a gesture", under it the time left (<see cref="TimeLeft"/>).</summary>
     private static void Draw(double left)
     {
         if (!Create())
             return;
-        uint dpi = Native.GetDpiForSystem();
+        uint dpi = s_dpi;
         float k = dpi / 96f;
         const string words = "Draw a gesture";
         bool hidden = Place == "Hidden";
-        int w = hidden ? 1 : Scale(16 + 18 + 10 + 22, dpi) + Measure(words, 13, 600, dpi), h = hidden ? 1 : Scale(40, dpi);
-        if (w != s_w || h != s_h || !Native.IsWindowVisible(s_pill))
+        int w = hidden ? 1 : (int)MathF.Round((ColumnLeft - Bearing + RightPad) * k) + Measure(words, 13, 600, dpi), h = hidden ? 1 : Scale(High, dpi);
+        bool fresh = w != s_w || h != s_h || !Native.IsWindowVisible(s_pill);
+        if (fresh)
         {
             // placed once, on the screen the pointer is on (the pointer stays still while listening)
             Native.PT at;
@@ -208,28 +224,82 @@ internal static unsafe partial class Listen
             };
         }
         (s_w, s_h) = (w, h);
-        s_px = new float[w * h * 4];
         if (hidden)
         {
             // one all but clear pixel: there to take the front (so Windows' gestures can be held), not to be seen
-            s_px[3] = 1 / 255f;
+            s_px = new float[] { 0, 0, 0, 1 / 255f };
             Present();
             return;
         }
-        FillRound(0, 0, w, h, h / 2f, s_tile, 1);
-        StrokeRound(0.5f, 0.5f, w - 1, h - 1, h / 2f - 0.5f, 1, s_edge, 1);
-        // a gesture's dotted line, as on the Gestures page: five dots on a soft S
-        for (int i = 0; i < 5; i++)
+        float x0 = MathF.Round(ColumnLeft * k), x1 = w - MathF.Round(RightPad * k), y = MathF.Round((LineMiddle - 1) * k) + MathF.Round(2 * k) / 2;   // the line on whole pixels, so it stays sharp
+        if (fresh)
         {
-            float t = i / 4f, x = (16 + 16 * t) * k, y = h / 2f - 2 * k + MathF.Sin(t * MathF.PI * 1.6f - 0.4f) * 4.5f * k;
-            float r = (i == 4 ? 2.1f : 1.5f) * k;
-            FillRound(x - r, y - r, 2 * r, 2 * r, r, s_accent, 1);
+            s_px = new float[w * h * 4];
+            FillRound(0, 0, w, h, h / 2f, s_tile, 1);
+            StrokeRound(0.5f, 0.5f, w - 1, h - 1, h / 2f - 0.5f, 1, s_edge, 1);
+            Text(words, 13, 600, s_text, (int)MathF.Round((ColumnLeft - Bearing) * k), 0, w, (int)MathF.Round(31.4f * k), dpi);
+            FillRound(x0, y - MathF.Round(2 * k) / 2, x1 - x0, MathF.Round(2 * k), k, s_track, 1);
+            s_still = s_px;
         }
-        Text(words, 13, 600, s_text, (int)(42 * k), 0, w, h - (int)(4 * k), dpi);
-        float x0 = 20 * k, x1 = w - 20 * k, ly = h - 7 * k, lh = 2 * k;
-        FillRound(x0, ly, x1 - x0, lh, lh / 2, s_track, 1);
-        FillRound(x0, ly, (x1 - x0) * (float)Math.Clamp(left, 0, 1), lh, lh / 2, s_accent, 1);
+        s_px = (float[])s_still.Clone();
+        Icon((IconLeft - 0.15f * IconScale) * k, h / 2f - 9 * IconScale * k, k * IconScale);
+        TimeLeft(x0, x1, y, k, (float)Math.Clamp(left, 0, 1));
         Present();
+    }
+
+    /// <summary>
+    /// The time left, in the icon's own words: the line a finger drew, fainter towards its start, the fingertip at its end
+    /// going back along the track as the time runs out, and gone with it.
+    /// </summary>
+    private static void TimeLeft(float x0, float x1, float y, float k, float left)
+    {
+        float tip = 3 * k, half = MathF.Round(2 * k) / 2, end = x0 + tip + (x1 - x0 - 2 * tip) * left;
+        Paint(x0, y - half - 1, end, y + half + 1, s_accent, 0.4f, 1, x0, end, (px, py) => RoundRect(px - (x0 + end) / 2, py - y, (end - x0) / 2, half, half));
+        FillRound(end - tip, y - tip, 2 * tip, 2 * tip, tip, s_accent, 1);
+    }
+
+    private static uint s_dpi = 96;
+    private static long s_drawMs;         // when the icon began to draw itself; 0: at once
+    private const int DrawnInMs = 420;
+
+    /// <summary>
+    /// 20 × 20, the Gestures page's own picture of a gesture made small: a finger (the disc) at the end of the wave it
+    /// drew, the line fainter towards where it began. It draws itself once as the pill comes up. (It was five dots of 3 px,
+    /// a smudge at this size, user 2026-12-14.)
+    /// </summary>
+    private static void Icon(float x, float y, float k)
+    {
+        const int n = 24;
+        float u = s_drawMs == 0 ? 1 : Math.Clamp((Environment.TickCount64 - s_drawMs) / (float)DrawnInMs, 0.04f, 1);
+        u = 1 - (1 - u) * (1 - u) * (1 - u);   // quick off, soft to rest
+        Span<float> px = stackalloc float[n + 1], py = stackalloc float[n + 1];
+        for (int i = 0; i <= n; i++)
+        {
+            float t = u * i / n, a = (1 - t) * (1 - t) * (1 - t), b = 3 * (1 - t) * (1 - t) * t, c = 3 * (1 - t) * t * t, d = t * t * t;
+            px[i] = x + k * (1.4f * a + 5.5f * b + 9.5f * c + 15.8f * d);
+            py[i] = y + k * (11f * a + 23f * b - 2.5f * c + 6.4f * d);
+        }
+        float half = 1.25f * k, R = (s_accent >> 16 & 0xFF) / 255f, G = (s_accent >> 8 & 0xFF) / 255f, B = (s_accent & 0xFF) / 255f;
+        for (int iy = Math.Max(0, (int)(y - k)); iy < Math.Min(s_h, (int)(y + 21 * k)); iy++)
+            for (int ix = Math.Max(0, (int)(x - k)); ix < Math.Min(s_w, (int)(x + 21 * k)); ix++)
+            {
+                float cx = ix + 0.5f, cy = iy + 0.5f, best = float.MaxValue, along = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    float dx = px[i + 1] - px[i], dy = py[i + 1] - py[i], l = dx * dx + dy * dy;
+                    float t = l > 0 ? Math.Clamp(((cx - px[i]) * dx + (cy - py[i]) * dy) / l, 0, 1) : 0;
+                    float ex = cx - px[i] - dx * t, ey = cy - py[i] - dy * t, e = ex * ex + ey * ey;
+                    if (e < best)
+                        (best, along) = (e, (i + t) / n);
+                }
+                float a = Math.Clamp(0.5f - (MathF.Sqrt(best) - half), 0, 1) * (0.4f + 0.6f * along);
+                if (a <= 0)
+                    continue;
+                int p = (iy * s_w + ix) * 4;
+                (s_px[p], s_px[p + 1], s_px[p + 2], s_px[p + 3]) = (R * a + s_px[p] * (1 - a), G * a + s_px[p + 1] * (1 - a), B * a + s_px[p + 2] * (1 - a), a + s_px[p + 3] * (1 - a));
+            }
+        float r = 3.9f * k;
+        FillRound(px[n] - r, py[n] - r, 2 * r, 2 * r, r, s_accent, 1);
     }
 
     private static int Measure(string text, int px, int weight, uint dpi)
@@ -262,12 +332,16 @@ internal static unsafe partial class Listen
         Paint(x - 2, y - 2, x + w + 2, y + h + 2, rgb, op, (px, py) => MathF.Abs(RoundRect(px - cx, py - cy, w / 2, h / 2, r)) - sw / 2);
     }
 
-    private static void Paint(float x0, float y0, float x1, float y1, uint rgb, float op, Func<float, float, float> distance)
+    private static void Paint(float x0, float y0, float x1, float y1, uint rgb, float op, Func<float, float, float> distance) =>
+        Paint(x0, y0, x1, y1, rgb, op, op, 0, 1, distance);
+
+    /// <summary>As strong as <paramref name="op0"/> at <paramref name="from"/> and <paramref name="op1"/> at <paramref name="to"/>, across.</summary>
+    private static void Paint(float x0, float y0, float x1, float y1, uint rgb, float op0, float op1, float from, float to, Func<float, float, float> distance)
     {
         for (int y = Math.Max(0, (int)y0); y < Math.Min(s_h, (int)MathF.Ceiling(y1)); y++)
             for (int x = Math.Max(0, (int)x0); x < Math.Min(s_w, (int)MathF.Ceiling(x1)); x++)
             {
-                float a = Math.Clamp(0.5f - distance(x + 0.5f, y + 0.5f), 0, 1) * op;
+                float a = Math.Clamp(0.5f - distance(x + 0.5f, y + 0.5f), 0, 1) * (op0 + (op1 - op0) * Math.Clamp((x + 0.5f - from) / (to - from), 0, 1));
                 if (a <= 0)
                     continue;
                 int i = (y * s_w + x) * 4;

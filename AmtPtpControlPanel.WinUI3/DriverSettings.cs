@@ -223,6 +223,27 @@ namespace AmtPtpControlPanel.WinUI3
                 Saved = DriverChoices.From(SettingsService.Load()) with { ReleaseFollows = Pending.ReleaseFollows };
                 Pending = Saved;
                 Changed?.Invoke();
+                Pages.SettingsPage.TellAgent();   // the number pad's key taps follow silent clicking
+            }
+            return error;
+        }
+
+        /// <summary>
+        /// Silent clicking at once (the Typing panel keeps every change as it's made): only that, on top of what the
+        /// drivers use; other changes waiting for Apply on the Click and Pointer pages stay waiting.
+        /// </summary>
+        public static async Task<string?> ApplySilent(bool on)
+        {
+            DriverChoices next = Saved.WithSilent(on);
+            string? error = await AdminHelper.Apply(next.Values());
+            if (error is null)
+            {
+                bool waiting = Unsaved > 0;
+                Saved = DriverChoices.From(SettingsService.Load()) with { ReleaseFollows = next.ReleaseFollows };
+                Pending = waiting ? Pending.WithSilent(on) : Saved;
+                Reverted?.Invoke();   // a page behind shows it again
+                Changed?.Invoke();
+                Pages.SettingsPage.TellAgent();
             }
             return error;
         }

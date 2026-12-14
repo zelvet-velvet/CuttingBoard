@@ -80,6 +80,7 @@ internal static unsafe class Program
         MenuTheme.Apply(TrayIcon.TaskbarIsLight());
         s_tray = new TrayIcon(s_hwnd);
         Launcher.Problem = (title, text) => s_tray.Notify(title, text);
+        Launcher.Log = Gestures.Log;
         s_tray.Add();
         RefreshBattery();
         Native.SetTimer(s_hwnd, BatteryTimer, BatteryIntervalMs, IntPtr.Zero);

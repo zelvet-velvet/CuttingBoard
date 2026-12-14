@@ -218,13 +218,14 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
         return best;
     }
 
-    /// <summary>The gesture a go is: of those it fits, the one it fits best (for its own limit); null for none.</summary>
-    public static Gesture? Find(IEnumerable<Gesture> all, GestureTake go)
+    /// <summary>The gesture a go is: of those it fits, the one it fits best (for its own limit); null for none.
+    /// <paramref name="anyStart"/>: how it started doesn't count (Firm Press, then Draw: drawn after the press).</summary>
+    public static Gesture? Find(IEnumerable<Gesture> all, GestureTake go, bool anyStart = false)
     {
         Gesture? best = null;
         float bestShare = 1;
         foreach (Gesture g in all)
-            if (g.Difference(go) is float d && d / g.Limit is var share && share <= bestShare)
+            if (g.Difference(anyStart ? go with { Firm = g.Firm } : go) is float d && d / g.Limit is var share && share <= bestShare)
                 (best, bestShare) = (g, share);
         return best;
     }

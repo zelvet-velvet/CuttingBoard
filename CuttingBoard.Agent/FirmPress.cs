@@ -42,8 +42,8 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
-    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7;
     // no frame for this long: the fingers are gone, though the trackpad never said so
     private const uint GestureLiftMs = 150;
     // Hold to repeat: ⌫ and the arrows again after this long held, then this often
@@ -379,6 +379,10 @@ internal static unsafe class FirmPress
         s_shortcut = Settings.Get(Settings.FirmPressShortcut, "");
         (s_action, s_shortcut) = Settings.Upgraded(s_action, s_shortcut);
         s_threshold = Settings.FirmThreshold;
+        s_pressDraw = Settings.GetBool(Settings.GesturesPressDraw, false);
+        s_drawWithin = Settings.DrawWithinMs;
+        Listen.Colors(Settings.Get(Settings.Theme, "ink"));
+        Listen.Place = Settings.Get(Settings.GesturesPillPlace, "By the pointer");
         s_firmOn = Settings.GetBool(Settings.FirmPressOn, false) && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
         s_padAllowed = PadAllowed;
         s_padTurnOn = Settings.NumberPadTurnOnNow;
@@ -403,7 +407,7 @@ internal static unsafe class FirmPress
     /// on touch need only the touches, never the mouse hook.</summary>
     private static void Hook()
     {
-        bool on = s_firmOn || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
+        bool on = s_firmOn || s_pressDraw || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
         bool touches = on || DesktopLoop.On || Gestures.On;
         if (touches && !s_touching)
             s_touching = TouchReader.Start(s_hwnd);
@@ -467,6 +471,16 @@ internal static unsafe class FirmPress
                         SetPad(false);   // its presses would type
                     Hook();
                     return 0;
+                case WmListenShow:
+                    Released();
+                    return 0;
+                case WmListenEnd:
+                case Listen.WmKey:
+                    EndListen(null, false);   // a key, or the mouse moved: no gesture, nothing runs
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)ListenTimer:
+                    ListenTick();
+                    return 0;
                 case WmPause:
                     Gestures.Pause(wParam);
                     return 0;
@@ -474,7 +488,17 @@ internal static unsafe class FirmPress
                     GestureLifted();
                     return 0;
                 case WmReplayDown:
-                    ReplayDown();
+                    if (s_replayLetGo)
+                    {
+                        // the button came up before this replay ran: the whole click, so no button is left down (a drag
+                        // that never ends, user 2026-12-14)
+                        s_replayLetGo = false;
+                        Click(down: true, up: true);
+                        Gestures.Log("click: let go before its replay, sent as a whole click");
+                    }
+                    else
+                        ReplayDown();
+                    s_replayPending = false;
                     return 0;
                 case WmReplayClick:
                     if (s_padPlace)
@@ -667,6 +691,17 @@ internal static unsafe class FirmPress
     private static void OnFrame(Touch t)
     {
         DesktopLoop.OnFrame(t);
+        if (Listen.On)
+        {
+            if (t.Touching)
+            {
+                s_lastTouchMs = Environment.TickCount64;
+                s_touch = t;
+            }
+            s_button = t.Button;
+            ListenFrame(t);
+            return;
+        }
         if (!NumberPad.IsOn)
         {
             if (Gestures.Frame(s_drawing) || s_drawing)
@@ -731,9 +766,12 @@ internal static unsafe class FirmPress
         if (t.Pressure < s_threshold)
             return;
         // three fingers and more pressed firmly: Windows sends no click for it, or one of its own gestures
-        if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !NumberPad.IsOn && Gestures.StartsFirm(t.Fingers))
+        if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !NumberPad.IsOn && (s_pressDraw || Gestures.StartsFirm(t.Fingers)))
         {
-            s_drawing = true;
+            if (s_pressDraw)
+                StartListen();
+            else
+                s_drawing = true;
             return;
         }
         if (s_state == State.Holding)
@@ -749,6 +787,13 @@ internal static unsafe class FirmPress
             {
                 PadLog.Write($"firm after {Environment.TickCount64 - s_downMs} ms (pressure {t.Pressure}): {(s_padTurnOn != "Two-finger press" ? "hold starts" : "turns over")}");
                 PadPress();
+            }
+            else if (s_pressDraw && !s_right && !Gestures.Recording)
+            {
+                // Firm Press, then Draw: the click is dropped, the pill takes the front and a gesture may follow
+                s_state = State.Firm;
+                Native.KillTimer(s_hwnd, HoldTimer);
+                StartListen();
             }
             else if (Gestures.StartsFirm(t.Fingers))
             {
@@ -775,12 +820,111 @@ internal static unsafe class FirmPress
         }
     }
 
+    // ---------------------------------------------------------------- Firm Press, then Draw
+
+    private static bool s_pressDraw;
+    private static int s_drawWithin = 2000;
+    private static long s_shownAt;      // when the pill came up: the time runs from then, fingers down or not (user 2026-12-14)
+
+    /// <summary>Listens for a gesture: the pill in front, Windows' gestures held, every touch followed.</summary>
+    private static void StartListen()
+    {
+        if (Listen.On || Gestures.Recording)
+            return;
+        Gestures.Listening = true;
+        Listen.Start(s_hwnd);
+        Native.SetTimer(s_hwnd, ListenTimer, 30, IntPtr.Zero);
+        Gestures.Log("after the press: listening");
+    }
+
+    private static void ListenFrame(Touch t)
+    {
+        if (!Listen.Shown && !t.Button && TouchReader.ButtonKnown)
+            Released();   // the trackpad says the click came up: the finger may stay on it
+        bool followed = Gestures.Frame(true);
+        if (t.Touching)
+        {
+            Native.SetTimer(s_hwnd, GestureTimer, GestureLiftMs, IntPtr.Zero);
+            if (Gestures.Early(out Gesture? g, out _) && g is not null)
+                EndListen(g, false);
+        }
+        else if (followed)
+            ListenLifted();
+    }
+
+    /// <summary>The fingers lifted while listening: a gesture ends it; the press itself (fingers still) keeps it going.</summary>
+    private static void ListenLifted()
+    {
+        Native.KillTimer(s_hwnd, GestureTimer);
+        Gesture? g = Gestures.Lifted(out _);
+        if (g is not null)
+            EndListen(g, false);
+        else if (!Gestures.LastStill)
+            EndListen(null, false);   // a shape that is none of yours: done, nothing runs
+        else if (!Listen.Shown)
+            Released();
+    }
+
+    /// <summary>
+    /// The firm press let go, as its click comes up, the finger still on the trackpad or not (user 2026-12-14): now the
+    /// pill, and the time starts. The gesture is followed from here, so the finger can draw straight on; one drawn
+    /// while still pressing goes on as it was (answered when the fingers lift).
+    /// </summary>
+    private static void Released()
+    {
+        if (!Listen.On || Listen.Shown)
+            return;
+        if (Gestures.StillSoFar)
+            Gestures.Drop();
+        Listen.Show();
+        s_shownAt = Environment.TickCount64;
+    }
+
+    /// <summary>Every 30 ms, once the pill is up: the line runs down steadily, drawing or not, and when it is out listening
+    /// ends, even in the middle of a shape (user 2026-12-14, twice).</summary>
+    private static void ListenTick()
+    {
+        if (!Listen.Shown)
+            return;
+        long now = Environment.TickCount64;
+        double used = now - s_shownAt;
+        Listen.Progress(1 - used / s_drawWithin);
+        if (used >= s_drawWithin)
+            EndListen(null, true, drawing: now - s_lastTouchMs <= 60);
+    }
+
+    /// <summary>Listening ends: the front back, then what runs (the gesture, or the firm press's own action when nothing was drawn in time).</summary>
+    private static void EndListen(Gesture? g, bool timedOut, bool drawing = false)
+    {
+        timedOut &= !drawing;   // cut off in the middle of a shape: nothing runs, not even No gesture
+        if (!Listen.On)
+            return;
+        Native.KillTimer(s_hwnd, ListenTimer);
+        Native.KillTimer(s_hwnd, GestureTimer);
+        bool drew = !Gestures.LastStill && !timedOut;
+        Gestures.Listening = false;
+        if (g is not null || (timedOut && s_firmOn))
+            Haptic.TapIfWanted(afterClick: false);   // felt at once, before the action shows
+        IntPtr before = Listen.Before;
+        Listen.Stop();   // the front back first: the action (Copy, a shortcut) goes to that app
+        Gestures.Log($"after the press: {(g is not null ? g.Name : drawing ? "time out while drawing" : timedOut ? "nothing drawn" + (s_firmOn ? $", {s_action}" : "") : drew ? "no match" : "cancelled")}");
+        if (g is not null)
+            RunAction(g.Action, g.Shortcut, g.Name, before);
+        else if (timedOut && s_firmOn && !s_right)
+            RunAction(s_action, s_shortcut);
+    }
+
     // a gesture is being drawn: it started with a firm press, the fingers haven't lifted yet
     private static bool s_drawing;
 
     /// <summary>The fingers have lifted: runs the gesture they did, or the firm press (off: a click) if they only pressed.</summary>
     private static void GestureLifted()
     {
+        if (Listen.On)
+        {
+            ListenLifted();
+            return;
+        }
         Native.KillTimer(s_hwnd, GestureTimer);
         s_drawing = false;
         if (Gestures.Recording || NumberPad.IsOn)
@@ -880,6 +1024,26 @@ internal static unsafe class FirmPress
             if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
             {
                 uint msg = (uint)wParam;
+                // Firm Press, then Draw listening: the trackpad moves, clicks and scrolls nothing; a mouse moving ends it
+                if (Listen.On)
+                {
+                    bool pad = s_lastTouchMs != 0 && Environment.TickCount64 - s_lastTouchMs <= TapClickMs;
+                    switch (msg)
+                    {
+                        case Native.WM_LBUTTONDOWN:
+                        case Native.WM_RBUTTONDOWN:
+                        case Native.WM_MBUTTONDOWN:
+                            s_state = State.Dropped;
+                            s_upMsg = msg + 1;
+                            return 1;
+                        case Native.WM_MOUSEMOVE:
+                        case Native.WM_MOUSEWHEEL:
+                        case Native.WM_MOUSEHWHEEL:
+                            if (!pad)
+                                Native.PostMessage(s_hwnd, WmListenEnd, IntPtr.Zero, IntPtr.Zero);
+                            return 1;
+                    }
+                }
                 // a gesture is being recorded: the trackpad moves, clicks and scrolls nothing (a mouse still does). A button
                 // already down when it started (the click on Add gesture) still comes up.
                 if (s_lastTouchMs != 0 && Environment.TickCount64 - s_lastTouchMs <= TapClickMs && Gestures.Recording)
@@ -951,7 +1115,8 @@ internal static unsafe class FirmPress
                         };
                         if (s_padAllowed)
                             Native.PostMessage(s_hwnd, WmLogDown, pad ? 1 : IntPtr.Zero, IntPtr.Zero);   // written off the hook
-                        if (pad || (s_firmOn && !right) || Gestures.StartsFirm(s_touch.Fingers))
+                        // held back to see whether it turns firm: the number pad, the firm press (its action, or Firm Press, then Draw), a gesture
+                        if (pad || ((s_firmOn || s_pressDraw) && !right) || Gestures.StartsFirm(s_touch.Fingers))
                         {
                             s_state = State.Holding;
                             s_padPlace = pad;
@@ -969,6 +1134,7 @@ internal static unsafe class FirmPress
                         {
                             s_state = State.Replayed;
                             Native.KillTimer(s_hwnd, HoldTimer);
+                            s_replayPending = true;
                             Native.PostMessage(s_hwnd, WmReplayDown, IntPtr.Zero, IntPtr.Zero);   // a drag
                         }
                         else if (s_state == State.PadHold && (dx > HoldSlopPx || dy > HoldSlopPx))
@@ -1002,6 +1168,13 @@ internal static unsafe class FirmPress
                         if (was == State.Idle || msg != s_upMsg)
                             break;
                         s_state = State.Idle;
+                        if (was == State.Replayed && s_replayPending)
+                        {
+                            // the drag's replayed press hasn't been sent yet: this up would come before it, and its press
+                            // would then stay down. Kept back; the replay sends the whole click instead.
+                            s_replayLetGo = true;
+                            return 1;
+                        }
                         switch (was)
                         {
                             case State.Holding:
@@ -1016,6 +1189,9 @@ internal static unsafe class FirmPress
                                 Native.PostMessage(s_hwnd, WmPadKey, IntPtr.Zero, IntPtr.Zero);
                                 return 1;
                             case State.Firm:
+                                if (Listen.On && !Listen.Shown)
+                                    Native.PostMessage(s_hwnd, WmListenShow, IntPtr.Zero, IntPtr.Zero);   // the firm press let go
+                                return 1;
                             case State.Dropped:
                                 return 1;   // the press's click never reaches the app
                         }
@@ -1029,6 +1205,9 @@ internal static unsafe class FirmPress
         }
         return Native.CallNextHookEx(s_hook, code, wParam, lParam);
     }
+
+    // a drag's press is to be replayed (posted from the hook, not sent yet); the button came up before it was
+    private static bool s_replayPending, s_replayLetGo;
 
     private static void ReplayDown() => Click(down: true, up: false);
 
@@ -1046,7 +1225,8 @@ internal static unsafe class FirmPress
     }
 
     /// <summary>Runs a gesture's or the firm press's action (Settings.GestureActions).</summary>
-    private static void RunAction(string action, string shortcut, string name = "Firm press")
+    /// <param name="front">The window in front when the gesture began (zero: whichever is in front now).</param>
+    private static void RunAction(string action, string shortcut, string name = "Firm press", IntPtr front = default)
     {
         switch (action)
         {
@@ -1078,7 +1258,7 @@ internal static unsafe class FirmPress
                 // ToFront borrows the input of the app in front, so it runs here, on the input thread (it is quick);
                 // starting a program is not waited for
                 if (AppTarget.Parse(shortcut) is AppTarget t)
-                    Launcher.Open(t);
+                    Launcher.Open(t, front);
                 break;
             case "Run command":
                 Launcher.RunForGesture(CommandTarget.Parse(shortcut), name);

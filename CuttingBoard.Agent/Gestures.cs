@@ -13,12 +13,29 @@ namespace CuttingBoard.Agent;
 internal static class Gestures
 {
     private static List<Gesture> s_on = new();
+    // those that run without Firm Press, then Draw: not with 3 or 4 fingers while Windows uses that many
+    private static List<Gesture> s_free = new();
+
+    /// <summary>Firm Press, then Draw is listening: every touch is followed, and any gesture may come, however it starts.</summary>
+    public static bool Listening
+    {
+        get => s_listening;
+        set
+        {
+            s_listening = value;
+            Drop();
+        }
+    }
+    private static bool s_listening;
+
+    /// <summary>The last go the fingers made stood still (a press, not a shape).</summary>
+    public static bool LastStill { get; private set; }
     private static readonly GestureCapture s_capture = new();
     private static IntPtr s_recorder, s_pauser;
 
     // resting this long at the end of a shape runs it, the fingers still down; longer when another gesture could still
     // come of it (a swipe down that turns into an L)
-    private const int RestMs = 80, RestLongMs = 260;
+    private const int RestMs = 60, RestLongMs = 220;
     private static bool s_done;      // this touch has had its answer
     private static bool s_looked;    // this rest has been looked at
 
@@ -46,11 +63,16 @@ internal static class Gestures
     public static void Read()
     {
         s_on = new List<Gesture>();
+        s_free = new List<Gesture>();
         (s_touch, FirmOne, FirmMany) = (false, false, false);
+        bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
         foreach (Gesture g in Settings.Gestures)
             if (g.On && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
                 s_on.Add(g);
+                if (g.Fingers == 3 && three || g.Fingers == 4 && four)
+                    continue;   // Windows would take it: only after a firm press (Firm Press, then Draw)
+                s_free.Add(g);
                 s_touch |= !g.Firm;
                 FirmOne |= g.Firm && g.Fingers == 1;
                 FirmMany |= g.Firm && g.Fingers > 1;
@@ -85,6 +107,7 @@ internal static class Gestures
         for (int i = 0; i < TouchReader.ContactCount; i++)
             if (TouchReader.Contacts[i] is { Palm: false } c)
                 now[n++] = (c.Id, c.X, c.Y);
+        drawing |= s_listening;
         if (n == 0 || (!drawing && !(s_touch && (n >= 3 || s_capture.Fingers >= 3))))
             return s_capture.Active;
         s_capture.Frame(now[..n], drawing, Environment.TickCount64);
@@ -145,15 +168,19 @@ internal static class Gestures
         press = false;
         if (take is not GestureTake go)
             return null;
-        Gesture? found = go is { Fingers: 1, Still: true } ? null : Gesture.Find(s_on, go);
+        LastStill = go.Still;
+        Gesture? found = go.Still && (go.Fingers == 1 || s_listening) ? null : Gesture.Find(s_listening ? s_on : s_free, go, anyStart: s_listening);
         press = found is null && go is { Firm: true, Fingers: <= 2, Still: true };
         var near = new System.Text.StringBuilder();
         foreach (Gesture g in s_on)
-            if (g.Difference(go) is float d)
+            if (g.Difference(s_listening ? go with { Firm = g.Firm } : go) is float d)
                 near.Append($"  {g.Name} {d:0.00} of {g.Limit:0.00}");
-        Log($"{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
+        Log($"{(s_listening ? "after the press: " : "")}{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
         return found;
     }
+
+    /// <summary>What the fingers have done so far stands still (or nothing yet).</summary>
+    public static bool StillSoFar => s_capture.SoFar() is not { Still: false };
 
     public static void Drop()
     {
@@ -163,7 +190,7 @@ internal static class Gestures
 
     private static readonly string LogPath = System.IO.Path.Combine(Settings.Folder, "gestures.log");
 
-    private static void Log(string line)
+    public static void Log(string line)
     {
         try
         {

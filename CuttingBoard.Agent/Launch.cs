@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace CuttingBoard.Agent;
 
@@ -141,6 +142,8 @@ internal static unsafe partial class Launcher
         {
             // a window shown anywhere: the hook's callback runs on this thread, between the messages below
             var watch = new Watch(t, before, monitor);
+            if (System.IO.Path.GetFileName(t.Exe).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) && ExplorerOpensAt(monitor, out RECT place))
+                watch.Place = place;
             s_watch = watch;
             IntPtr hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, &Shown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
             ok = t.Aumid is not null ? Start(t.Launch, t.Args, t.Name, monitor) : Start(t.Exe, t.Args, t.Name, monitor);
@@ -171,7 +174,7 @@ internal static unsafe partial class Launcher
             Thread.Sleep(700);   // a program may put itself back where it was as it finishes opening
             bool moved = MonitorFromWindow(w, 2) != monitor;
             if (moved)
-                ToMonitor(w, monitor);
+                ToMonitor(w, monitor, centre: true);
             Log?.Invoke($"open app: {t.Name}: a new window, placed as it showed{(moved ? ", moved again after" : "")}");
         }) { IsBackground = true, Name = "Open app" }.Start();
         started.Wait(3000);
@@ -181,10 +184,11 @@ internal static unsafe partial class Launcher
     /// A Store app (Calculator): its windows are left alone while it starts. Its inside is made on its own first and only
     /// then put into its frame; moved before that, it stays a blank colour and never runs (user 2026-12-14). It is
     /// recognised once it is in its frame, that is once it has opened; then, if it opened on another monitor than the
-    /// pointer's, it is moved there once (it reopens there next time).
+    /// pointer's, it is moved there once. That is only the fallback: where it opens is set before (<see cref="OpensAt"/>).
     /// </summary>
     private static void StartStoreApp(AppTarget t, string key, HashSet<IntPtr> before, IntPtr monitor)
     {
+        bool set = OpensAt(t.Aumid!, monitor);
         if (!Start(t.Launch, t.Args, t.Name, monitor))
             return;
         new Thread(() =>
@@ -201,12 +205,84 @@ internal static unsafe partial class Launcher
                         bool moved = MonitorFromWindow(w, 2) != monitor;
                         if (moved)
                             ToMonitor(w, monitor);
-                        Log?.Invoke($"open app: {t.Name}: opened (a Store app){(moved ? ", then moved to the pointer's monitor" : "")}");
+                        Log?.Invoke($"open app: {t.Name}: opened (a Store app{(set ? ", its place set before" : "")}){(moved ? ", then moved to the pointer's monitor" : "")}");
                         return;
                     }
             }
             Log?.Invoke($"open app: {t.Name}: no new window came (the app has only one, or it is slow)");
         }) { IsBackground = true, Name = "Open app" }.Start();
+    }
+
+    /// <summary>
+    /// Sets where a Store app opens: the middle of that monitor, at the size it had there or the same to the eye. Windows
+    /// keeps each one's last place as a WINDOWPLACEMENT and reads it as the app starts, so it shows there at once instead
+    /// of on the other monitor first (user 2026-12-14; measured with Calculator: placed while hidden, shown once). Not
+    /// documented: a value that doesn't look as expected is left alone, as is an app never opened before.
+    /// </summary>
+    private static bool OpensAt(string aumid, IntPtr monitor)
+    {
+        try
+        {
+            int bang = aumid.IndexOf('!');
+            if (bang <= 0)
+                return false;
+            using RegistryKey? k = Registry.CurrentUser.OpenSubKey(
+                $@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\{aumid[..bang]}\ApplicationFrame\{aumid}", writable: true);
+            if (k?.GetValue("Positions") is not byte[] v || v.Length != sizeof(WINDOWPLACEMENT))
+                return false;
+            fixed (byte* b = v)
+            {
+                var p = (WINDOWPLACEMENT*)b;
+                RECT r = p->Normal;
+                if (p->length != sizeof(WINDOWPLACEMENT) || r.Right - r.Left < 100 || r.Bottom - r.Top < 100
+                    || !Middle(r, MonitorFromRect(&r, 2), monitor, out RECT to))
+                    return false;
+                var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+                if (GetMonitorInfoW(monitor, &mi) == 0)
+                    return false;
+                int dx = mi.Work.Left - mi.Monitor.Left, dy = mi.Work.Top - mi.Monitor.Top;   // as in PlaceOn
+                p->Normal = new RECT { Left = to.Left - dx, Top = to.Top - dy, Right = to.Right - dx, Bottom = to.Bottom - dy };
+            }
+            k.SetValue("Positions", v, RegistryValueKind.Binary);
+            return true;
+        }
+        catch
+        {
+            return false;   // it opens where it was last, then is moved
+        }
+    }
+
+    /// <summary>
+    /// The same for File Explorer, which keeps its last window's place as four numbers for each set of screens
+    /// (WinPos, the main screen's size and scale, how many there are) and reads them for each new window. Moved only after
+    /// it showed, it was seen in up to five places in a quarter of a second (user 2026-12-14). Whether it opens maximised
+    /// is left as it was.
+    /// </summary>
+    private static bool ExplorerOpensAt(IntPtr monitor, out RECT to)
+    {
+        to = default;
+        try
+        {
+            IntPtr main = MonitorFromPoint(default, 1);   // the main screen is the one at 0, 0
+            var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+            if (GetMonitorInfoW(main, &mi) == 0)
+                return false;
+            string name = $"WinPos{mi.Monitor.Right - mi.Monitor.Left}x{mi.Monitor.Bottom - mi.Monitor.Top}x{DpiOf(main)}({GetSystemMetrics(SM_CMONITORS)}).";
+            using RegistryKey? k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\Bags\AllFolders\Shell", writable: true);
+            if (k?.GetValue(name + "left") is not int l || k.GetValue(name + "top") is not int t
+                || k.GetValue(name + "right") is not int r || k.GetValue(name + "bottom") is not int b)
+                return false;
+            var was = new RECT { Left = l, Top = t, Right = r, Bottom = b };
+            if (r - l < 100 || b - t < 100 || !Middle(was, MonitorFromRect(&was, 2), monitor, out to))
+                return false;
+            foreach (var (side, v) in new[] { ("left", to.Left), ("top", to.Top), ("right", to.Right), ("bottom", to.Bottom) })
+                k.SetValue(name + side, v, RegistryValueKind.DWord);
+            return true;
+        }
+        catch
+        {
+            return false;   // caught as it shows, and moved then
+        }
     }
 
     private sealed class Watch(AppTarget t, HashSet<IntPtr> before, IntPtr monitor)
@@ -215,6 +291,7 @@ internal static unsafe partial class Launcher
         public readonly HashSet<IntPtr> Before = before;
         public readonly IntPtr Monitor = monitor;
         public IntPtr Window;
+        public RECT? Place;   // where it was told to open
     }
 
     private static Watch? s_watch;
@@ -230,7 +307,10 @@ internal static unsafe partial class Launcher
             if (IsFrame(w) || IsCoreWindow(w) || !Is(w, watch.Target))
                 return;   // a Store app's frame or its inside: never touched while it starts (StartStoreApp)
             watch.Window = w;
-            ToMonitor(w, watch.Monitor);
+            if (watch.Place is RECT to && IsZoomed(w) == 0)
+                Settle(w, watch.Monitor, to);   // there already, unless Explorer scaled it once more
+            else
+                ToMonitor(w, watch.Monitor, centre: watch.Place is null);
         }
         catch
         {
@@ -301,9 +381,10 @@ internal static unsafe partial class Launcher
     /// 100 %: 1250 wide becomes 1000), no bigger than the screen. Where it goes is set twice, as PowerToys' FancyZones does:
     /// the first puts it on the monitor, where the app resizes itself for the scale in its own way (some twice over), the
     /// second puts it right. An app can be slow to resize, so it is looked at twice more shortly after. Maximised, it is
-    /// maximised there; minimised, it goes back there when restored (<paramref name="restore"/>: now). A window of a fixed size sets its own size: only centred.
+    /// maximised there; minimised, it goes back there when restored (<paramref name="restore"/>: now).
+    /// On that monitor already it is left where it is, unless <paramref name="centre"/> (a window just opened). A window of a fixed size sets its own size: only centred.
     /// </summary>
-    private static void ToMonitor(IntPtr w, IntPtr monitor, bool restore = false)
+    private static void ToMonitor(IntPtr w, IntPtr monitor, bool restore = false, bool centre = false)
     {
         if (monitor == IntPtr.Zero)
             return;
@@ -318,7 +399,7 @@ internal static unsafe partial class Launcher
             return;
         }
         IntPtr from = MonitorFromWindow(w, 2);
-        if (from == monitor || GetWindowRect(w, out RECT r) == 0 || !Middle(r, from, monitor, out RECT to))
+        if ((from == monitor && !centre) || GetWindowRect(w, out RECT r) == 0 || !Middle(r, from, monitor, out RECT to))
             return;
         Put(w, monitor, to, Sized(w));
         Settle(w, monitor, to);
@@ -644,6 +725,11 @@ internal static unsafe partial class Launcher
 
     [LibraryImport("shcore.dll")]
     private static partial int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+
+    private const int SM_CMONITORS = 80;
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
 
     [LibraryImport("user32.dll")]
     private static partial int GetCursorPos(out PT p);

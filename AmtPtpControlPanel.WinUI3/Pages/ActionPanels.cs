@@ -273,7 +273,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly ScrollViewer _scroll;
 
         public static void Show(FrameworkElement from, string gesture, AppTarget? now, Action<AppTarget> picked) =>
-            TapBackPanel.ShowPanel(from, W, 542, f => new OpenAppPanel(f, gesture, now, picked));
+            TapBackPanel.ShowPanel(from, W, 598, f => new OpenAppPanel(f, gesture, now, picked));
 
         private OpenAppPanel(Flyout flyout, string gesture, AppTarget? now, Action<AppTarget> picked)
         {
@@ -353,7 +353,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 _rows.Children.Add(Header("OPEN"));
                 _rows.Children.Add(Row(Lucide.Icon(address.Contains("://") ? "link" : "external-link", 16, "text"), $"Open {q}",
-                    _target is { IsApp: false } t && t.Launch == address, () => Pick(new AppTarget(address, "", "", "Minimise", q))));
+                    _target is { IsApp: false } t && t.Launch == address, () => Pick(new AppTarget(address, "", "", "Blink", q))));
             }
             bool Fits(AppEntry a) => q.Length == 0 || a.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase);
             void Section(string head, IEnumerable<AppEntry> apps)
@@ -363,7 +363,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     return;
                 _rows.Children.Add(Header(head));
                 foreach (AppEntry a in shown)
-                    _rows.Children.Add(Row(AppList.Icon(a), a.Name, Picked(a), () => Pick(a.Target(_target?.Front ?? "Minimise") with
+                    _rows.Children.Add(Row(AppList.Icon(a), a.Name, Picked(a), () => Pick(a.Target(_target?.Front ?? "Blink") with
                     {
                         Args = Picked(a) && _target is not null ? _target.Args : a.Args,
                     })));
@@ -445,8 +445,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void ShowAppRows()
         {
             _appRows.Children.Clear();
-            if (_target is not { IsApp: true } t)
-                return;
+            // always there, so the panel keeps its height and stays in the middle of the app; greyed out unless an app
+            // is picked (a website or a file simply opens)
+            AppTarget t = _target ?? new AppTarget("", "", "", "Blink", "");
+            bool app = t.IsApp;
             var rows = new StackPanel();
             var args = Ui.TextField(t.Args, 394);
             args.FontFamily = (FontFamily)Application.Current.Resources["CbMonoFont"];
@@ -465,16 +467,36 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     Keep();
             };
             rows.Children.Add(Line("Arguments", args));
-            var front = Ui.Segmented(AppTarget.Fronts, Math.Max(0, Array.IndexOf(AppTarget.Fronts, t.Front)), i =>
+            bool another = t.Front == "New window";
+            var open = Ui.Segmented(new[] { "Bring forward", "New window" }, another ? 1 : 0, i =>
+            {
+                if (_target is { } now)
+                    Pick(now with { Front = i == 1 ? "New window" : "Blink" });
+            }, 394);
+            ToolTipService.SetToolTip(open, "Bring forward: the open window comes to the front (it starts if none is open). New window: always another (some apps have only one, as Calculator)");
+            rows.Children.Add(Line("If open", open));
+            string[] fronts = { "Blink", "Minimise" };   // Blink first: the default (user 2026-12-14)
+            var front = Ui.Segmented(fronts, t.Front == "Minimise" ? 1 : 0, i =>
             {
                 if (_target is { } now)
                 {
-                    _target = now with { Front = AppTarget.Fronts[i] };
+                    _target = now with { Front = fronts[i] };
                     _picked(_target);
                 }
             }, 394);
-            ToolTipService.SetToolTip(front, "When the gesture runs and the app is already the one in front");
+            ToolTipService.SetToolTip(front, "When the gesture runs and the app is already the one in front: it minimises, or its title bar blinks quickly (as when a window asks for attention)");
+            if (another)
+            {
+                front.Opacity = 0.4;
+                front.IsHitTestVisible = false;
+            }
             rows.Children.Add(Line("If in front", front));
+            if (!app)
+            {
+                rows.Opacity = 0.4;
+                rows.IsHitTestVisible = false;
+                ToolTipService.SetToolTip(_appRows, "For an app: a website or a file simply opens");
+            }
             _appRows.Children.Add(rows);
         }
 
@@ -500,10 +522,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             string path = f.Path;
             if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
-                Pick(new AppTarget(path, path, "", _target?.Front ?? "Minimise", AppList.NameOf(path)));
+                Pick(new AppTarget(path, path, "", _target?.Front ?? "Blink", AppList.NameOf(path)));
             }
             else
-                Pick(new AppTarget(path, "", "", "Minimise", Path.GetFileName(path)));
+                Pick(new AppTarget(path, "", "", "Blink", Path.GetFileName(path)));
             _search.Text = "";
         }
     }

@@ -12,15 +12,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// </summary>
     public sealed class OverviewPage : PageBase
     {
-        // The feature switches; each comes alive in the phase that builds it, off until then.
-        private static readonly (string Label, string? Icon, string Phase)[] Features =
-        {
-            ("Gestures", "hand", "Phase 5"),
-            ("Zones", "layout-grid", "Phase 5"),
-            ("Number pad", "calculator", "Phase 4"),
-            ("Pressure actions", null, "Phase 4"),
-        };
-
         // Contacts columns (Vellum ov-contacts): heading, distance of its right edge from the card's right edge. ID: left, 20.
         // Each column as wide as its widest content (four mono characters; PRESS its heading), 18 between each.
         private static readonly (string Head, double Right)[] Columns = { ("X", 177), ("Y", 127), ("MM", 78), ("PRESS", 20) };
@@ -232,18 +223,61 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Add(t);
         }
 
+        /// <summary>
+        /// Only what CuttingBoard can really turn on or off, each the same setting as on the feature's own page; a click
+        /// on the name opens that page. The line under it follows the setting. Zones has no switch until it works.
+        /// </summary>
         private static Border FeaturesCard()
         {
             var g = new Grid();
             Ui.CardHead(g, "Features");
-            for (int i = 0; i < Features.Length; i++)
+
+            string start = Settings.NumberPadTurnOnNow switch
             {
-                var (label, icon, phase) = Features[i];
-                var toggle = Ui.Toggle(false);
-                ToolTipService.SetToolTip(toggle, $"Comes with {phase}");
-                g.Children.Add(Ui.SettingRow(i, true, label, icon, toggle));
+                "Hold in the corner" => "Hold the corner to start",
+                "Hold anywhere" => "Hold anywhere to start",
+                "Two-finger press" => "Two-finger press to start",
+                _ => "Start it from the tray",
+            };
+            string action = Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault);
+            if (action == "Custom shortcut" && Settings.Get(Settings.FirmPressShortcut, "") is { Length: > 0 } keys)
+                action = keys;
+            bool loops = WindowsGestures.FourFingerSwitchesDesktops();
+
+            Feature(0, "Number pad", "calculator", start, "numpad", OnOff(Settings.NumberPadOn));
+            Feature(1, "Firm press", "circle-dot", $"Press harder: {action}", "gestures", OnOff(Settings.FirmPressOn));
+            var loop = OnOff(Settings.LoopDesktops);
+            if (!loops)   // as on the Gestures page
+            {
+                loop.Opacity = 0.4;
+                loop.IsHitTestVisible = false;
             }
+            Feature(2, "Loop desktops", "repeat", loops ? "Last one goes to the first" : "Off: Windows' swipe differs", "gestures", loop,
+                loops ? null : "Needs 4-finger left / right set to Switch desktops in Windows");
+            Feature(3, "Zones", "layout-grid", "Not working yet", "zones", Lucide.Icon("chevron-right", 16, "dim"));
             return Ui.Card(g);
+
+            static Grid OnOff(string key) =>
+                Ui.Switch(Settings.GetBool(key, false), v => { Settings.SetBool(key, v); SettingsPage.TellAgent(); });
+
+            void Feature(int i, string label, string icon, string desc, string page, FrameworkElement control, string? tip = null)
+            {
+                var row = Ui.SettingRow(i, true, label, icon, control, desc);
+                var open = new Pressable($"Open {label}") { Hover = "selection", Margin = new Thickness(8, 5, 4, 4), CornerRadius = new CornerRadius(7) };
+                if (control is not Grid)   // no switch: the arrow opens the page too
+                {
+                    Grid.SetColumnSpan(open, 2);
+                    open.Margin = new Thickness(8, 5, 8, 4);
+                    control.IsHitTestVisible = false;
+                }
+                open.Pressed += () => Go?.Invoke(page);
+                ToolTipService.SetToolTip(open, tip ?? $"{desc}. Click to open {(page == "gestures" ? "Gestures" : label)}");
+                row.Children.Insert(1, open);   // over the divider, under the words
+                foreach (var child in row.Children)
+                    if (child is TextBlock or FontIcon)
+                        child.IsHitTestVisible = false;
+                g.Children.Add(row);
+            }
         }
 
         public override void Leave()

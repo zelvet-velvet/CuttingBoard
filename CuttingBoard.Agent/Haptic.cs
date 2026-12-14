@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace CuttingBoard.Agent;
 
@@ -22,6 +23,29 @@ internal static unsafe partial class Haptic
 
     [LibraryImport("winmm.dll")]
     private static partial uint timeEndPeriod(uint ms);
+
+    /// <summary>
+    /// Silent clicking is on (the Click page's and the Typing panel's switch): the drivers' click and release have a
+    /// strength but no snap or thump. Read from the drivers' settings, the USB driver's key first (as the app's SettingsService).
+    /// </summary>
+    public static bool SilentClicking
+    {
+        get
+        {
+            try
+            {
+                using RegistryKey? usb = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\Services\AmtPtpDeviceUsbUm\Parameters");
+                using RegistryKey? bt = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\AmtPtpHidFilter\Parameters");
+                int? Get(string name) => usb?.GetValue(name) as int? ?? bt?.GetValue(name) as int?;
+                return Get("FeedbackClick") is int click && Get("FeedbackRelease") is int release
+                    && click is > 0 and <= 0xFF && release is >= 0 and <= 0xFF;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
     /// <summary>Plays the pattern when the user wants it, on its own thread (taps are tens of ms apart).</summary>
     public static void TapIfWanted()

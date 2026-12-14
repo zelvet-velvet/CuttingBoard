@@ -35,6 +35,7 @@ internal static unsafe partial class NumberPad
     private static volatile bool s_on;
     private static bool s_numLock = true;
     private static string s_feel = "Light";
+    private static bool s_silent;
 
     /// <summary>What the last key did, so a press that turned into the off press can take it back.</summary>
     private static ushort s_lastVk;
@@ -52,6 +53,7 @@ internal static unsafe partial class NumberPad
     public static void Read()
     {
         s_feel = Settings.NumberPadFeelNow;
+        s_silent = Haptic.SilentClicking;
         s_turn = Settings.NumberPadTurnNow;
         AutoOffMs = Settings.Get(Settings.NumberPadAutoOff, "After 30 s idle") switch
         {
@@ -184,6 +186,8 @@ internal static unsafe partial class NumberPad
         };
         if (tap.Strength == 0)
             return Array.Empty<PatternTap>();
+        if (s_silent)
+            tap = tap with { Snap = 0, Thump = 0 };   // silent clicking: the key's own tap is as quiet as the click
         return vk switch
         {
             Enter => new[] { tap, tap with { At = 70 } },

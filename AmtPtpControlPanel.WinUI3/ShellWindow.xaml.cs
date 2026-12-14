@@ -280,12 +280,12 @@ namespace AmtPtpControlPanel.WinUI3
             return host;
         }
 
-        /// <summary>Shows a page by its key; Record gesture ("gesture-record") sits under Gestures in the sidebar.</summary>
+        /// <summary>Shows a page by its key; the Gestures page's Windows tab has one of its own ("gestures-windows").</summary>
         private void Navigate(string key) => Navigate(key, force: false);
 
         private void Navigate(string key, bool force)
         {
-            string entry = key == "gesture-record" ? "gestures" : key;
+            string entry = key == "gestures-windows" ? "gestures" : key;
             NavItem item = entry == Settings.Key ? Settings : Pages.First(p => p.Key == entry);
             _page?.Leave();
             _current = key;
@@ -318,7 +318,7 @@ namespace AmtPtpControlPanel.WinUI3
             "click" => new ClickPage(),
             "touch" => new PointerPage(),
             "gestures" => new GesturesPage(),
-            "gesture-record" => new RecordGesturePage(),
+            "gestures-windows" => new GesturesPage(windows: true),
             "zones" => new ZonesPage(),
             "numpad" => new NumberPadPage(),
             "app" => new SettingsPage(),

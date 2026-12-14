@@ -121,7 +121,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, 700.0));
             style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
             flyout.FlyoutPresenterStyle = style;
-            flyout.Opening += (_, _) => flyout.Content = make(flyout);
+            flyout.Opening += (_, _) =>
+            {
+                try
+                {
+                    flyout.Content = make(flyout);
+                }
+                catch (Exception ex)
+                {
+                    // a panel that fails to build says so instead of not opening (the details go to the crash log)
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CuttingBoard-crash.txt"), ex.ToString());
+                    flyout.Content = Ui.Text($"This panel could not be built: {ex.Message}", 13, "loud");
+                }
+            };
             if (closed is not null)
                 flyout.Closed += (_, _) => closed();
             if (from.XamlRoot?.Content is FrameworkElement root)

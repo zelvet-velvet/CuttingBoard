@@ -143,6 +143,43 @@ namespace AmtPtpControlPanel.WinUI3
             };
         }
 
+        /// <summary>
+        /// A tab bar (Vellum gs-tabs), 32 high: tabs of the same width side by side with no gap, as wide as the longest
+        /// word and 12 each side, the words centred. A thin line under all of them; under the open one a 2 px accent bar
+        /// as wide as its tab, its word semibold, the others dim.
+        /// </summary>
+        public static Grid Tabs(string[] names, int open, Action<int> picked)
+        {
+            double w = 0;
+            foreach (string n in names)
+            {
+                var probe = Text(n, 14, semibold: true);
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                w = Math.Max(w, probe.DesiredSize.Width);
+            }
+            w = Math.Ceiling(w) + 24;
+            var g = new Grid { Height = 32 };
+            g.Children.Add(new Border { Height = 1, Background = B("divider"), VerticalAlignment = VerticalAlignment.Bottom });
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < names.Length; i++)
+            {
+                int index = i;
+                var t = Text(names[i], 14, i == open ? "text" : "dim", semibold: i == open);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.Margin = new Thickness(0, 0, 0, 2);
+                var inside = new Grid();
+                inside.Children.Add(t);
+                if (i == open)
+                    inside.Children.Add(new Border { Height = 2, Background = B("accent"), VerticalAlignment = VerticalAlignment.Bottom });
+                var p = new Pressable(names[i]) { Width = w, Height = 32, Child = inside };
+                if (i != open)
+                    p.Pressed += () => picked(index);
+                row.Children.Add(p);
+            }
+            g.Children.Add(row);
+            return g;
+        }
+
         /// <summary>Toggle 36 × 20: on, an accent track with the onaccent knob right; off, paper with an edge outline and a dim knob left.</summary>
         public static Grid Toggle(bool on)
         {
@@ -353,7 +390,30 @@ namespace AmtPtpControlPanel.WinUI3
             t.Resources["TextControlSelectionHighlightColor"] = B("selection");
             t.Resources["TextOnAccentFillColorSelectedText"] = ((SolidColorBrush)B("text")).Color;
             t.SelectionHighlightColor = (SolidColorBrush)B("selection");
+            // WinUI puts the hint at the top of its room, above where typed text sits: centred like every other text
+            t.Loaded += (_, _) =>
+            {
+                if (Part(t, "PlaceholderTextContentPresenter") is TextBlock hint)
+                {
+                    hint.Padding = new Thickness(t.Padding.Left, 0, t.Padding.Right, 0);
+                    hint.VerticalAlignment = VerticalAlignment.Center;
+                }
+            };
             return t;
+        }
+
+        /// <summary>A named part of a control's template; null when it isn't there.</summary>
+        private static FrameworkElement? Part(DependencyObject of, string name)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(of); i++)
+            {
+                DependencyObject c = VisualTreeHelper.GetChild(of, i);
+                if (c is FrameworkElement f && f.Name == name)
+                    return f;
+                if (Part(c, name) is { } found)
+                    return found;
+            }
+            return null;
         }
 
         /// <summary>

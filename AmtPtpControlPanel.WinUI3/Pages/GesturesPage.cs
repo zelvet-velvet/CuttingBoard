@@ -23,6 +23,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ("2 fingers", "Draw C", "spline", "Open Calculator", true), ("5 fingers", "Pinch", "shrink", "Show desktop", false),
         };
 
+        // the Windows gestures card, drawn again when one is changed in Windows while the page is open
+        private readonly Grid _windows = new();
+        private readonly WindowsGesturesWatch _watch;
+        private (WindowsGestures.Row, WindowsGestures.Row, bool) _shown;
+
         public GesturesPage() : base("Gestures", "Taps, swipes, presses and shapes")
         {
             var add = Ui.Button("Add gesture", icon: "plus");
@@ -30,11 +35,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             HeaderRight.Children.Add(add);
 
             var page = Ui.Rows(48 + 24 + 2 * 40 + 56 + 4, 16, 45 + Mine.Length * 56 + 4, 16, Ui.SettingsCardHeight(false, 1), null);
-            page.Children.Add(WindowsCard());
+            ShowWindows();
+            _watch = new WindowsGesturesWatch(DispatcherQueue, ShowWindows);
+            page.Children.Add(_windows);
             page.Children.Add(Ui.At(Table(), 2));
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
                 ("Tap back when a gesture runs", "The trackpad plays a short pattern, so you feel it ran", "vibrate", TapBack())), 4));
             Body.Children.Add(page);
+        }
+
+        public override void Leave() => _watch.Dispose();
+
+        /// <summary>Draws the Windows gestures card, unless it already shows what Windows has now.</summary>
+        private void ShowWindows()
+        {
+            var now = (WindowsGestures.Read(3), WindowsGestures.Read(4), WindowsGestures.FourFingerSwitchesDesktops());
+            if (_windows.Children.Count > 0 && now == _shown)
+                return;
+            _shown = now;
+            _windows.Children.Clear();
+            _windows.Children.Add(WindowsCard());
         }
 
         /// <summary>
@@ -90,7 +110,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     t.TextTrimming = TextTrimming.CharacterEllipsis;
                     t.Margin = new Thickness(0, 0, 12, 0);
                     t.IsHitTestVisible = true;
-                    ToolTipService.SetToolTip(t, $"{fingers}-finger {heads[c].ToLowerInvariant()}: {values[c]}");
+                    ToolTipService.SetToolTip(t, $"{fingers}-finger {heads[c].ToLowerInvariant()}: {values[c].Replace("Shortcut: ", "custom shortcut ")}");
                     r.Children.Add(Ui.At(t, 0, 2 + c));
                 }
                 g.Children.Add(r);

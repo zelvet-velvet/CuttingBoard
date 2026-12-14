@@ -48,7 +48,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalAlignment = VerticalAlignment.Center,
         };
         private readonly Button _clear = Ui.Button("Clear", width: 80);
-        private readonly StackPanel _steps = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        private readonly StackPanel _steps = new()
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),   // the tooltip shows between the words too
+        };
         private TextBlock? _sub;
         private bool _on;
         private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -67,6 +71,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _typedRow.HorizontalAlignment = HorizontalAlignment.Left;
             _clear.HorizontalAlignment = HorizontalAlignment.Right;
             foot.Children.Add(_steps);
+            foot.SizeChanged += (_, e) => FitSteps(e.NewSize.Width);
             foot.Children.Add(_typedRow);
             foot.Children.Add(_clear);
             var left = PadCard("Keypad", " ", PadView(), foot, null, TurnBar());
@@ -206,30 +211,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         // a hold turns it on (all but Two-finger press) or off (always: Enter held)
         private bool UsesHold => _on || Settings.NumberPadTurnOnNow != "Two-finger press";
 
+        private string[] _stepsFull = Array.Empty<string>(), _stepsShort = Array.Empty<string>();
+        private double _stepsRoom;   // the strip's width (0: not on screen yet)
+
         /// <summary>
-        /// The pad as it is now, and the words that go with Turn on: the subtitle, the steps, the press drawn on the pad
-        /// (Enter, bottom right, for the corner, the middle for anywhere, two fingers, none for the tray).
+        /// The steps in the room there is: the full words, or the short ones when those would be cut off (the sidebar open,
+        /// a narrow window), with the full ones in the tooltip.
         /// </summary>
-        private void ShowState()
+        private void FitSteps(double room)
         {
-            string turnOn = Settings.NumberPadTurnOnNow, hold = HoldWords;
-            bool wide = Settings.NumberPadTurnNow == "Wide";
-            _sub!.Text = (_on, turnOn) switch
-            {
-                (false, "Hold in the corner") => wide || !Settings.NumberPadPreviewLandscape ? "Off: hold the marked corner to turn it on"
-                                                      : "Off: hold the marked corner, bottom right as held",
-                (false, "Hold anywhere") => "Off: hold a firm press to turn it on",
-                (false, "Two-finger press") => "Off: press firmly with two fingers to turn it on",
-                (false, _) => "Off: turn it on from the tray",
-                _ => $"On: hold Enter {hold} to turn it off",   // every way turns off the same
-            };
-            string[] steps = turnOn switch
-            {
-                "Hold in the corner" => new[] { "Hold the marked corner", "Type numbers", "Hold it again to stop" },
-                "Hold anywhere" => new[] { "Hold a firm press", "Type numbers", "Hold Enter to stop" },
-                "Two-finger press" => new[] { "Two-finger press", "Type numbers", "Hold Enter to stop" },
-                _ => new[] { "On from the tray", "Type numbers", "Hold Enter to stop" },
-            };
+            _stepsRoom = room;
+            DrawSteps(_stepsFull);
+            _steps.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            bool tight = room > 0 && _steps.DesiredSize.Width > room;
+            if (tight)
+                DrawSteps(_stepsShort);
+            ToolTipService.SetToolTip(_steps, tight ? string.Join(" › ", _stepsFull) : null);
+        }
+
+        private void DrawSteps(string[] steps)
+        {
             _steps.Children.Clear();
             for (int i = 0; i < steps.Length; i++)
             {
@@ -251,6 +252,33 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 step.Children.Add(words);
                 _steps.Children.Add(step);
             }
+        }
+
+        /// <summary>
+        /// The pad as it is now, and the words that go with Turn on: the subtitle, the steps, the press drawn on the pad
+        /// (Enter, bottom right, for the corner, the middle for anywhere, two fingers, none for the tray).
+        /// </summary>
+        private void ShowState()
+        {
+            string turnOn = Settings.NumberPadTurnOnNow, hold = HoldWords;
+            bool wide = Settings.NumberPadTurnNow == "Wide";
+            _sub!.Text = (_on, turnOn) switch
+            {
+                (false, "Hold in the corner") => wide || !Settings.NumberPadPreviewLandscape ? "Off: hold the marked corner to turn it on"
+                                                      : "Off: hold the marked corner, bottom right as held",
+                (false, "Hold anywhere") => "Off: hold a firm press to turn it on",
+                (false, "Two-finger press") => "Off: press firmly with two fingers to turn it on",
+                (false, _) => "Off: turn it on from the tray",
+                _ => $"On: hold Enter {hold} to turn it off",   // every way turns off the same
+            };
+            (_stepsFull, _stepsShort) = turnOn switch
+            {
+                "Hold in the corner" => (new[] { "Hold the marked corner", "Type numbers", "Hold it again to stop" }, new[] { "Hold corner", "Type", "Hold again" }),
+                "Hold anywhere" => (new[] { "Hold a firm press", "Type numbers", "Hold Enter to stop" }, new[] { "Firm hold", "Type", "Hold Enter" }),
+                "Two-finger press" => (new[] { "Two-finger press", "Type numbers", "Hold Enter to stop" }, new[] { "Two fingers", "Type", "Hold Enter" }),
+                _ => (new[] { "On from the tray", "Type numbers", "Hold Enter to stop" }, new[] { "Tray", "Type", "Hold Enter" }),
+            };
+            FitSteps(_stepsRoom);
             _steps.Visibility = _on ? Visibility.Collapsed : Visibility.Visible;
             _typedRow.Visibility = _clear.Visibility = _on ? Visibility.Visible : Visibility.Collapsed;
 

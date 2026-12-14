@@ -19,7 +19,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static readonly string[] Actions =
             { "Copy", "Paste", "Open Calculator", "Show desktop", "Switch apps", "Switch desktops", "Switch tabs", "Volume", "Number pad", "Custom shortcut" };
 
-        private const string YoursSub = "Taps, swipes, presses and shapes", WindowsSub = "What Windows does with 3 and 4 fingers";
+        private const string YoursSub = "Taps, swipes, presses and shapes", WindowsSub = "What 3, 4 and 5 fingers do";
         private const int FirmPress = -1;   // the list's first row
         private const int UndoMs = 6000, LiftMs = 150;
         private const float SameMost = 0.3f;   // takes further apart than this aren't the same gesture
@@ -62,10 +62,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly Grid _windows = new();
         private WindowsGesturesWatch? _watch;
         private (WindowsGestures.Row, WindowsGestures.Row, bool) _shown;
+        private bool _redraw;
 
         public GesturesPage(bool windows = false) : base("Gestures", windows ? WindowsSub : YoursSub)
         {
             _windowsTab = windows;
+            MoveFive();
             // recording, the trackpad moves no pointer: Esc is the way out
             var esc = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Escape };
             esc.Invoked += (_, e) =>
@@ -99,7 +101,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // the tabs 39 down, as Vellum, lower than other pages' buttons: their line 9 above the cards (user 2026-12-14)
             HeaderRight.Margin = new Thickness(0, 38, 24, 0);
             HeaderRight.Children.Clear();
-            HeaderRight.Children.Add(Ui.Tabs(new[] { "Your gestures", "Windows" }, _windowsTab ? 1 : 0, i =>
+            HeaderRight.Children.Add(Ui.Tabs(new[] { "Your gestures", "Swipes" }, _windowsTab ? 1 : 0, i =>
             {
                 Leave();
                 _draft = null;
@@ -653,8 +655,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     ShowSave();
                 }) is { } dd)
                     make.Add(dd);
-                if (Settings.IsSlide(d.Action))
-                    make.AddRange(SlideRows(d.Action, d.Shortcut, v => d.Shortcut = v));
                 if (d.Takes.Count == 3 && d.Takes[0].Fingers >= 3)
                     make.Add(("Starts with", null, null, StartsWith(d.Takes[0], firm =>
                     {
@@ -748,8 +748,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             };
             if (Detail(g.Action, g.Shortcut, g.Name, v => Change(m => m with { Shortcut = v })) is { } gd)
                 rows.Add(gd);
-            if (Settings.IsSlide(g.Action))
-                rows.AddRange(SlideRows(g.Action, g.Shortcut, v => Change(m => m with { Shortcut = v })));
             if (g.Fingers >= 3)   // one and two fingers always start with a firm press: nothing to pick
                 rows.Add(("Starts with", null, null, StartsWith(g.Takes[0], firm =>
             {
@@ -784,21 +782,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _ => ("louder", "quieter"),
             };
             return $"{FingerWords(g.Fingers)}: {one} is {more}, {other} is {less}";
-        }
-
-        /// <summary>A slide's row: its speed.</summary>
-        private static (string, string?, string?, FrameworkElement)[] SlideRows(string action, string detail, Action<string> changed)
-        {
-            SlideTarget t = SlideTarget.Parse(detail);
-            var speed = Ui.Segmented(SlideTarget.Speeds, Array.IndexOf(SlideTarget.Speeds, t.Speed), i => changed((t = t with { Speed = SlideTarget.Speeds[i] }).Format()));
-            ToolTipService.SetToolTip(speed, action switch
-            {
-                Settings.PlaybackSlide => "Across the whole trackpad: 30 seconds, 2 minutes or 10 minutes. A circle's full turn: a quarter of that",
-                Settings.BrightnessSlide => "How far your fingers go from dark to full. It sets the screen the pointer is on",
-                Settings.UndoRedo => "How far your fingers go for each step. Rests in terminals, where Ctrl+Z suspends what runs",
-                _ => "How far your fingers go from silent to full",
-            });
-            return new (string, string?, string?, FrameworkElement)[] { ("Speed", null, null, speed) };   // its taps: the Tap back page
         }
 
         /// <summary>The row under Action with what it needs: the keys, the app, or the command; null for an action without.</summary>
@@ -1002,9 +985,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void ShowWindows()
         {
             var now = (WindowsGestures.Read(3), WindowsGestures.Read(4), WindowsGestures.FourFingerSwitchesDesktops());
-            if (_windows.Children.Count > 0 && now == _shown)
+            if (_windows.Children.Count > 0 && now == _shown && !_redraw)
                 return;
-            _shown = now;
+            (_shown, _redraw) = (now, false);
             _windows.Children.Clear();
             _windows.Children.Add(WindowsTab());
         }
@@ -1014,36 +997,48 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// set: CuttingBoard only reads them, decided 2026-12-14); under them Loop desktops, how it moves, and the way to
         /// Windows' own settings. Loop desktops is greyed out while Windows' 4-finger left and right don't switch desktops.
         /// </summary>
-        private static Grid WindowsTab()
+        private Grid WindowsTab()
         {
-            const double row = 64;
-            var page = Ui.Rows(48 + 4 * row + 4, 16, Ui.SettingsCardHeight(true, 3), null);
-            var two = Ui.Columns(null, 16, null);
-            for (int i = 0; i < 2; i++)
+            const double row = 52;
+            var page = Ui.Rows(48 + 5 * row, 16, null);
+            var three = Ui.Columns(null, 16, null, 16, null);
+            (string Label, string Icon)[] ways = { ("Tap", "pointer"), ("Swipe up", "arrow-up"), ("Swipe down", "arrow-down"), ("Swipe left", "arrow-left"), ("Swipe right", "arrow-right") };
+            for (int i = 0; i < 3; i++)
             {
                 int fingers = 3 + i;
-                var w = WindowsGestures.Read(fingers);
                 var g = new Grid();
                 Ui.CardHead(g, $"{fingers} fingers");
-                (string Label, string Icon, string Value)[] rows =
+                var from = Ui.Text(fingers == 5 ? "Yours to set" : "Windows", 12, "dim");
+                from.HorizontalAlignment = HorizontalAlignment.Right;
+                from.VerticalAlignment = VerticalAlignment.Top;
+                from.Margin = new Thickness(0, 19, 20, 0);
+                g.Children.Add(from);
+                var w = fingers < 5 ? WindowsGestures.Read(fingers) : default;
+                string[] said = { w.Tap, w.Up, w.Down, w.Left, w.Right };
+                for (int k = 0; k < ways.Length; k++)
                 {
-                    ("Tap", "pointer", w.Tap), ("Swipe up", "arrow-up", w.Up), ("Swipe down", "arrow-down", w.Down), ("Left / right", "arrow-left-right", w.Sideways),
-                };
-                for (int k = 0; k < rows.Length; k++)
-                {
-                    var v = Ui.Text(rows[k].Value, 13);
-                    v.TextTrimming = TextTrimming.CharacterEllipsis;
-                    v.MaxWidth = 240;
-                    v.IsHitTestVisible = true;
-                    ToolTipService.SetToolTip(v, rows[k].Value.Replace("Shortcut: ", "Custom shortcut "));
-                    var r = Ui.SettingRow(0, true, rows[k].Label, rows[k].Icon, v);
+                    FrameworkElement control;
+                    if (fingers == 5)
+                        control = FiveDropdown(Settings.FiveWays[k], ways[k].Label);
+                    else
+                    {
+                        var v = Ui.Text(said[k], 13);
+                        v.TextTrimming = TextTrimming.CharacterEllipsis;
+                        v.MaxWidth = 150;
+                        v.IsHitTestVisible = true;
+                        ToolTipService.SetToolTip(v, said[k].Replace("Shortcut: ", "Custom shortcut "));
+                        control = v;
+                    }
+                    var r = Ui.SettingRow(0, true, ways[k].Label, ways[k].Icon, control);
                     r.Height = row;
                     r.Margin = new Thickness(0, 48 + k * row, 0, 0);
                     g.Children.Add(r);
                 }
-                two.Children.Add(Ui.At(Ui.Card(g), 0, 2 * i));
+                three.Children.Add(Ui.At(Ui.Card(g), 0, 2 * i));
             }
-            page.Children.Add(two);
+            page.Children.Add(three);
+            var bottom = Ui.Columns(null, 16, null);
+            page.Children.Add(Ui.At(bottom, 2));
 
             bool ready = WindowsGestures.FourFingerSwitchesDesktops();
             var how = Ui.Segmented(new[] { "Slide", "Instant" }, Settings.LoopDesktopsInstant ? 1 : 0, i =>
@@ -1065,12 +1060,124 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var open = Ui.Button("Change in Windows", icon: "external-link");
             ToolTipService.SetToolTip(open, "Opens Windows' touchpad settings");
             open.Click += async (_, _) => await global::Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:devices-touchpad"));
-            page.Children.Add(Ui.At(Ui.SettingsCard("Desktops and settings",
-                ("Loop desktops", ready ? "A 4-finger swipe past the last desktop goes to the first, and back"
-                    : "Needs 4-finger left / right set to Switch desktops in Windows", "repeat", sw),
-                ("How it moves", "Slide: as Windows does. Instant: no animation", "arrow-left-right", how),
-                ("Change these gestures", "They are set in Windows; this page follows at once", "settings", open)), 2));
+            bottom.Children.Add(Ui.SettingsCard("Desktops and settings",
+                ("Loop desktops", ready ? "Past the last one, back to the first" : "Needs 4-finger left / right to switch desktops", "repeat", sw),
+                ("How it moves", "Windows' slide, or at once", "arrow-left-right", how),
+                ("Change 3 and 4 fingers", "They are set in Windows", "external-link", open)));
+
+            // every slide's speed and pill, here and in Your gestures; their taps on the Tap back page
+            var speed = Ui.Segmented(SlideTarget.Speeds, Array.IndexOf(SlideTarget.Speeds, Settings.SlideSpeed), i =>
+            {
+                Settings.SlideSpeed = SlideTarget.Speeds[i];
+                SettingsPage.TellAgent();
+            });
+            ToolTipService.SetToolTip(speed, "How far your fingers go: from silent to full, from dark to full, or across a video");
+            var pill = Ui.Button("Customize", width: 104);
+            ToolTipService.SetToolTip(pill, PillPicker.Words(gestures: true));
+            pill.Click += (_, _) => PillPicker.Show(pill, () => ToolTipService.SetToolTip(pill, PillPicker.Words(gestures: true)), gestures: true);
+            var taps = Ui.Button("Open", width: 72);
+            taps.Click += (_, _) => Go?.Invoke("tapback");
+            var card = Ui.SettingsCard("Slides",
+                ("Speed", "How far your fingers go", "gauge", speed),
+                ("Pill", "Where the level or the time shows", "panel-bottom", pill),
+                ("Tap back", $"Every {TapMoment.Every(Settings.VolumeSlide)}%, playback every {TapMoment.Every(Settings.PlaybackSlide)} s", "vibrate", taps));
+            var all = Ui.Text("The same for every slide", 12, "dim");
+            all.HorizontalAlignment = HorizontalAlignment.Right;
+            all.VerticalAlignment = VerticalAlignment.Top;
+            all.Margin = new Thickness(0, 19, 20, 0);
+            ((Grid)card.Child).Children.Add(all);
+            bottom.Children.Add(Ui.At(card, 0, 2));
             return page;
+        }
+
+        /// <summary>
+        /// A five-finger way's action: Nothing, or any action (the tap no slide). A slide goes on both ways of its
+        /// direction; another action on one way of a slide frees the other. Open app, Run command and Custom shortcut
+        /// open their panel; once set, Change… opens it again.
+        /// </summary>
+        private Button FiveDropdown(string way, string name)
+        {
+            var (action, detail) = Settings.Five(way);
+            string other = way switch { "Up" => "Down", "Down" => "Up", "Left" => "Right", "Right" => "Left", _ => "" };
+            string shown = action.Length == 0 ? "Nothing" : action switch
+            {
+                "Open app" when AppTarget.Parse(detail) is AppTarget t => t.Name,
+                "Run command" when detail.Length > 0 => CommandTarget.Parse(detail).Command,
+                "Custom shortcut" when detail.Length > 0 => detail,
+                _ => action,
+            };
+            bool needs = action is "Open app" or "Run command" or "Custom shortcut";
+            var choices = (needs ? new[] { "Change…" } : Array.Empty<string>()).Concat(new[] { "Nothing" })
+                .Concat(Settings.GestureActions.Where(a => way != "Tap" || !Settings.IsSlide(a))).ToArray();
+            Button? b = null;
+            void Set(string a, string d)
+            {
+                var (was, _) = Settings.Five(way);
+                Settings.SetFive(way, a, d);
+                if (other.Length > 0 && Settings.IsSlide(a))
+                    Settings.SetFive(other, a, d);   // a slide has both ways
+                else if (other.Length > 0 && Settings.IsSlide(was))
+                    Settings.SetFive(other, "", "");
+                SettingsPage.TellAgent();
+                _redraw = true;
+                ShowWindows();
+            }
+            void Ask(string a)
+            {
+                string gesture = $"5 fingers, {name.ToLowerInvariant()}";
+                switch (a)
+                {
+                    case "Open app":
+                        OpenAppPanel.Show(b!, gesture, a == action ? AppTarget.Parse(detail) : null, t => Set(a, t.Format()));
+                        break;
+                    case "Run command":
+                        CommandPanel.Show(b!, gesture, CommandTarget.Parse(a == action ? detail : ""), t => Set(a, t.Format()));
+                        break;
+                    default:
+                        TapBackPanel.ShowPanel(b!, 170, 40, _ => ShortcutBox(a == action ? detail : "", v => Set(a, v)));
+                        break;
+                }
+            }
+            b = Ui.Dropdown(shown, 116, choices, v =>
+            {
+                if (v == "Change…")
+                    Ask(action);
+                else if (v is "Open app" or "Run command" or "Custom shortcut")
+                    Ask(v);
+                else if (v != (action.Length == 0 ? "Nothing" : action))
+                    Set(v == "Nothing" ? "" : v, Settings.IsSlide(v) ? new SlideTarget("Normal", true).Format() : "");
+            });
+            ToolTipService.SetToolTip(b, Settings.IsSlide(action) ? $"{action}: both ways, the other row follows" : shown);
+            return b;
+        }
+
+        /// <summary>
+        /// Once: the five-finger straight slides recorded before the Swipes tab move into it (user 2026-12-14), so they
+        /// keep working and the list keeps only shapes.
+        /// </summary>
+        private void MoveFive()
+        {
+            if (Settings.Get("Five.Moved", "") == "1")
+                return;
+            bool moved = false;
+            foreach (Gesture g in _mine.ToList())
+            {
+                if (g.Fingers != 5 || g.Firm || !g.Slides || g.Kind != SlideKind.Straight)
+                    continue;
+                var (one, two) = g.SlidesUpright ? ("Up", "Down") : ("Right", "Left");
+                if (Settings.Five(one).Action.Length > 0)
+                    continue;
+                Settings.SetFive(one, g.Action, g.Shortcut);
+                Settings.SetFive(two, g.Action, g.Shortcut);
+                _mine.Remove(g);
+                moved = true;
+            }
+            Settings.Set("Five.Moved", "1");
+            if (moved)
+            {
+                _selected = FirmPress;
+                Persist();
+            }
         }
     }
 }

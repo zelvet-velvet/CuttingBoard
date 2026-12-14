@@ -47,14 +47,15 @@ internal static unsafe partial class Haptic
         }
     }
 
-    /// <summary>Plays the pattern when the user wants it, on its own thread (taps are tens of ms apart).</summary>
-    public static void TapIfWanted()
+    /// <summary>Plays the pattern when the user wants it, on its own thread (taps are tens of ms apart); at once when no
+    /// click came just before.</summary>
+    public static void TapIfWanted(bool afterClick = true)
     {
         if (!Settings.GetBool(Settings.GesturesTapBack, true))
             return;
         // read each time: the file is cached until it changes
         PatternTap[] taps = Settings.TapBackPattern;
-        new Thread(() => Play(taps, AfterClickMs)) { IsBackground = true, Name = "TapBack" }.Start();
+        new Thread(() => Play(taps, afterClick ? AfterClickMs : 0)) { IsBackground = true, Name = "TapBack" }.Start();
     }
 
     /// <summary>A short pattern now, without waiting for a click's own tap (the number pad's ticks and keys).</summary>

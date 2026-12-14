@@ -42,8 +42,10 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
-    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6;
+    // no frame for this long: the fingers are gone, though the trackpad never said so
+    private const uint GestureLiftMs = 150;
     // Hold to repeat: ⌫ and the arrows again after this long held, then this often
     private const uint RepeatDelayMs = 450, RepeatEveryMs = 70;
     // Type with Firm click: the clicking finger presses at least this hard (normal clicks peak 65-128; under the firm line)
@@ -315,6 +317,20 @@ internal static unsafe class FirmPress
             Native.PostMessage(s_hwnd, WmReload, IntPtr.Zero, IntPtr.Zero);
     }
 
+    /// <summary>The settings app records a gesture (its window), or is done (zero).</summary>
+    public static void Record(IntPtr window)
+    {
+        if (s_hwnd != IntPtr.Zero)
+            Native.PostMessage(s_hwnd, WmRecord, window, IntPtr.Zero);
+    }
+
+    /// <summary>The settings app pauses gestures and the desktop loop while it is in front (its window), or no longer (zero).</summary>
+    public static void Pause(IntPtr window)
+    {
+        if (s_hwnd != IntPtr.Zero)
+            Native.PostMessage(s_hwnd, WmPause, window, IntPtr.Zero);
+    }
+
     /// <summary>The tray's Number pad item: on or off (on the input thread).</summary>
     public static void TogglePad()
     {
@@ -361,6 +377,7 @@ internal static unsafe class FirmPress
     {
         s_action = Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault);
         s_shortcut = Settings.Get(Settings.FirmPressShortcut, "");
+        (s_action, s_shortcut) = Settings.Upgraded(s_action, s_shortcut);
         s_threshold = Settings.FirmThreshold;
         s_firmOn = Settings.GetBool(Settings.FirmPressOn, false) && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
         s_padAllowed = PadAllowed;
@@ -376,17 +393,18 @@ internal static unsafe class FirmPress
         s_landed = Settings.NumberPadBetweenNow == "The key you were on";
         NumberPad.Read();
         DesktopLoop.Read();
+        Gestures.Read();
         if (!s_padAllowed && NumberPad.IsOn)
             SetPad(false);
         Hook();
     }
 
-    /// <summary>The hook and touch input on when anything listens, off otherwise. The desktop loop needs only the
-    /// touches, never the mouse hook.</summary>
+    /// <summary>The hook and touch input on when anything listens, off otherwise. The desktop loop and gestures that start
+    /// on touch need only the touches, never the mouse hook.</summary>
     private static void Hook()
     {
-        bool on = s_firmOn || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
-        bool touches = on || DesktopLoop.On;
+        bool on = s_firmOn || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
+        bool touches = on || DesktopLoop.On || Gestures.On;
         if (touches && !s_touching)
             s_touching = TouchReader.Start(s_hwnd);
         if (on && s_hook == IntPtr.Zero)
@@ -398,6 +416,7 @@ internal static unsafe class FirmPress
             Native.UnhookWindowsHookEx(s_hook);
             s_hook = IntPtr.Zero;
             s_state = State.Idle;
+            s_drawing = false;
         }
         if (!touches && s_touching)
         {
@@ -441,6 +460,19 @@ internal static unsafe class FirmPress
                         + (wParam != IntPtr.Zero ? "in the corner, waits for firm" : "not in the corner (x 0.75 and over, y 0.30 and under)"));
                     return 0;
                 }
+                case WmRecord:
+                    Gestures.Record(wParam);
+                    s_drawing = false;
+                    if (wParam != IntPtr.Zero && NumberPad.IsOn)
+                        SetPad(false);   // its presses would type
+                    Hook();
+                    return 0;
+                case WmPause:
+                    Gestures.Pause(wParam);
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)GestureTimer:
+                    GestureLifted();
+                    return 0;
                 case WmReplayDown:
                     ReplayDown();
                     return 0;
@@ -635,8 +667,22 @@ internal static unsafe class FirmPress
     private static void OnFrame(Touch t)
     {
         DesktopLoop.OnFrame(t);
+        if (!NumberPad.IsOn)
+        {
+            if (Gestures.Frame(s_drawing) || s_drawing)
+            {
+                if (t.Touching)
+                {
+                    Native.SetTimer(s_hwnd, GestureTimer, GestureLiftMs, IntPtr.Zero);
+                    if (Gestures.Early(out Gesture? g, out bool press))
+                        Answer(g, press);   // the pointer stays still until they have all lifted
+                }
+                else
+                    GestureLifted();
+            }
+        }
         if (s_hook == IntPtr.Zero)
-            return;   // touches on for the desktop loop only
+            return;   // touches on for the desktop loop or gestures on touch only
         Track();
         bool wasDown = s_button;
         s_button = t.Button;
@@ -671,8 +717,25 @@ internal static unsafe class FirmPress
         }
         if (s_state == State.Holding)
             s_downPeak = Math.Max(s_downPeak, t.Pressure);
+        // two fingers clicking: a recorded gesture may follow, so the right click waits until they lift (GestureLifted makes
+        // it, if they stayed where they were). No firm press needed: nothing else starts with a two-finger click and a
+        // move, and asking for one within the hold-back missed most goes (user 2026-12-14). A two-finger tap has no button
+        // down and stays the click it was.
+        if (s_state == State.Holding && !s_padPlace && t.Button && t.Fingers == 2 && Gestures.StartsFirm(2))
+        {
+            s_state = State.Firm;
+            Native.KillTimer(s_hwnd, HoldTimer);
+            s_drawing = true;
+            return;
+        }
         if (t.Pressure < s_threshold)
             return;
+        // three fingers and more pressed firmly: Windows sends no click for it, or one of its own gestures
+        if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !NumberPad.IsOn && Gestures.StartsFirm(t.Fingers))
+        {
+            s_drawing = true;
+            return;
+        }
         if (s_state == State.Holding)
         {
             bool turn = s_padTurnOn switch
@@ -681,11 +744,19 @@ internal static unsafe class FirmPress
                 "Hold anywhere" => true,
                 "Two-finger press" => t.Fingers >= 2,
                 _ => false,
-            } && s_padAllowed;
+            } && s_padAllowed && !Gestures.Recording;
             if (turn)
             {
                 PadLog.Write($"firm after {Environment.TickCount64 - s_downMs} ms (pressure {t.Pressure}): {(s_padTurnOn != "Two-finger press" ? "hold starts" : "turns over")}");
                 PadPress();
+            }
+            else if (Gestures.StartsFirm(t.Fingers))
+            {
+                // a recorded gesture may follow: the pointer stays still and the fingers are followed until they lift
+                // (GestureLifted); a firm press that stays where it is runs the firm press's own action then
+                s_state = State.Firm;
+                Native.KillTimer(s_hwnd, HoldTimer);
+                s_drawing = true;
             }
             else if (s_firmOn && !s_right)
             {
@@ -702,6 +773,40 @@ internal static unsafe class FirmPress
             if (InCorner(s_decided ? s_keyAt : s_downTouch))
                 PadPress();
         }
+    }
+
+    // a gesture is being drawn: it started with a firm press, the fingers haven't lifted yet
+    private static bool s_drawing;
+
+    /// <summary>The fingers have lifted: runs the gesture they did, or the firm press (off: a click) if they only pressed.</summary>
+    private static void GestureLifted()
+    {
+        Native.KillTimer(s_hwnd, GestureTimer);
+        s_drawing = false;
+        if (Gestures.Recording || NumberPad.IsOn)
+        {
+            Gestures.Drop();
+            return;
+        }
+        Gesture? g = Gestures.Lifted(out bool press);
+        Answer(g, press);
+    }
+
+    /// <summary>Runs what the fingers did: the tap back first, so it is felt before the action shows.</summary>
+    private static void Answer(Gesture? g, bool press)
+    {
+        if (g is not null)
+        {
+            Haptic.TapIfWanted(afterClick: false);
+            RunAction(g.Action, g.Shortcut, g.Name);
+        }
+        else if (press && s_firmOn && !s_right)
+        {
+            Haptic.TapIfWanted();
+            RunAction(s_action, s_shortcut);
+        }
+        else if (press)
+            Click(down: true, up: true);   // just a hard click: it was held back, so it is made now
     }
 
     /// <summary>The number pad's press: the holds start counting, the others turn it on or off at once.</summary>
@@ -775,6 +880,22 @@ internal static unsafe class FirmPress
             if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
             {
                 uint msg = (uint)wParam;
+                // a gesture is being recorded: the trackpad moves, clicks and scrolls nothing (a mouse still does). A button
+                // already down when it started (the click on Add gesture) still comes up.
+                if (s_lastTouchMs != 0 && Environment.TickCount64 - s_lastTouchMs <= TapClickMs && Gestures.Recording)
+                    switch (msg)
+                    {
+                        case Native.WM_LBUTTONDOWN:
+                        case Native.WM_RBUTTONDOWN:
+                        case Native.WM_MBUTTONDOWN:
+                            s_state = State.Dropped;
+                            s_upMsg = msg + 1;
+                            return 1;
+                        case Native.WM_MOUSEMOVE:
+                        case Native.WM_MOUSEWHEEL:
+                        case Native.WM_MOUSEHWHEEL:
+                            return 1;
+                    }
                 switch (msg)
                 {
                     case Native.WM_LBUTTONDOWN:
@@ -788,6 +909,12 @@ internal static unsafe class FirmPress
                             if (TouchFresh || s_buttonPress)
                                 return 1;
                             break;
+                        }
+                        if (s_drawing && TouchFresh)
+                        {
+                            s_state = State.Dropped;   // pressed again while drawing: part of the gesture
+                            s_upMsg = msg + 1;
+                            return 1;
                         }
                         if (s_state != State.Idle)
                         {
@@ -814,7 +941,7 @@ internal static unsafe class FirmPress
                             s_mayType = true;   // only Enter can be the off hold, and it waits for its release
                             return 1;
                         }
-                        bool pad = s_padAllowed && s_padTurnOn switch
+                        bool pad = s_padAllowed && !Gestures.Recording && s_padTurnOn switch
                         {
                             // the bottom-right of the trackpad clicks right (Windows' right-click zone): turned left, that's the corner
                             "Hold in the corner" => InCorner(s_touch),
@@ -824,7 +951,7 @@ internal static unsafe class FirmPress
                         };
                         if (s_padAllowed)
                             Native.PostMessage(s_hwnd, WmLogDown, pad ? 1 : IntPtr.Zero, IntPtr.Zero);   // written off the hook
-                        if (pad || (s_firmOn && !right))
+                        if (pad || (s_firmOn && !right) || Gestures.StartsFirm(s_touch.Fingers))
                         {
                             s_state = State.Holding;
                             s_padPlace = pad;
@@ -849,14 +976,14 @@ internal static unsafe class FirmPress
                             s_state = State.Dropped;   // moved: not a hold
                             Native.PostMessage(s_hwnd, WmHoldLetGo, IntPtr.Zero, IntPtr.Zero);
                         }
-                        if (s_state == State.PadHold || (NumberPad.IsOn && TouchFresh))
+                        if (s_state == State.PadHold || ((NumberPad.IsOn || s_drawing) && TouchFresh))
                             return 1;   // the pointer stays still
                         break;
                     }
                     case Native.WM_MOUSEWHEEL:
                     case Native.WM_MOUSEHWHEEL:
-                        if (NumberPad.IsOn && TouchFresh)
-                            return 1;   // no scrolling under the number pad
+                        if ((NumberPad.IsOn || s_drawing) && TouchFresh)
+                            return 1;   // no scrolling under the number pad or a gesture
                         break;
                     case Native.WM_LBUTTONUP:
                     case Native.WM_RBUTTONUP:
@@ -918,8 +1045,8 @@ internal static unsafe class FirmPress
         Native.SendInput(n, inputs, sizeof(Native.INPUT));
     }
 
-    /// <summary>The actions offered in the Gestures list's Firm press row (keep in step with GesturesPage.FirmActions).</summary>
-    private static void RunAction(string action, string shortcut)
+    /// <summary>Runs a gesture's or the firm press's action (Settings.GestureActions).</summary>
+    private static void RunAction(string action, string shortcut, string name = "Firm press")
     {
         switch (action)
         {
@@ -932,12 +1059,29 @@ internal static unsafe class FirmPress
             case "Show desktop":
                 Keys.Send(Keys.Parse("Win+D"));
                 break;
+            case "Task View":
+                Keys.Send(Keys.Parse("Win+Tab"));
+                break;
+            case "Mute":
+                Keys.Send(Keys.Parse("Mute"));
+                break;
+            case "Play / pause":
+                Keys.Send(Keys.Parse("PlayPause"));
+                break;
+            case "Number pad":
+                TogglePad();
+                break;
             case "Custom shortcut":
                 Keys.Send(Keys.Parse(shortcut));
                 break;
-            case "Open Calculator":
-                // not on this thread: starting a program can take a moment and the hook must stay quick
-                ThreadPool.UnsafeQueueUserWorkItem(_ => Native.ShellExecute(IntPtr.Zero, "open", "calc.exe", null, null, 1), null);
+            case "Open app":
+                // ToFront borrows the input of the app in front, so it runs here, on the input thread (it is quick);
+                // starting a program is not waited for
+                if (AppTarget.Parse(shortcut) is AppTarget t)
+                    Launcher.Open(t);
+                break;
+            case "Run command":
+                Launcher.RunForGesture(CommandTarget.Parse(shortcut), name);
                 break;
         }
     }

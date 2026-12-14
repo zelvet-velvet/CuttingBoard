@@ -51,6 +51,15 @@ internal static class WindowsGestures
         return new Row(TapName(k, name, fingers), Swipe(0, "Up"), Swipe(1, "Down"), Swipe(2, "Left"), Swipe(3, "Right"));
     }
 
+    /// <summary>Windows does something with this many fingers (a tap or a swipe that isn't Nothing): 3 and 4 only.</summary>
+    public static bool Uses(int fingers)
+    {
+        if (fingers is not (3 or 4))
+            return false;
+        Row r = Read(fingers);
+        return r.Tap != "Nothing" || r.Up != "Nothing" || r.Down != "Nothing" || r.Left != "Nothing" || r.Right != "Nothing";
+    }
+
     /// <summary>Windows switches desktops with a 4-finger swipe both ways: the desktop loop builds on that.</summary>
     public static bool FourFingerSwitchesDesktops()
     {

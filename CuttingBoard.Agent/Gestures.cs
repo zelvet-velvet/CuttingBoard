@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+
+namespace CuttingBoard.Agent;
+
+/// <summary>
+/// The recorded gestures at work (Phase 5): follows the fingers (<see cref="GestureCapture"/>), and once they have all
+/// lifted runs the recorded gesture they did, if any. A gesture starts with a firm press (one or two fingers would
+/// otherwise move the pointer or scroll; <see cref="FirmPress"/> tells the firm press from a click and keeps the pointer
+/// still meanwhile) or on touch (three fingers and more). Everything runs on the input thread; nothing is followed while no
+/// gesture is on. Each go that could have been one is written to gestures.log, with how close it came.
+/// </summary>
+internal static class Gestures
+{
+    private static List<Gesture> s_on = new();
+    private static readonly GestureCapture s_capture = new();
+    private static IntPtr s_recorder, s_pauser;
+
+    // resting this long at the end of a shape runs it, the fingers still down; longer when another gesture could still
+    // come of it (a swipe down that turns into an L)
+    private const int RestMs = 80, RestLongMs = 260;
+    private static bool s_done;      // this touch has had its answer
+    private static bool s_looked;    // this rest has been looked at
+
+    /// <summary>A gesture that starts on touch is on: every touch of three fingers and more is followed.</summary>
+    private static bool s_touch;
+
+    /// <summary>A gesture that starts with a firm press of one finger / of two and more is on.</summary>
+    public static bool FirmOne { get; private set; }
+    public static bool FirmMany { get; private set; }
+
+    public static bool On => s_on.Count > 0 || RecorderOpen;
+
+    /// <summary>The settings app is recording a gesture, in front or not: the touches and the mouse hook stay on.</summary>
+    public static bool RecorderOpen => s_recorder != IntPtr.Zero && Native.IsWindow(s_recorder);
+
+    /// <summary>Recording, with the settings app in front: the trackpad is its alone, no pointer, click, scroll or gesture.</summary>
+    public static bool Recording => s_recorder != IntPtr.Zero && Native.GetForegroundWindow() == s_recorder;
+
+    /// <summary>Gestures and the desktop loop rest: recording, or the settings app in front shows the touches (the Overview).</summary>
+    public static bool Paused => Recording || (s_pauser != IntPtr.Zero && Native.GetForegroundWindow() == s_pauser);
+
+    /// <summary>Whether a firm press of this many fingers starts a gesture.</summary>
+    public static bool StartsFirm(int fingers) => !Paused && (fingers > 1 ? FirmMany : FirmOne);
+
+    public static void Read()
+    {
+        s_on = new List<Gesture>();
+        (s_touch, FirmOne, FirmMany) = (false, false, false);
+        foreach (Gesture g in Settings.Gestures)
+            if (g.On && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
+            {
+                s_on.Add(g);
+                s_touch |= !g.Firm;
+                FirmOne |= g.Firm && g.Fingers == 1;
+                FirmMany |= g.Firm && g.Fingers > 1;
+            }
+        Drop();
+    }
+
+    /// <summary>The settings app starts (its window) or stops (zero) recording.</summary>
+    public static void Record(IntPtr window)
+    {
+        s_recorder = window;
+        Drop();
+    }
+
+    /// <summary>The settings app pauses the gestures while it is in front (its window), or no longer (zero).</summary>
+    public static void Pause(IntPtr window)
+    {
+        s_pauser = window;
+        Drop();
+    }
+
+    /// <summary>
+    /// A whole frame; <paramref name="drawing"/>: a firm press started a gesture. True while the fingers are followed and
+    /// should be ended by <see cref="Lifted"/> even if the trackpad never reports them gone.
+    /// </summary>
+    public static bool Frame(bool drawing)
+    {
+        if (s_on.Count == 0 || Paused)
+            return false;
+        Span<(int Id, float X, float Y)> now = stackalloc (int, float, float)[TouchReader.MaxContacts];
+        int n = 0;
+        for (int i = 0; i < TouchReader.ContactCount; i++)
+            if (TouchReader.Contacts[i] is { Palm: false } c)
+                now[n++] = (c.Id, c.X, c.Y);
+        if (n == 0 || (!drawing && !(s_touch && (n >= 3 || s_capture.Fingers >= 3))))
+            return s_capture.Active;
+        s_capture.Frame(now[..n], drawing, Environment.TickCount64);
+        return true;
+    }
+
+    /// <summary>
+    /// Looks, after each frame, whether the gesture is done while fingers are still on the trackpad: the first finger has
+    /// lifted, or they rest at the end of a shape that fits. Then it can be felt (the tap back), not only seen. False: not yet.
+    /// </summary>
+    public static bool Early(out Gesture? found, out bool press)
+    {
+        (found, press) = (null, false);
+        if (s_done || !s_capture.Active)
+            return false;
+        if (s_capture.Ended)
+        {
+            found = Look(s_capture.SoFar(), out press);
+            return s_done = true;
+        }
+        if (s_capture.RestMs < RestMs)
+        {
+            s_looked = false;
+            return false;
+        }
+        if (s_looked || s_capture.RestMs < (Others() ? RestLongMs : RestMs))
+            return false;
+        s_looked = true;
+        if (s_capture.SoFar() is not { Still: false } go || Gesture.Find(s_on, go) is null)
+            return false;
+        found = Look(go, out press);
+        return s_done = true;
+    }
+
+    /// <summary>More than one gesture with these fingers and this start is on.</summary>
+    private static bool Others()
+    {
+        int n = 0;
+        foreach (Gesture g in s_on)
+            if (g.Fingers == s_capture.Fingers && g.Firm == s_capture.Firm)
+                n++;
+        return n > 1;
+    }
+
+    /// <summary>The fingers have lifted: the gesture they did, or null.</summary>
+    /// <param name="press">It was only a firm press of one or two fingers, and no recorded gesture.</param>
+    public static Gesture? Lifted(out bool press)
+    {
+        press = false;
+        bool answered = s_done;
+        GestureTake? take = s_capture.Active ? s_capture.Finish() : null;
+        s_done = s_looked = false;
+        return answered ? null : Look(take, out press);
+    }
+
+    private static Gesture? Look(GestureTake? take, out bool press)
+    {
+        press = false;
+        if (take is not GestureTake go)
+            return null;
+        Gesture? found = go is { Fingers: 1, Still: true } ? null : Gesture.Find(s_on, go);
+        press = found is null && go is { Firm: true, Fingers: <= 2, Still: true };
+        var near = new System.Text.StringBuilder();
+        foreach (Gesture g in s_on)
+            if (g.Difference(go) is float d)
+                near.Append($"  {g.Name} {d:0.00} of {g.Limit:0.00}");
+        Log($"{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
+        return found;
+    }
+
+    public static void Drop()
+    {
+        s_capture.Reset();
+        s_done = s_looked = false;
+    }
+
+    private static readonly string LogPath = System.IO.Path.Combine(Settings.Folder, "gestures.log");
+
+    private static void Log(string line)
+    {
+        try
+        {
+            var f = new System.IO.FileInfo(LogPath);
+            if (f.Exists && f.Length > 100_000)
+                f.Delete();
+            System.IO.File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss.fff} {line}\r\n");
+        }
+        catch
+        {
+        }
+    }
+}

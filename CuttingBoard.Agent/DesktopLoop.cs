@@ -31,7 +31,8 @@ internal static unsafe partial class DesktopLoop
     private static Thread? s_worker;
 
     // input thread
-    private static bool s_swiping;
+    private static bool s_swiping, s_paused;
+    private static bool s_five;   // a fifth finger joined: a five-finger gesture, not Windows' swipe
     private static float s_startX, s_lastX;
 
     // worker thread: as read when the swipe started
@@ -68,17 +69,27 @@ internal static unsafe partial class DesktopLoop
             x += TouchReader.Contacts[i].X;
         x = n > 0 ? x / n : s_lastX;
 
-        if (!s_swiping && t.Fingers >= 4)
+        if (t.Fingers >= 5)
+            s_five = true;   // until all lift: a five-finger gesture never loops the desktops
+        if (t.Fingers < 3 && !s_swiping)
+            s_five = false;
+        if (!s_swiping && t.Fingers == 4 && !s_five)
         {
             s_swiping = true;
             s_startX = s_lastX = x;
-            s_work.Add(SwipeStarted);
+            s_paused = Gestures.Paused;
+            if (!s_paused)
+                s_work.Add(SwipeStarted);
         }
         else if (s_swiping && t.Fingers >= 4)
             s_lastX = x;
         else if (s_swiping && t.Fingers < 3)
         {
             s_swiping = false;
+            bool five = s_five;
+            s_five = false;
+            if (s_paused || five)
+                return;   // the settings app had the trackpad when the swipe started
             double dx = s_lastX - s_startX;
             bool instant = s_instant;
             s_work.Add(() => SwipeEnded(dx, instant));

@@ -628,6 +628,109 @@ namespace AmtPtpControlPanel.WinUI3
     }
 
     /// <summary>
+    /// A bar with a few set stops, 170 wide as a dropdown: the track with a dot for each, evenly apart whatever they stand
+    /// for, filled in accent to the thumb, the chosen one's name at its right. Drag or click, or the arrow keys; it is told
+    /// when let go.
+    /// </summary>
+    internal sealed class StopBar : Grid
+    {
+        private const double Wide = 122, Edge = 8, Middle = 16;   // the thumb's half, kept clear at both ends
+        private readonly Canvas _c = new() { Width = Wide, Height = 32, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.Transparent) };
+        private readonly Border _fill = new() { Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B("accent") };
+        private readonly Microsoft.UI.Xaml.Shapes.Ellipse _thumb = new() { Width = 16, Height = 16, StrokeThickness = 2, Fill = Ui.B("accent"), Stroke = Ui.B("tile") };
+        private readonly List<Microsoft.UI.Xaml.Shapes.Ellipse> _dots = new();
+        private readonly TextBlock _name = Ui.Text("", 13);
+        private readonly string[] _names;
+        private readonly Action<int> _picked;
+        private int _at, _told;
+        private bool _drag;
+
+        public StopBar(string name, string[] names, int at, Action<int> picked)
+        {
+            (_names, _picked) = (names, picked);
+            _at = _told = Math.Clamp(at, 0, names.Length - 1);
+            (Width, Height, VerticalAlignment) = (170, 32, VerticalAlignment.Center);
+            IsTabStop = true;
+            UseSystemFocusVisuals = true;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, name);
+            Put(new Border { Width = Wide - 2 * Edge, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B("edge") }, Edge, Middle - 2);
+            Put(_fill, Edge, Middle - 2);
+            for (int i = 0; i < names.Length; i++)
+            {
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6 };
+                _dots.Add(dot);
+                Put(dot, X(i) - 3, Middle - 3);
+            }
+            Put(_thumb, 0, Middle - 8);
+            Children.Add(_c);
+            _name.HorizontalAlignment = HorizontalAlignment.Right;
+            Children.Add(_name);
+            _c.PointerPressed += (_, e) =>
+            {
+                _drag = _c.CapturePointer(e.Pointer);
+                Pick(e);
+            };
+            _c.PointerMoved += (_, e) =>
+            {
+                if (_drag)
+                    Pick(e);
+            };
+            _c.PointerReleased += (_, e) => _c.ReleasePointerCapture(e.Pointer);
+            _c.PointerCaptureLost += (_, _) =>
+            {
+                _drag = false;
+                Tell();
+            };
+            KeyDown += (_, e) =>
+            {
+                int to = e.Key switch
+                {
+                    global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Down => _at - 1,
+                    global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Up => _at + 1,
+                    _ => -2,
+                };
+                if (to == -2)
+                    return;
+                e.Handled = true;
+                Show(to);
+                Tell();
+            };
+            Show(_at);
+        }
+
+        private double X(int i) => Edge + Math.Round((Wide - 2 * Edge) * i / (_names.Length - 1));
+
+        private void Put(FrameworkElement e, double x, double y)
+        {
+            Canvas.SetLeft(e, x);
+            Canvas.SetTop(e, y);
+            _c.Children.Add(e);
+        }
+
+        private void Pick(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+            Show((int)Math.Round((e.GetCurrentPoint(_c).Position.X - Edge) / (Wide - 2 * Edge) * (_names.Length - 1)));
+
+        private void Show(int at)
+        {
+            _at = Math.Clamp(at, 0, _names.Length - 1);
+            _fill.Width = X(_at) - Edge;
+            Canvas.SetLeft(_thumb, X(_at) - 8);
+            for (int i = 0; i < _dots.Count; i++)
+                _dots[i].Fill = Ui.B(i <= _at ? "accent" : "edge");
+            _name.Text = _names[_at];
+            _name.Foreground = Ui.B(_at == 0 ? "dim" : "text");
+        }
+
+        private void Tell()
+        {
+            if (_at == _told)
+                return;
+            _told = _at;
+            _picked(_at);
+        }
+    }
+
+    /// <summary>
     /// A box that acts on the press itself (not the release) and repaints at once: the parts of a segmented control, a
     /// chip, the tray icon styles. Fill and Hover are theme tokens (null: transparent / no hover colour). Space and Enter
     /// press it from the keyboard.

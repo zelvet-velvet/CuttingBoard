@@ -53,6 +53,56 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
         return false;
     }
 
+    /// <summary>The fingers have turned this far round: a dial has started.</summary>
+    private const float DialDegrees = 100;
+
+    /// <summary>Doing this starts a dial on the way (<paramref name="path"/>: the fingers' middle, mm).</summary>
+    public static bool StartsDial(IEnumerable<(float X, float Y)> path)
+    {
+        var meter = new TurnMeter();
+        float turned = 0;
+        foreach (var (x, y) in path)
+            if (MathF.Abs(turned += meter.Add(x, y)) >= DialDegrees)
+                return true;
+        return false;
+    }
+
+    public bool StartsDial() => StartsDial(Middle());
+
+    private IEnumerable<(float X, float Y)> Middle()
+    {
+        for (int k = 0; k < Points; k++)
+            yield return Moved(k);
+    }
+
+    /// <summary>
+    /// What a slide can make of it (user 2026-12-14): a straight swipe is a slider, a round shape (a circle, a C) a dial,
+    /// anything else has no plain up and down (an L, a Z, fingers that part).
+    /// </summary>
+    public SlideKind Kind
+    {
+        get
+        {
+            float length = 0, turned = 0, all = 0, most = 0;
+            var meter = new TurnMeter();
+            (float X, float Y) last = (0, 0), end = Moved(Points - 1);
+            foreach (var p in Middle())
+            {
+                length += Dist(last, p);
+                last = p;
+                float d = meter.Add(p.X, p.Y);
+                turned += d;
+                all += MathF.Abs(d);
+                most = Math.Max(most, MathF.Abs(d));
+            }
+            if (length < 12)
+                return SlideKind.None;
+            if (MathF.Sqrt(end.X * end.X + end.Y * end.Y) >= 0.92f * length)
+                return SlideKind.Straight;
+            return MathF.Abs(turned) >= 140 && MathF.Abs(turned) >= 0.75f * all && most <= 75 && !meter.Reversed ? SlideKind.Round : SlideKind.None;
+        }
+    }
+
     /// <summary>How far the fingers are from where they started at a point of their paths, on average, mm.</summary>
     public (float X, float Y) Moved(int k)
     {
@@ -216,21 +266,78 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
     }
 }
 
-/// <summary>How a Volume slide moves: how far the fingers go for 2 %, and whether each 10 % is felt. Kept as "Normal,1".</summary>
-internal sealed record SlideTarget(string Speed, bool Taps)
+internal enum SlideKind { None, Straight, Round }
+
+/// <summary>
+/// How far a moving finger turns, wherever the middle of its circle is: the change of the way it goes, every 2.5 mm.
+/// Clockwise is positive. Turning back on itself is no turn: the next ones then count the other way by themselves.
+/// </summary>
+internal struct TurnMeter
+{
+    private const float Step = 2.5f;
+    private float _x, _y, _way;
+    private bool _placed, _going;
+
+    /// <summary>It went straight back once.</summary>
+    public bool Reversed { get; private set; }
+
+    /// <summary>Degrees turned since the last one.</summary>
+    public float Add(float x, float y)
+    {
+        if (!_placed)
+        {
+            (_x, _y, _placed) = (x, y, true);
+            return 0;
+        }
+        float dx = x - _x, dy = y - _y;
+        if (dx * dx + dy * dy < Step * Step)
+            return 0;
+        float way = MathF.Atan2(dy, dx), turn = way - _way;   // y runs down, so clockwise grows
+        (_x, _y, _way) = (x, y, way);
+        if (!_going)
+        {
+            _going = true;
+            return 0;
+        }
+        turn = MathF.IEEERemainder(turn, 2 * MathF.PI) * 180 / MathF.PI;
+        if (MathF.Abs(turn) <= 120)
+            return turn;
+        Reversed = true;
+        return 0;
+    }
+}
+
+/// <summary>How a slide moves: how fast, whether its steps are felt, and how often (<paramref name="Every"/>: percent, for
+/// playback seconds; 0: the usual). Kept as "Normal,1,10".</summary>
+internal sealed record SlideTarget(string Speed, bool Taps, int Every = 0)
 {
     public static readonly string[] Speeds = { "Slow", "Normal", "Fast" };
 
-    /// <summary>50 steps from silent to full: 125, 80 or 50 mm of the trackpad's 115.</summary>
+    /// <summary>A dial's full turn counts as this far, mm: half a turn is 25 % of the volume at Normal (user 2026-12-14).</summary>
+    public const float MmPerTurn = 40;
+
+    /// <summary>Playback: seconds for each mm. The trackpad's width is half a minute, two minutes or ten.</summary>
+    public double SecondsPerMm => Speed switch { "Slow" => 30, "Fast" => 600, _ => 120 } / 160.0;
+
+    /// <summary>Undo / redo: the fingers' way for one step, mm (a dial: 72, 45 or 27 degrees).</summary>
+    public float UndoMm => Speed switch { "Slow" => 8, "Fast" => 3, _ => 5 };
+
+    /// <summary>How often it can be felt: every so many percent, for playback seconds (user 2026-12-14).</summary>
+    public static int[] Choices(string action) => action == Settings.PlaybackSlide ? new[] { 1, 5, 10, 30, 60 } : new[] { 1, 2, 5, 10, 15, 20, 25 };
+
+    /// <summary>A tap back after this much, percent or seconds.</summary>
+    public int EveryFor(string action) => Array.IndexOf(Choices(action), Every) >= 0 ? Every : action == Settings.PlaybackSlide ? 5 : 10;
+
+    /// <summary>Volume: 50 steps from silent to full: 125, 80 or 50 mm of the trackpad's 115.</summary>
     public float StepMm => Speed switch { "Slow" => 2.5f, "Fast" => 1f, _ => 1.6f };
 
     public static SlideTarget Parse(string text)
     {
         string[] p = text.Split(',');
-        return new SlideTarget(Array.IndexOf(Speeds, p[0]) >= 0 ? p[0] : "Normal", p.Length < 2 || p[1] != "0");
+        return new SlideTarget(Array.IndexOf(Speeds, p[0]) >= 0 ? p[0] : "Normal", p.Length < 2 || p[1] != "0", p.Length > 2 && int.TryParse(p[2], out int every) ? every : 0);
     }
 
-    public string Format() => $"{Speed},{(Taps ? 1 : 0)}";
+    public string Format() => $"{Speed},{(Taps ? 1 : 0)},{Every}";
 }
 
 /// <summary>A recorded gesture: its name, what it runs (Shortcut: the action's detail, the keys, app or command, kept
@@ -242,8 +349,19 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
     public int Fingers => Takes[0].Fingers;
     public bool Firm => Takes[0].Firm;
 
-    /// <summary>Its action follows the fingers as they move (Slide): only their number, the start and the axis count.</summary>
-    public bool Slides => Action == Settings.VolumeSlide && !Takes[0].Still;
+    /// <summary>Its action follows the fingers as they move (Slide): only their number, the start and the way count.</summary>
+    public bool Slides => Settings.IsSlide(Action) && Kind != SlideKind.None;
+
+    /// <summary>What most of its takes are.</summary>
+    public SlideKind Kind => KindOf(Takes);
+
+    public static SlideKind KindOf(IReadOnlyCollection<GestureTake> takes)
+    {
+        int straight = 0, round = 0;
+        foreach (GestureTake t in takes)
+            (straight, round) = (straight + (t.Kind == SlideKind.Straight ? 1 : 0), round + (t.Kind == SlideKind.Round ? 1 : 0));
+        return straight * 2 > takes.Count ? SlideKind.Straight : round * 2 > takes.Count ? SlideKind.Round : SlideKind.None;
+    }
 
     /// <summary>It slides up and down (else left and right): the way the first take went.</summary>
     public bool SlidesUpright
@@ -256,7 +374,7 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
     }
 
     /// <summary>Doing this take would start this slide, so another gesture done that way never runs.</summary>
-    public bool SlideTakes(GestureTake t) => Slides && t.Fingers == Fingers && t.Firm == Firm && t.StartsSlide(SlidesUpright);
+    public bool SlideTakes(GestureTake t) => Slides && t.Fingers == Fingers && t.Firm == Firm && (Kind == SlideKind.Round ? t.StartsDial() : t.StartsSlide(SlidesUpright));
 
     /// <summary>How different a go may be and still be this gesture: wider when the takes differ more among themselves.</summary>
     public float Limit

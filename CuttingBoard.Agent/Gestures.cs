@@ -16,7 +16,7 @@ internal static class Gestures
     // those that run without Firm Press, then Draw: not with 3 or 4 fingers while Windows uses that many
     private static List<Gesture> s_free = new();
 
-    // the slides (Volume slide), apart: they start as the fingers move, never by the shape they made
+    // the slides (Settings.IsSlide), apart: they start as the fingers move, never by the shape they made
     private static List<Gesture> s_slides = new(), s_freeSlides = new();
 
     /// <summary>Firm Press, then Draw is listening: every touch is followed, and any gesture may come, however it starts.</summary>
@@ -72,7 +72,7 @@ internal static class Gestures
         (s_touch, FirmOne, FirmMany) = (false, false, false);
         bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
         foreach (Gesture g in Settings.Gestures)
-            if (g.On && (g.Slides || g.Action != Settings.VolumeSlide) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
+            if (g.On && (g.Slides || !Settings.IsSlide(g.Action)) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
                 (g.Slides ? s_slides : s_on).Add(g);
                 if (g.Fingers == 3 && three || g.Fingers == 4 && four)
@@ -134,10 +134,25 @@ internal static class Gestures
                 var p = s_capture.Path(i);
                 (dx, dy) = (dx + (p[^1].X - p[0].X) / s_capture.Fingers, dy + (p[^1].Y - p[0].Y) / s_capture.Fingers);
             }
-            if (GestureTake.StartsSlide(dx, dy, g.SlidesUpright))
+            if (g.Kind == SlideKind.Round ? GestureTake.StartsDial(Middle()) : GestureTake.StartsSlide(dx, dy, g.SlidesUpright))
                 return g;
         }
         return null;
+    }
+
+    /// <summary>Where the middle of the fingers has gone, mm.</summary>
+    private static IEnumerable<(float X, float Y)> Middle()
+    {
+        int n = s_capture.Fingers, all = int.MaxValue;
+        for (int i = 0; i < n; i++)
+            all = Math.Min(all, s_capture.Path(i).Count);
+        for (int k = 0; k < all; k++)
+        {
+            float x = 0, y = 0;
+            for (int i = 0; i < n; i++)
+                (x, y) = (x + s_capture.Path(i)[k].X / n, y + s_capture.Path(i)[k].Y / n);
+            yield return (x, y);
+        }
     }
 
     /// <summary>

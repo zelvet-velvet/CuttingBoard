@@ -63,11 +63,15 @@ internal static class Settings
     public static int DrawWithinMs => int.TryParse(Get(GesturesDrawWithin, ""), out int v) && v is 1000 or 2000 or 3000 ? v : 2000;
 
     /// <summary>The action that follows the fingers while they move (Slide), not once they are done: only for a gesture that moves.</summary>
-    public const string VolumeSlide = "Volume slide";
+    public const string VolumeSlide = "Volume slide", PlaybackSlide = "Playback slide",
+        BrightnessSlide = "Brightness slide", UndoRedo = "Undo / redo";
 
-    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction; Volume slide: gestures only, Slide).</summary>
+    /// <summary>An action that follows the fingers (the agent's Slide).</summary>
+    public static bool IsSlide(string action) => action is VolumeSlide or BrightnessSlide or PlaybackSlide or UndoRedo;
+
+    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction; the slides: gestures only, Slide).</summary>
     public static readonly string[] GestureActions =
-        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", "Volume slide", "Mute", "Play / pause", "Custom shortcut" };
+        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", VolumeSlide, BrightnessSlide, PlaybackSlide, UndoRedo, "Mute", "Play / pause", "Custom shortcut" };
 
     /// <summary>
     /// The tap back's pattern (the Gestures page's Tap back panel): up to <see cref="PatternTap.MaxTaps"/> taps, each at

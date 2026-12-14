@@ -289,8 +289,9 @@ internal static class Settings
 
     // ---- typing while the number pad is on (the Typing panel)
 
-    /// <summary>What types a key: a click (the default) or a firm click, for a hand resting heavily. A tap never types.</summary>
-    public static readonly string[] NumberPadTypeWiths = { "Click", "Firm click" };
+    /// <summary>What types a key: a finger landing on it (Touch, no click: the hand stays off the pad), a click (the
+    /// default) or a firm click, for a hand resting heavily. Lightest first, as the Typing panel shows them.</summary>
+    public static readonly string[] NumberPadTypeWiths = { "Touch", "Click", "Firm click" };
 
     /// <summary>The feel of each key: off, light (the default) or firm; Enter a double tap, ⌫ a softer one.</summary>
     public static readonly string[] NumberPadFeels = { "Off", "Light", "Firm" };
@@ -298,7 +299,8 @@ internal static class Settings
     /// <summary>A click on the line between two keys: the key nearer the finger now (the default), or the one it landed on.</summary>
     public static readonly string[] NumberPadBetweens = { "The nearer key", "The key you were on" };
 
-    public static string NumberPadTypeWithNow => Pick(NumberPadTypeWith, NumberPadTypeWiths);
+    public static string NumberPadTypeWithNow =>
+        Get(NumberPadTypeWith, "Click") is var v && Array.IndexOf(NumberPadTypeWiths, v) >= 0 ? v : "Click";
 
     /// <summary>The feel per key; before the Typing panel, Haptic per key off was Off.</summary>
     public static string NumberPadFeelNow => Get(NumberPadFeel, "") is var v && Array.IndexOf(NumberPadFeels, v) >= 0 ? v

@@ -14,7 +14,8 @@ internal static unsafe class TouchReader
 {
     private const ushort PageGenericDesktop = 0x01, PageDigitizer = 0x0D;
     private const ushort UsageY = 0x31;
-    private const ushort UsageX = 0x30, UsageTouchPad = 0x05, UsagePressure = 0x30, UsageTipSwitch = 0x42, UsageContactCount = 0x54, UsageContactId = 0x51;
+    private const ushort UsageX = 0x30, UsageTouchPad = 0x05, UsagePressure = 0x30, UsageTipSwitch = 0x42, UsageContactCount = 0x54, UsageContactId = 0x51, UsageConfidence = 0x47;
+    private const ushort PageVendor = 0xFF00, VendorFingerType = 0x06;   // the trackpad's own guess of the finger: 6 = palm
     private const ushort PageButton = 0x09;
     public const int MaxContacts = 16;
 
@@ -120,10 +121,13 @@ internal static unsafe class TouchReader
                 break;
             s_pending--;
             uint n = 16;
-            bool tip = false;
+            bool tip = false, sure = false;
             if (Native.HidP_GetUsages(Native.HidP_Input, PageDigitizer, link, usages, &n, d.Preparsed, report, length) == Native.HIDP_STATUS_SUCCESS)
                 for (int i = 0; i < n; i++)
+                {
                     tip |= usages[i] == UsageTipSwitch;
+                    sure |= usages[i] == UsageConfidence;
+                }
             if (!tip)
                 continue;
             s_frameTouch = true;
@@ -136,7 +140,11 @@ internal static unsafe class TouchReader
             float fx = Math.Clamp((float)((int)x - d.MinX) / Math.Max(1, d.MaxX - d.MinX), 0, 1);
             float fy = Math.Clamp((float)((int)y - d.MinY) / Math.Max(1, d.MaxY - d.MinY), 0, 1);
             if (s_buildingCount < MaxContacts)
-                s_building[s_buildingCount++] = new Contact((int)id, (int)pressure, fx, fy);
+            {
+                uint kind = 0;
+                Native.HidP_GetUsageValue(Native.HidP_Input, PageVendor, link, VendorFingerType, &kind, d.Preparsed, report, length);
+                s_building[s_buildingCount++] = new Contact((int)id, (int)pressure, fx, fy, !sure || kind == 6);
+            }
             if ((int)pressure > s_framePressure)
             {
                 s_framePressure = (int)pressure;
@@ -209,5 +217,6 @@ internal static unsafe class TouchReader
 /// trackpad's button pressed (a real click, not a tap).</summary>
 internal readonly record struct Touch(bool Touching, int Pressure, int Fingers, float X, float Y, bool Button = false);
 
-/// <summary>One finger in a frame: the trackpad's id for it (kept while it stays down), how hard, where (0-1).</summary>
-internal readonly record struct Contact(int Id, int Pressure, float X, float Y);
+/// <summary>One finger in a frame: the trackpad's id for it (kept while it stays down), how hard, where (0-1),
+/// a palm (the driver's or the trackpad's own word for it).</summary>
+internal readonly record struct Contact(int Id, int Pressure, float X, float Y, bool Palm = false);

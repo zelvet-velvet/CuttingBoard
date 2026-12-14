@@ -8,12 +8,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// <summary>
     /// The Typing panel (Vellum Number pad · Typing panel), from the Number pad page's Typing row: how the keys type
     /// while the number pad is on. Left, a small keypad with a hand on it (two fingers resting on 1 and 2, a third
-    /// clicking 3) and what each means; right, Type with, Resting fingers, Feel per key, Hold to repeat and Between two
-    /// keys. Saved as it changes; the agent reads it at once.
+    /// clicking 3; with Touch one finger landing on 3), in the real trackpad's shape (160 × 115 mm), and what each means; right, Type with, Resting fingers,
+    /// Silent clicking (the Click page's own switch, applied at once), Feel per key, Hold to repeat and Between two keys.
+    /// Saved as it changes; the agent reads it at once.
     /// </summary>
     internal sealed class TypingPanel : Grid
     {
-        private const double W = 640, H = 386, PadW = 236, PadH = 206, RowsX = PadW + 24, RowH = 64;
+        private const double PadW = 360, PadH = PadW * 115 / 160 + 0.25, W = PadW + 24 + 440, H = 66 + 6 * RowH, RowsX = PadW + 24, RowH = 64;
 
         public static void Show(FrameworkElement from) => TapBackPanel.ShowPanel(from, W, H, f => new TypingPanel(f));
 
@@ -38,41 +39,125 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Add(close, W - 32, 2);
             Add(Ui.Divider(new Thickness(0)), 0, 52, W);
 
-            Add(HowItWorks(), 0, 70);
+            bool touch = Settings.NumberPadTypeWithNow == "Touch";
+            var how = new Grid();
+            how.Children.Add(HowItWorks(touch));
+            Add(how, 0, 70);
 
             // the settings, one row each
+            TextBlock? withDesc = null, restDesc = null, feelDesc = null, betweenDesc = null;
+            var restHost = new Grid { Width = 36, Height = 32 };
+            Button? betweenHost = null;
             var with = Ui.Segmented(Settings.NumberPadTypeWiths, Array.IndexOf(Settings.NumberPadTypeWiths, Settings.NumberPadTypeWithNow),
-                i => Save(Settings.NumberPadTypeWith, Settings.NumberPadTypeWiths[i]));
-            Row(0, "Type with", "Firm: for a hand that rests heavily", with,
-                "Click: any click types. Firm click: press a little harder, for a hand that rests heavily on the keys.");
-            TextBlock? restDesc = null;
-            var rest = Ui.Switch(Settings.GetBool(Settings.NumberPadResting, true), on =>
+                i =>
+                {
+                    Save(Settings.NumberPadTypeWith, Settings.NumberPadTypeWiths[i]);
+                    touch = i == 0;
+                    how.Children.Clear();
+                    how.Children.Add(HowItWorks(touch));
+                    ShowWith();
+                });
+            withDesc = Row(0, "Type with", "", with,
+                "Touch: a finger landing on a key types it, no click. Click: any click types. Firm click: press a little harder, for a hand that rests heavily on the keys.");
+            restDesc = Row(1, "Resting fingers", "", restHost, null);
+
+            // what follows Type with: with Touch no finger can rest (the switch shows off and dims, the pick is kept for Click)
+            void ShowWith()
             {
-                Settings.SetBool(Settings.NumberPadResting, on);
-                SettingsPage.TellAgent();
-                if (restDesc is not null)
-                    restDesc.Text = RestWords(on);
-            });
-            restDesc = Row(1, "Resting fingers", RestWords(Settings.GetBool(Settings.NumberPadResting, true)), rest, null);
+                bool resting = Settings.GetBool(Settings.NumberPadResting, true);
+                withDesc!.Text = Settings.NumberPadTypeWithNow switch
+                {
+                    "Touch" => "A finger landing on a key",
+                    "Firm click" => "For a hand that rests heavily",
+                    _ => "Any click on a key",
+                };
+                restHost.Children.Clear();
+                var rest = Ui.Switch(!touch && resting, on =>
+                {
+                    Settings.SetBool(Settings.NumberPadResting, on);
+                    SettingsPage.TellAgent();
+                    restDesc!.Text = RestWords(on);
+                });
+                rest.VerticalAlignment = VerticalAlignment.Center;
+                restHost.Children.Add(rest);
+                restHost.Opacity = touch ? 0.4 : 1;
+                restHost.IsHitTestVisible = !touch;
+                restDesc!.Text = touch ? "Not with Touch: every finger that lands types" : RestWords(resting);
+                if (feelDesc is not null)
+                    feelDesc.Text = FeelWords(touch);
+                if (betweenDesc is not null)
+                    betweenDesc.Text = touch ? "With Touch, the key you landed on" : "Which key a click on the line types";
+                if (betweenHost is not null)
+                {
+                    betweenHost.Opacity = touch ? 0.4 : 1;
+                    betweenHost.IsHitTestVisible = !touch;
+                }
+            }
             var feel = Ui.Segmented(Settings.NumberPadFeels, Array.IndexOf(Settings.NumberPadFeels, Settings.NumberPadFeelNow), i =>
             {
                 Save(Settings.NumberPadFeel, Settings.NumberPadFeels[i]);
+                feelDesc!.Text = FeelWords(touch);
                 // picked: felt at once, as a key would be
                 PatternTap? tap = i switch { 1 => new PatternTap(0, 20, 6, 0), 2 => new PatternTap(0, 32, 10, 8), _ => null };
                 if (tap is PatternTap t)
+                {
+                    if (DriverSettings.Saved.Silent)
+                        t = t with { Snap = 0, Thump = 0 };   // as the agent plays it with silent clicking
                     _ = System.Threading.Tasks.Task.Run(() => Haptics.Play(new[] { t }));
+                }
             });
-            Row(2, "Feel per key", "A tap on each key; Enter taps twice", feel, null);
+            SilentRow(2);
+            feelDesc = Row(3, "Feel per key", "", feel, null);
             var repeat = Ui.Switch(Settings.GetBool(Settings.NumberPadRepeat, true), on =>
             {
                 Settings.SetBool(Settings.NumberPadRepeat, on);
                 SettingsPage.TellAgent();
             });
-            Row(3, "Hold to repeat", "Hold ⌫ or an arrow to keep it going", repeat, null);
-            var between = Ui.Dropdown(Settings.NumberPadBetweenNow, 170, Settings.NumberPadBetweens, v => Save(Settings.NumberPadBetween, v));
-            Row(4, "Between two keys", "Which key a click on the line types", between,
+            Row(4, "Hold to repeat", "Hold Backspace or an arrow to keep it going", repeat, null);
+            betweenHost = Ui.Dropdown(Settings.NumberPadBetweenNow, 170, Settings.NumberPadBetweens, v => Save(Settings.NumberPadBetween, v));
+            betweenDesc = Row(5, "Between two keys", "", betweenHost,
                 "The nearer key: where the finger is when it clicks. The key you were on: where it first landed.");
+            ShowWith();
         }
+
+        /// <summary>
+        /// Silent clicking (Vellum ck-silent): the same switch as on the Click page, as the clicks that type are the
+        /// trackpad's own. Applied at once through the admin helper; while that runs the switch takes no clicks, and if
+        /// it doesn't go through it goes back and the line says why. Greyed out while the Click page's Feedback is
+        /// Strong or Off: neither has a silent form.
+        /// </summary>
+        private void SilentRow(int n)
+        {
+            const string words = "No snap or thump: a soft, quiet tap";
+            bool usable = DriverSettings.Saved.Feedback == 0;
+            var host = new Grid { Width = 36, Height = 32, Opacity = usable ? 1 : 0.4, IsHitTestVisible = usable };
+            TextBlock? desc = null;
+            void Show()
+            {
+                host.Children.Clear();
+                var sw = Ui.Switch(DriverSettings.Saved.Silent, async on =>
+                {
+                    host.IsHitTestVisible = false;
+                    desc!.Text = "Applying…";
+                    desc.Foreground = Ui.B("dim");
+                    string? error = await DriverSettings.ApplySilent(on);
+                    desc.Text = error ?? words;
+                    desc.Foreground = Ui.B(error is null ? "dim" : "warn");
+                    ToolTipService.SetToolTip(desc, error);
+                    host.IsHitTestVisible = true;
+                    Show();
+                });
+                sw.VerticalAlignment = VerticalAlignment.Center;
+                host.Children.Add(sw);
+            }
+            Show();
+            desc = Row(n, "Silent clicking", usable ? words : "Needs Feedback on Normal on the Click page", host,
+                "The same switch as on the Click page: every click is quiet, not only while typing");
+            desc.IsHitTestVisible = true;
+        }
+
+        private static string FeelWords(bool touch) => touch && Settings.NumberPadFeelNow == "Off"
+            ? "Off: with Touch you won't feel a key type" : "A tap on each key; Enter taps twice";
 
         private static string RestWords(bool on) => on ? "The finger that clicks is the one that types" : "A click types only with one finger down";
 
@@ -92,24 +177,25 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Add(name, RowsX, y + 12);
             var d = Ui.Text(desc, 12, "dim");
             d.TextTrimming = TextTrimming.CharacterEllipsis;
-            d.MaxWidth = W - RowsX - (control is Grid ? 64 : 190);   // a switch is narrow
+            d.MaxWidth = W - RowsX - (control is Grid ? 64 : n == 0 ? 256 : 190);   // a switch is narrow, Type with has three choices
             Add(d, RowsX, y + 34);
             control.HorizontalAlignment = HorizontalAlignment.Right;
             control.VerticalAlignment = VerticalAlignment.Top;
-            control.Margin = new Thickness(0, y + (RowH - 32) / 2, 0, 0);
+            control.Margin = new Thickness(0, y + (RowH - (double.IsNaN(control.Height) ? 32 : control.Height)) / 2, 0, 0);
             Children.Add(control);
             if (tip is not null)
                 ToolTipService.SetToolTip(name, tip);
             return d;
         }
 
-        /// <summary>The small keypad with a hand on it, and under it what resting and clicking do.</summary>
-        private StackPanel HowItWorks()
+        /// <summary>The small keypad with a hand on it, and under it what resting and clicking do;
+        /// with Touch one finger landing, the rest of the hand off the pad.</summary>
+        private static StackPanel HowItWorks(bool touch)
         {
             var panel = new StackPanel { Width = PadW, Spacing = 0 };
             var pad = new Grid { Width = PadW, Height = PadH };
             pad.Children.Add(new Border { CornerRadius = new CornerRadius(10), Background = Ui.B("paper"), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1) });
-            const double m = 8, gap = 5;
+            const double m = 10, gap = 6;
             double kw = (PadW - 2 * m - 3 * gap) / 4, kh = (PadH - 2 * m - 4 * gap) / 5;
             var c = new Canvas();
             (int R, int C, int Rs, int Cs, string L)[] keys =
@@ -124,33 +210,42 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 double x = m + k.C * (kw + gap), y = m + k.R * (kh + gap);
                 double w = k.Cs * kw + (k.Cs - 1) * gap, h = k.Rs * kh + (k.Rs - 1) * gap;
-                bool clicked = k.L == "3", held = k.L is "1" or "2";
+                bool clicked = k.L == "3", held = !touch && (k.L is "1" or "2");
                 var key = new Grid { Width = w, Height = h };
                 key.Children.Add(new Border
                 {
                     CornerRadius = new CornerRadius(6), Background = Ui.B(clicked ? "selection" : "tile"),
                     BorderBrush = Ui.B(clicked ? "accent" : "line"), BorderThickness = new Thickness(clicked ? 1.5 : 1),
                 });
-                var t = Ui.Text(k.L, k.L.Length > 1 ? 10 : 12, clicked ? "text" : "dim", semibold: clicked, font: k.L.Length > 1 ? "CbUiFont" : "CbMonoFont");
+                if (k.L == "⌫")   // the icon, as on the Number pad page: the character's × is too small to read
+                {
+                    var back = Lucide.Icon("delete", 20, "text");
+                    back.HorizontalAlignment = HorizontalAlignment.Center;
+                    back.VerticalAlignment = VerticalAlignment.Center;
+                    key.Children.Add(back);
+                }
+                var t = Ui.Text(k.L, k.L.Length > 1 ? 12 : 15, clicked ? "text" : "dim", semibold: clicked, font: k.L.Length > 1 ? "CbUiFont" : "CbMonoFont");
                 t.HorizontalAlignment = HorizontalAlignment.Center;
                 t.VerticalAlignment = VerticalAlignment.Center;
                 if (held || clicked)
-                    t.Margin = new Thickness(0, 0, 24, 0);   // the finger sits beside the digit, which stays readable
-                key.Children.Add(t);
+                    t.Margin = new Thickness(0, 0, 32, 0);   // the finger sits beside the digit, which stays readable
+                if (k.L != "⌫")
+                    key.Children.Add(t);
                 Canvas.SetLeft(key, x);
                 Canvas.SetTop(key, y);
                 c.Children.Add(key);
                 if (held)
-                    Place(c, Resting(), x + w / 2 + 12, y + h / 2);
+                    Place(c, Resting(), x + w / 2 + 16, y + h / 2);
                 if (clicked)
-                    Place(c, Clicking(), x + w / 2 + 12, y + h / 2);
+                    Place(c, Clicking(), x + w / 2 + 16, y + h / 2);
             }
             pad.Children.Add(c);
             panel.Children.Add(pad);
 
-            panel.Children.Add(Legend(Resting(14), "Resting: ignored", new Thickness(0, 16, 0, 0)));
-            panel.Children.Add(Legend(Clicking(14), "Clicks: types its key", new Thickness(0, 8, 0, 0)));
-            var note = Ui.Text("Rest your hand, click with any finger", 12, "dim");
+            if (!touch)
+                panel.Children.Add(Legend(Resting(14), "Resting: ignored", new Thickness(0, 16, 0, 0)));
+            panel.Children.Add(Legend(Clicking(14), touch ? "Lands: types its key" : "Clicks: types its key", new Thickness(0, touch ? 16 : 8, 0, 0)));
+            var note = Ui.Text(touch ? "Keep your hand off the pad, touch one key at a time" : "Rest your hand, click with any finger", 12, "dim");
             note.Margin = new Thickness(0, 18, 0, 0);
             panel.Children.Add(note);
             return panel;
@@ -168,7 +263,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>A resting finger: a grey disc.</summary>
-        private static Grid Resting(double d = 16)
+        private static Grid Resting(double d = 22)
         {
             var g = new Grid { Width = d, Height = d };
             g.Children.Add(new Ellipse { Fill = Ui.B("dim"), Opacity = 0.35 });
@@ -177,7 +272,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>The clicking finger: an accent dot in a ring, a faint wave around it.</summary>
-        private static Grid Clicking(double d = 22)
+        private static Grid Clicking(double d = 30)
         {
             var g = new Grid { Width = d, Height = d };
             if (d > 16)

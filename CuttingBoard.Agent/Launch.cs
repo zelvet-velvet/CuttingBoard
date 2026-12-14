@@ -18,7 +18,7 @@ internal sealed record AppTarget(string Launch, string Exe, string Args, string 
     public const string AppsFolder = @"shell:AppsFolder\";
 
     /// <summary>What Open Calculator was: Calculator, picked in Open app.</summary>
-    public static readonly AppTarget Calculator = new(AppsFolder + "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", "", "Minimise", "Calculator");
+    public static readonly AppTarget Calculator = new(AppsFolder + "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "", "", "Blink", "Calculator");
 
     /// <summary>A Store app's id, else null.</summary>
     public string? Aumid => Launch.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase) ? Launch[AppsFolder.Length..] : null;
@@ -33,7 +33,7 @@ internal sealed record AppTarget(string Launch, string Exe, string Args, string 
         string[] p = text.Split('\t');
         if (p.Length != 5 || (p[0].Length == 0 && p[1].Length == 0))
             return null;
-        return new AppTarget(p[0], p[1], p[2], Array.IndexOf(Fronts, p[3]) >= 0 ? p[3] : "Minimise", p[4]);
+        return new AppTarget(p[0], p[1], p[2], Array.IndexOf(Fronts, p[3]) >= 0 ? p[3] : "Blink", p[4]);
     }
 
     private static string Clean(string s) => s.Replace("\t", " ").Replace("\r", "").Replace("\n", " ").Trim();
@@ -61,18 +61,34 @@ internal static unsafe partial class Launcher
     /// <summary>Said when something went wrong (the agent: a notification), on any thread.</summary>
     public static Action<string, string>? Problem = null;   // set by the agent
 
+    /// <summary>Where each Open app went (the agent: gestures.log).</summary>
+    public static Action<string>? Log = null;
+
     // ---------------------------------------------------------------- Open app
 
-    /// <summary>Opens the target, or brings its window to the front; in front already: minimises, opens another or blinks.</summary>
-    public static void Open(AppTarget t)
+    /// <summary>
+    /// Opens the target. <see cref="AppTarget.Front"/> New window: always another window. Otherwise (Bring forward) an open
+    /// window of it comes to the front, or it starts if none is open; already in front, it minimises or blinks.
+    /// </summary>
+    /// <param name="front">The window in front when the gesture began; zero: the one in front now.</param>
+    public static void Open(AppTarget t, IntPtr front = default)
     {
         if (!t.IsApp)
         {
-            Start(t.Launch, null, t.Name);
+            Start(t.Launch, null, t.Name, CursorMonitor());
             return;
         }
         string key = t.Format();
-        IntPtr front = GetForegroundWindow();
+        if (t.Front == "New window")
+        {
+            Log?.Invoke($"open app: {t.Name}: a new window, as set");
+            StartAndRemember(t, key);
+            return;
+        }
+        if (front == IntPtr.Zero || IsWindow(front) == 0)
+            front = GetForegroundWindow();
+        if (IsShell(front))
+            front = IntPtr.Zero;   // the desktop or the taskbar: Explorer's, but no app window
         IntPtr mine = IntPtr.Zero;
         lock (s_lock)
             if (s_opened.TryGetValue(key, out IntPtr w) && IsWindow(w) != 0 && Is(w, t))
@@ -81,16 +97,15 @@ internal static unsafe partial class Launcher
             mine = Is(front, t) ? front : FirstWindow(t);
         if (mine == IntPtr.Zero)
         {
+            Log?.Invoke($"open app: {t.Name} isn't open: starting it");
             StartAndRemember(t, key);
             return;
         }
         if (Root(front) == mine)
         {
+            Log?.Invoke($"open app: {t.Name} is in front: {t.Front}");
             switch (t.Front)
             {
-                case "New window":
-                    StartAndRemember(t, key);
-                    break;
                 case "Blink":
                     Blink(mine);
                     break;
@@ -100,37 +115,144 @@ internal static unsafe partial class Launcher
             }
             return;
         }
+        Log?.Invoke($"open app: {t.Name} is open: to the front");
+        ToCursorMonitor(mine);
         ToFront(mine);
     }
 
+    /// <summary>
+    /// Starts it on the monitor the pointer is on, without it showing first somewhere else (user 2026-12-14): Windows is
+    /// asked to start it there (programs that let Windows place them open there at once), and its new window is caught
+    /// the moment it is shown, before it is drawn, and put there (programs and Store apps that open where they were last).
+    /// That window is remembered, so the gesture goes back to it.
+    /// </summary>
     private static void StartAndRemember(AppTarget t, string key)
     {
         var before = new HashSet<IntPtr>(Windows(t));
-        if (!(t.Aumid is not null ? Start(t.Launch, t.Args, t.Name) : Start(t.Exe, t.Args, t.Name)))
+        IntPtr monitor = CursorMonitor();
+        if (t.Aumid is not null)
+        {
+            StartStoreApp(t, key, before, monitor);
             return;
-        // the window it opens: new, of this app, within a few seconds (an editor already running opens it in its own process)
+        }
+        var started = new ManualResetEventSlim();
+        bool ok = false;
         new Thread(() =>
         {
-            for (int i = 0; i < 40; i++)
+            // a window shown anywhere: the hook's callback runs on this thread, between the messages below
+            var watch = new Watch(t, before, monitor);
+            s_watch = watch;
+            IntPtr hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, &Shown, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            ok = t.Aumid is not null ? Start(t.Launch, t.Args, t.Name, monitor) : Start(t.Exe, t.Args, t.Name, monitor);
+            started.Set();
+            long until = Environment.TickCount64 + 6000;
+            MSG msg;
+            while (ok && watch.Window == IntPtr.Zero && Environment.TickCount64 < until)
             {
-                Thread.Sleep(150);
+                MsgWaitForMultipleObjects(0, IntPtr.Zero, 0, 50, 0x04FF);   // QS_ALLINPUT
+                while (PeekMessageW(&msg, IntPtr.Zero, 0, 0, 1) != 0)
+                {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            UnhookWinEvent(hook);
+            s_watch = null;
+            if (!ok)
+                return;
+            IntPtr w = watch.Window;
+            if (w == IntPtr.Zero)
+            {
+                Log?.Invoke($"open app: {t.Name}: no new window came (the app has only one, or it is slow)");
+                return;
+            }
+            lock (s_lock)
+                s_opened[key] = w;
+            Thread.Sleep(700);   // a program may put itself back where it was as it finishes opening
+            bool moved = MonitorFromWindow(w, 2) != monitor;
+            if (moved)
+                ToMonitor(w, monitor);
+            Log?.Invoke($"open app: {t.Name}: a new window, placed as it showed{(moved ? ", moved again after" : "")}");
+        }) { IsBackground = true, Name = "Open app" }.Start();
+        started.Wait(3000);
+    }
+
+    /// <summary>
+    /// A Store app (Calculator): its windows are left alone while it starts. Its inside is made on its own first and only
+    /// then put into its frame; moved before that, it stays a blank colour and never runs (user 2026-12-14). It is
+    /// recognised once it is in its frame, that is once it has opened; then, if it opened on another monitor than the
+    /// pointer's, it is moved there once (it reopens there next time).
+    /// </summary>
+    private static void StartStoreApp(AppTarget t, string key, HashSet<IntPtr> before, IntPtr monitor)
+    {
+        if (!Start(t.Launch, t.Args, t.Name, monitor))
+            return;
+        new Thread(() =>
+        {
+            for (int i = 0; i < 80; i++)
+            {
+                Thread.Sleep(100);
                 foreach (IntPtr w in Windows(t))
                     if (!before.Contains(w))
                     {
                         lock (s_lock)
                             s_opened[key] = w;
+                        Thread.Sleep(300);
+                        bool moved = MonitorFromWindow(w, 2) != monitor;
+                        if (moved)
+                            ToMonitor(w, monitor);
+                        Log?.Invoke($"open app: {t.Name}: opened (a Store app){(moved ? ", then moved to the pointer's monitor" : "")}");
                         return;
                     }
             }
+            Log?.Invoke($"open app: {t.Name}: no new window came (the app has only one, or it is slow)");
         }) { IsBackground = true, Name = "Open app" }.Start();
     }
 
-    private static bool Start(string file, string? args, string name)
+    private sealed class Watch(AppTarget t, HashSet<IntPtr> before, IntPtr monitor)
     {
-        IntPtr r = ShellExecuteW(IntPtr.Zero, null, file, string.IsNullOrWhiteSpace(args) ? null : args, null, SW_SHOWNORMAL);
-        if ((long)r > 32)
+        public readonly AppTarget Target = t;
+        public readonly HashSet<IntPtr> Before = before;
+        public readonly IntPtr Monitor = monitor;
+        public IntPtr Window;
+    }
+
+    private static Watch? s_watch;
+
+    /// <summary>A window was shown: a new top window of the app being started is put on its monitor before it is drawn.</summary>
+    [UnmanagedCallersOnly]
+    private static void Shown(IntPtr hook, uint ev, IntPtr w, int obj, int child, uint thread, uint time)
+    {
+        try
+        {
+            if (obj != 0 || child != 0 || s_watch is not { Window: 0 } watch || GetAncestor(w, GA_ROOT) != w || watch.Before.Contains(w))
+                return;
+            if (IsFrame(w) || IsCoreWindow(w) || !Is(w, watch.Target))
+                return;   // a Store app's frame or its inside: never touched while it starts (StartStoreApp)
+            watch.Window = w;
+            ToMonitor(w, watch.Monitor);
+        }
+        catch
+        {
+        }
+    }
+
+    private static bool Start(string file, string? args, string name, IntPtr monitor)
+    {
+        // asks Windows to open it on that monitor (SEE_MASK_HMONITOR): programs that let Windows place them open there
+        var info = new SHELLEXECUTEINFOW { cbSize = (uint)sizeof(SHELLEXECUTEINFOW), fMask = SEE_MASK_HMONITOR | SEE_MASK_FLAG_NO_UI, nShow = SW_SHOWNORMAL, hMonitor = monitor };
+        bool ok;
+        fixed (char* f = file)
+        fixed (char* a = string.IsNullOrWhiteSpace(args) ? null : args)
+        {
+            info.lpFile = f;
+            info.lpParameters = a;
+            ok = ShellExecuteExW(&info) != 0;
+        }
+        if (ok)
             return true;
-        Problem?.Invoke($"Couldn't open {name}", (long)r is 2 or 3 ? "It isn't there any more. Pick it again on the Gestures page." : $"Windows said no (code {(long)r}).");
+        int err = Marshal.GetLastPInvokeError();
+        Problem?.Invoke($"Couldn't open {name}", err is 2 or 3 ? "It isn't there any more. Pick it again on the Gestures page." : $"Windows said no (code {err}).");
         return false;
     }
 
@@ -149,12 +271,62 @@ internal static unsafe partial class Launcher
         SetForegroundWindow(w);
         if (joined)
             AttachThreadInput(me, them, 0);
+        if (GetForegroundWindow() != w)
+        {
+            // refused: a key that is no key makes this program the last to give input, which Windows then allows
+            keybd_event(0, 0, 0, UIntPtr.Zero);
+            keybd_event(0, 0, 2, UIntPtr.Zero);
+            SetForegroundWindow(w);
+        }
     }
 
-    /// <summary>The title bar and taskbar button flash three times, so you see the app is the one in front.</summary>
+    private static IntPtr CursorMonitor()
+    {
+        GetCursorPos(out PT p);
+        return MonitorFromPoint(p, 2);
+    }
+
+    /// <summary>To the middle of the monitor the pointer is on, if it is on another; maximised or minimised: left be.</summary>
+    public static void ToCursorMonitor(IntPtr w) => ToMonitor(w, CursorMonitor());
+
+    /// <summary>
+    /// To the middle of that monitor. On a monitor of another scale the app then resizes itself (its old size in the new
+    /// scale), which leaves it off the middle (user 2026-12-14): so it is centred again on its new size, at once and,
+    /// as an app can take a moment to resize, twice more shortly after.
+    /// </summary>
+    private static void ToMonitor(IntPtr w, IntPtr monitor)
+    {
+        if (monitor == IntPtr.Zero || IsZoomed(w) != 0 || IsIconic(w) != 0 || MonitorFromWindow(w, 2) == monitor)
+            return;
+        Centre(w, monitor);
+        Centre(w, monitor);
+        new Thread(() =>
+        {
+            foreach (int ms in new[] { 120, 400 })
+            {
+                Thread.Sleep(ms);
+                Centre(w, monitor);
+            }
+        }) { IsBackground = true, Name = "Centre" }.Start();
+    }
+
+    /// <summary>The window in the middle of the monitor's work area at the size it has now (moved only if it isn't).</summary>
+    private static void Centre(IntPtr w, IntPtr monitor)
+    {
+        var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        if (IsZoomed(w) != 0 || IsIconic(w) != 0 || GetMonitorInfoW(monitor, &mi) == 0 || GetWindowRect(w, out RECT r) == 0)
+            return;
+        int ww = Math.Min(r.Right - r.Left, mi.Work.Right - mi.Work.Left), wh = Math.Min(r.Bottom - r.Top, mi.Work.Bottom - mi.Work.Top);
+        int x = mi.Work.Left + (mi.Work.Right - mi.Work.Left - ww) / 2, y = mi.Work.Top + (mi.Work.Bottom - mi.Work.Top - wh) / 2;
+        if (Math.Abs(x - r.Left) > 1 || Math.Abs(y - r.Top) > 1)
+            SetWindowPos(w, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);   // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    }
+
+    /// <summary>The title bar blinks quickly, as Windows' own when a window asks for attention (a click outside a dialog,
+    /// user 2026-12-14), so you see the app is already the one in front.</summary>
     public static void Blink(IntPtr w)
     {
-        var f = new FLASHWINFO { cbSize = (uint)sizeof(FLASHWINFO), hwnd = w, dwFlags = FLASHW_ALL, uCount = 3, dwTimeout = 0 };
+        var f = new FLASHWINFO { cbSize = (uint)sizeof(FLASHWINFO), hwnd = w, dwFlags = FLASHW_CAPTION, uCount = 6, dwTimeout = 65 };
         FlashWindowEx(&f);
     }
 
@@ -212,6 +384,31 @@ internal static unsafe partial class Launcher
     }
 
     // ---------------------------------------------------------------- windows
+
+    /// <summary>The desktop or a taskbar: Explorer's windows that are no File Explorer window.</summary>
+    private static bool IsShell(IntPtr w)
+    {
+        if (w == IntPtr.Zero)
+            return false;
+        Span<char> cls = stackalloc char[64];
+        int n = GetClassNameW(w, ref MemoryMarshal.GetReference(cls), 64);
+        ReadOnlySpan<char> c = cls[..n];
+        return c.SequenceEqual("Progman") || c.SequenceEqual("WorkerW") || c.SequenceEqual("Shell_TrayWnd") || c.SequenceEqual("Shell_SecondaryTrayWnd");
+    }
+
+    private static bool IsCoreWindow(IntPtr w)
+    {
+        Span<char> cls = stackalloc char[64];
+        int n = GetClassNameW(w, ref MemoryMarshal.GetReference(cls), 64);
+        return cls[..n].SequenceEqual("Windows.UI.Core.CoreWindow");
+    }
+
+    private static bool IsFrame(IntPtr w)
+    {
+        Span<char> cls = stackalloc char[64];
+        int n = GetClassNameW(w, ref MemoryMarshal.GetReference(cls), 64);
+        return cls[..n].SequenceEqual("ApplicationFrameWindow");
+    }
 
     /// <summary>The window's app: a Store app's id, else its program's path; null for none (no access, no window).</summary>
     public static string? AppOf(IntPtr w)
@@ -291,13 +488,13 @@ internal static unsafe partial class Launcher
     [UnmanagedCallersOnly]
     private static int Each(IntPtr w, IntPtr state)
     {
-        if (IsWindowVisible(w) == 0 || GetWindow(w, GW_OWNER) != IntPtr.Zero || GetWindowTextLengthW(w) == 0)
+        if (IsWindowVisible(w) == 0 || GetWindow(w, GW_OWNER) != IntPtr.Zero || GetWindowTextLengthW(w) == 0 || IsShell(w))
             return 1;
         if ((GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0)
             return 1;
         int cloaked = 0;
-        if (DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, 4) == 0 && (cloaked & DWM_CLOAKED_APP) != 0)
-            return 1;   // a Store app's frame left over while it is suspended
+        if (DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, 4) == 0 && cloaked != 0)
+            return 1;   // on another virtual desktop (bringing it forward would switch desktops), or a suspended Store app's frame
         ((List<IntPtr>)GCHandle.FromIntPtr(state).Target!).Add(w);
         return 1;
     }
@@ -307,8 +504,8 @@ internal static unsafe partial class Launcher
     // ---------------------------------------------------------------- Win32
 
     private const int SW_MINIMIZE = 6, SW_RESTORE = 9, SW_SHOWNORMAL = 1;
-    private const uint FLASHW_ALL = 3, GW_OWNER = 4, GA_ROOTOWNER = 3, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    private const int GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14, DWM_CLOAKED_APP = 1;
+    private const uint FLASHW_ALL = 3, FLASHW_CAPTION = 1, GW_OWNER = 4, GA_ROOTOWNER = 3, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14;
     private const long WS_EX_TOOLWINDOW = 0x80;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -327,6 +524,33 @@ internal static unsafe partial class Launcher
 
     [LibraryImport("user32.dll")]
     private static partial int IsIconic(IntPtr w);
+
+    [LibraryImport("user32.dll")]
+    private static partial int IsZoomed(IntPtr w);
+
+    private struct PT { public int X, Y; }
+
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    private struct MONITORINFO { public uint cbSize; public RECT Monitor, Work; public uint Flags; }
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetCursorPos(out PT p);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromPoint(PT p, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromWindow(IntPtr w, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetMonitorInfoW(IntPtr m, MONITORINFO* info);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowRect(IntPtr w, out RECT r);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPos(IntPtr w, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     [LibraryImport("user32.dll")]
     private static partial int IsWindow(IntPtr w);
@@ -365,6 +589,9 @@ internal static unsafe partial class Launcher
     private static partial int ShowWindow(IntPtr w, int cmd);
 
     [LibraryImport("user32.dll")]
+    private static partial void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+    [LibraryImport("user32.dll")]
     private static partial int AttachThreadInput(uint from, uint to, int attach);
 
     [LibraryImport("user32.dll")]
@@ -388,6 +615,51 @@ internal static unsafe partial class Launcher
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmGetWindowAttribute(IntPtr w, int attribute, void* value, int size);
 
-    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial IntPtr ShellExecuteW(IntPtr hwnd, string? verb, string file, string? args, string? dir, int show);
+    private const uint EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2, GA_ROOT = 2;
+    private const uint SEE_MASK_HMONITOR = 0x00200000, SEE_MASK_FLAG_NO_UI = 0x00000400;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SHELLEXECUTEINFOW
+    {
+        public uint cbSize, fMask;
+        public IntPtr hwnd;
+        public char* lpVerb, lpFile, lpParameters, lpDirectory;
+        public int nShow;
+        public IntPtr hInstApp, lpIDList;
+        public char* lpClass;
+        public IntPtr hkeyClass;
+        public uint dwHotKey;
+        public IntPtr hMonitor, hProcess;   // hMonitor shares its place with hIcon
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public IntPtr hwnd;
+        public uint message;
+        public IntPtr wParam, lParam;
+        public uint time;
+        public int x, y;
+    }
+
+    [LibraryImport("shell32.dll", SetLastError = true)]
+    private static partial int ShellExecuteExW(SHELLEXECUTEINFOW* info);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr SetWinEventHook(uint min, uint max, IntPtr module, delegate* unmanaged<IntPtr, uint, IntPtr, int, int, uint, uint, void> callback, uint pid, uint thread, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial int UnhookWinEvent(IntPtr hook);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint MsgWaitForMultipleObjects(uint count, IntPtr handles, int waitAll, uint ms, uint wake);
+
+    [LibraryImport("user32.dll")]
+    private static partial int PeekMessageW(MSG* msg, IntPtr w, uint min, uint max, uint remove);
+
+    [LibraryImport("user32.dll")]
+    private static partial int TranslateMessage(MSG* msg);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr DispatchMessageW(MSG* msg);
 }

@@ -29,6 +29,7 @@ internal static class Settings
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
         NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
+        GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
         GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
         GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns",
@@ -57,6 +58,9 @@ internal static class Settings
     /// shortcut, the app, the command) otherwise as it was.</summary>
     public static (string Action, string Detail) Upgraded(string action, string detail) =>
         action == "Open Calculator" ? ("Open app", AppTarget.Calculator.Format()) : (action, detail);
+
+    /// <summary>Firm Press, then Draw: how long it waits for a gesture once the fingers have lifted, ms (1, 2 or 3 s).</summary>
+    public static int DrawWithinMs => int.TryParse(Get(GesturesDrawWithin, ""), out int v) && v is 1000 or 2000 or 3000 ? v : 2000;
 
     /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction).</summary>
     public static readonly string[] GestureActions =

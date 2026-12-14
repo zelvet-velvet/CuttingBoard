@@ -128,13 +128,20 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return p;
         }
 
-        /// <summary>Centred in the drawing and as large as its room allows (up to 1.6 times life size).</summary>
+        /// <summary>
+        /// Centred in the drawing and as large as its room allows (up to 1.6 times life size). The room is for everything
+        /// the fingers pass as Play moves them along the line, not only where they start, so nothing leaves the pad.
+        /// </summary>
         private List<Line> Fit(List<Line> lines, GestureTake take)
         {
             var starts = take.Paths.Select(p => new Point(p[0].X, p[0].Y)).ToArray();
             var all = starts.Concat(take.Still ? Enumerable.Empty<Point>() : lines.SelectMany(l => l.Path)).ToList();
+            if (!_small && !take.Still)
+                foreach (Line l in lines)
+                    foreach (int f in l.Fingers)
+                        all.AddRange(l.Path.Select(p => new Point(starts[f].X + p.X - l.Path[0].X, starts[f].Y + p.Y - l.Path[0].Y)));
             double x0 = all.Min(p => p.X), x1 = all.Max(p => p.X), y0 = all.Min(p => p.Y), y1 = all.Max(p => p.Y);
-            double edge = _small ? 5 : 58;
+            double edge = _small ? 5 : 40;   // a disc with its ring is 23, the bow through the fingers swings a little past them
             double scale = Math.Min(Math.Min((_w - 2 * edge) / Math.Max(1, x1 - x0), (_h - 2 * edge) / Math.Max(1, y1 - y0)), 1.6 * _w / GestureTake.PadW);
             Point To(Point p) => new(_w / 2 + (p.X - (x0 + x1) / 2) * scale, _h / 2 + (p.Y - (y0 + y1) / 2) * scale);
             _starts = starts.Select(To).ToArray();
@@ -299,12 +306,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     }
 
     /// <summary>
-    /// The take under way, life size: every finger a disc, and from where it counts its path in dots. Drawn at each refresh
+    /// The take under way, nearly life size (a finger at the trackpad's very edge is still drawn whole inside the pad): every finger a disc, and from where it counts its path in dots. Drawn at each refresh
     /// of the screen, so only what is new is added: the dots stay, the discs are moved.
     /// </summary>
     internal sealed class LiveArt
     {
-        private const double Gap = 13, Scale = PageBase.PadW / GestureTake.PadW;
+        private const double Gap = 13, Edge = 25;
+        private const double Scale = (PageBase.PadH - 2 * Edge) / GestureTake.PadH;   // the same both ways, centred
+        private const double Left = (PageBase.PadW - GestureTake.PadW * Scale) / 2;
 
         public Canvas Drawing { get; } = new() { Width = PageBase.PadW, Height = PageBase.PadH };
         private readonly Canvas _dots = new(), _discs = new();
@@ -347,7 +356,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         continue;
                     double at = d.Left;
                     for (; at <= len; at += Gap)
-                        GestureArt.Dot(_dots, a.X * Scale + dx * at / len, a.Y * Scale + dy * at / len, 3, "text");
+                        GestureArt.Dot(_dots, Left + a.X * Scale + dx * at / len, Edge + a.Y * Scale + dy * at / len, 3, "text");
                     d.Left = at - len;
                 }
             }
@@ -367,7 +376,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                             _fingers.Add((disc, move));
                         }
                         var (c, at) = _fingers[shown++];
-                        (at.X, at.Y) = (t.X * PageBase.PadW, t.Y * PageBase.PadH);
+                        (at.X, at.Y) = (Left + t.X * GestureTake.PadW * Scale, Edge + t.Y * GestureTake.PadH * Scale);
                         c.Visibility = Visibility.Visible;
                     }
             for (int i = shown; i < _fingers.Count; i++)

@@ -13,22 +13,6 @@ namespace AmtPtpControlPanel.WinUI3
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern IntPtr MonitorFromPoint(POINT p, uint flags);
 
-        private struct RECT { public int Left, Top, Right, Bottom; }
-
-        private struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; }
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
-
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
-
         [System.Runtime.InteropServices.DllImport("shcore.dll")]
         private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint dpiX, out uint dpiY);
 
@@ -56,10 +40,12 @@ namespace AmtPtpControlPanel.WinUI3
                 IntPtr open = CuttingBoard.Agent.Native.FindWindow("WinUIDesktopWin32WindowClass", "CuttingBoard");
                 if (open != IntPtr.Zero)
                 {
+                    // on another monitor than the mouse: to the middle of the mouse's (user 2026-12-14), before it is restored
+                    CuttingBoard.Agent.Launcher.ToCursorMonitor(open);
                     if (CuttingBoard.Agent.Native.IsIconic(open))
                         CuttingBoard.Agent.Native.ShowWindow(open, CuttingBoard.Agent.Native.SW_RESTORE);
-                    ToCursorMonitor(open);
                     CuttingBoard.Agent.Native.SetForegroundWindow(open);
+                    System.Threading.Thread.Sleep(CuttingBoard.Agent.Launcher.SettleMs);
                 }
                 Environment.Exit(0);
                 return;
@@ -74,25 +60,6 @@ namespace AmtPtpControlPanel.WinUI3
 
             _window = window;
             window.Activate();
-        }
-
-        /// <summary>
-        /// Opened again while open (the tray, a second start): if the window is on another monitor than the mouse, it
-        /// moves to the middle of the mouse's monitor (user 2026-12-14); Windows rescales it if that monitor's scale
-        /// differs. On the same monitor it stays where it is.
-        /// </summary>
-        private static void ToCursorMonitor(IntPtr hwnd)
-        {
-            GetCursorPos(out POINT cursor);
-            IntPtr there = MonitorFromPoint(cursor, 2), now = MonitorFromWindow(hwnd, 2);
-            if (there == IntPtr.Zero || there == now)
-                return;
-            var mi = new MONITORINFO { Size = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
-            if (!GetMonitorInfo(there, ref mi) || !GetWindowRect(hwnd, out RECT r))
-                return;
-            int w = Math.Min(r.Right - r.Left, mi.Work.Right - mi.Work.Left), h = Math.Min(r.Bottom - r.Top, mi.Work.Bottom - mi.Work.Top);
-            int x = mi.Work.Left + (mi.Work.Right - mi.Work.Left - w) / 2, y = mi.Work.Top + (mi.Work.Bottom - mi.Work.Top - h) / 2;
-            SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);   // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
         }
 
         /// <summary>

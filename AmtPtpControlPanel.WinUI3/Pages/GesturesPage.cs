@@ -96,6 +96,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void Show()
         {
+            // the tabs 39 down, as Vellum, lower than other pages' buttons: their line 9 above the cards (user 2026-12-14)
+            HeaderRight.Margin = new Thickness(0, 38, 24, 0);
             HeaderRight.Children.Clear();
             HeaderRight.Children.Add(Ui.Tabs(new[] { "Your gestures", "Windows" }, _windowsTab ? 1 : 0, i =>
             {
@@ -131,6 +133,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             host.Children.Clear();
             host.Children.Add(e);
+            Corners.Soon();
         }
 
         /// <summary>The gestures into the settings file, and the agent told.</summary>
@@ -181,7 +184,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_draft is Draft d)
             {
                 string? like = Clash(d);
-                return PadCard(title, like is null ? sub : $"Looks like {like}: either may run", Pad(art.Drawing), Retake(d), SaveCancel(), play, warn: like is not null);
+                return PadCard(title, like is null ? sub : like, Pad(art.Drawing), Retake(d), SaveCancel(), play, warn: like is not null);
             }
             FrameworkElement left;
             if (take is null)
@@ -206,7 +209,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             bool windows = take is not null && WindowsGestures.Uses(take.Fingers);
             if (windows)
                 sub = $"Windows uses {take!.Fingers} fingers too, so both may run. Record again with 1, 2 or 5";
-            return PadCard(title, sub, Pad(art.Drawing), left, TapBack(), play, warn: windows);
+            string? slide = take is null ? null : SlideOver(take, _selected);
+            if (!windows && slide is not null)
+                sub = $"{slide} slides with these fingers, so this one won't run";
+            return PadCard(title, sub, Pad(art.Drawing), left, TapBack(), play, warn: windows || slide is not null);
         }
 
         /// <summary>
@@ -421,11 +427,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 "Open app" => AppTarget.Parse(d.Shortcut) is not null,
                 "Run command" => CommandTarget.Parse(d.Shortcut).Command.Length > 0,
                 "Custom shortcut" => KeyNames.Parse(d.Shortcut).Length > 0,
+                Settings.VolumeSlide => d.Takes.Count == 3 && !d.Takes[0].Still,
                 _ => true,
             };
             _save.IsEnabled = d.Takes.Count == 3 && ready;
             ToolTipService.SetToolTip(_save, d.Takes.Count < 3 ? "After three takes" : d.Action.Length == 0 ? "Pick its action first"
-                : !ready ? d.Action switch { "Open app" => "Pick the app first", "Run command" => "Type the command first", _ => "Record the keys first" } : null);
+                : !ready ? d.Action switch { "Open app" => "Pick the app first", "Run command" => "Type the command first", Settings.VolumeSlide => "A slide needs a swipe: record again, moving your fingers", _ => "Record the keys first" } : null);
         }
 
         private void SaveDraft()
@@ -453,8 +460,25 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return $"Gesture {n}";
         }
 
-        /// <summary>Another gesture, or Windows, that would answer to the one just recorded too; null for none.</summary>
+        /// <summary>The slide that has this take's fingers and direction for itself; null for none.</summary>
+        private string? SlideOver(GestureTake t, int but)
+        {
+            for (int i = 0; i < _mine.Count; i++)
+                if (i != but && _mine[i].On && _mine[i].SlideTakes(t))
+                    return _mine[i].Name;
+            return null;
+        }
+
+        /// <summary>A warning when another gesture, or Windows, would answer to the one just recorded too; null for none.</summary>
         private string? Clash(Draft d)
+        {
+            if (SlideOver(d.Takes[0], d.Again) is string slide)
+                return $"{slide} slides with these fingers, so this one won't run";
+            string? like = Like(d);
+            return like is null ? null : $"Looks like {like}: either may run";
+        }
+
+        private string? Like(Draft d)
         {
             for (int i = 0; i < _mine.Count; i++)
                 if (i != d.Again && d.Takes.Any(t => _mine[i].Difference(t) is float x && x <= _mine[i].Limit))
@@ -597,7 +621,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Add(Ui.At(addRow, 2));
             Put(_listHost, Ui.Card(g));
             if (picked is not null)
-                picked.Loaded += (_, _) => picked.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
+                scroll.SizeChanged += (_, _) => picked.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });   // also once the settings under it took their room
         }
 
         private void Pick(int i)
@@ -636,7 +660,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 var make = new List<(string, string?, string?, FrameworkElement)>
                 {
                     ("Name", null, null, NameBox(d.Name, NextName(), v => d.Name = v)),
-                    ("Action", null, null, Ui.Dropdown(d.Action.Length > 0 ? d.Action : "Choose…", 170, Settings.GestureActions, v =>
+                    ("Action", null, null, Ui.Dropdown(d.Action.Length > 0 ? d.Action : "Choose…", 170, ActionsFor(d.Takes.FirstOrDefault()), v =>
                     {
                         if (v != d.Action)
                             d.Shortcut = "";
@@ -651,6 +675,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     ShowSave();
                 }) is { } dd)
                     make.Add(dd);
+                if (d.Action == Settings.VolumeSlide)
+                    make.AddRange(SlideRows(d.Shortcut, v => d.Shortcut = v));
                 if (d.Takes.Count == 3 && d.Takes[0].Fingers >= 3)
                     make.Add(("Starts with", null, null, StartsWith(d.Takes[0], firm =>
                     {
@@ -658,14 +684,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                             d.Takes[i] = d.Takes[i] with { Firm = firm };
                         ShowPad();
                     })));
-                make.Add(("Match", null, null, MatchPick(d.Match, v => d.Match = v)));
+                if (d.Action != Settings.VolumeSlide)   // a slide goes by fingers and direction, not by shape
+                    make.Add(("Match", null, null, MatchPick(d.Match, v => d.Match = v)));
                 Put(_editorHost, Ui.SettingsCard("When it matches", make.ToArray()));
                 return;
             }
             if (_selected == FirmPress)
             {
                 var (action, detail) = Settings.Upgraded(Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault), Settings.Get(Settings.FirmPressShortcut, ""));
-                if (Array.IndexOf(Settings.GestureActions, action) < 0)
+                if (action == Settings.VolumeSlide || Array.IndexOf(Settings.GestureActions, action) < 0)
                     action = Settings.FirmPressDefault;
                 bool pd = PressDraw, firmOn = Settings.GetBool(Settings.FirmPressOn, false);
                 var firm = new List<(string, string?, string?, FrameworkElement)>();
@@ -687,7 +714,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     firm.Add(("Pill", null, null, pill));
                 }
                 // Nothing: the firm press does nothing of its own (FirmPress.On off)
-                string[] choices = new[] { "Nothing" }.Concat(Settings.GestureActions).ToArray();
+                string[] choices = new[] { "Nothing" }.Concat(Settings.GestureActions).Where(a => a != Settings.VolumeSlide).ToArray();   // a press doesn't slide
                 firm.Add((pd ? "No gesture" : "Action", null, null, Ui.Dropdown(firmOn ? action : "Nothing", 170, choices, v =>
                 {
                     Settings.SetBool(Settings.FirmPressOn, v != "Nothing");
@@ -734,21 +761,25 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     if (_draft is null && _selected == at)
                         ShowAll();
                 })),
-                ("Action", null, null, Ui.Dropdown(g.Action, 170, Settings.GestureActions, v =>
+                ("Action", null, null, Ui.Dropdown(g.Action, 170, ActionsFor(g.Takes[0]), v =>
                 {
                     Change(m => m with { Action = v, Shortcut = v == m.Action ? m.Shortcut : "" });
                     ShowEditor();
+                    ShowPad();   // a slide can keep others from running
                 })),
             };
             if (Detail(g.Action, g.Shortcut, g.Name, v => Change(m => m with { Shortcut = v })) is { } gd)
                 rows.Add(gd);
+            if (g.Action == Settings.VolumeSlide)
+                rows.AddRange(SlideRows(g.Shortcut, v => Change(m => m with { Shortcut = v })));
             if (g.Fingers >= 3)   // one and two fingers always start with a firm press: nothing to pick
                 rows.Add(("Starts with", null, null, StartsWith(g.Takes[0], firm =>
             {
                 Change(m => m with { Takes = m.Takes.Select(t => t with { Firm = firm }).ToArray() });
                 ShowPad();
             })));
-            rows.Add(("Match", null, null, MatchPick(g.Match, v => Change(m => m with { Match = v }))));
+            if (g.Action != Settings.VolumeSlide)
+                rows.Add(("Match", null, null, MatchPick(g.Match, v => Change(m => m with { Match = v }))));
             var card = Ui.SettingsCard(g.Name, rows.ToArray());
             var delete = Ui.IconButton("trash-2", "Remove gesture");
             delete.HorizontalAlignment = HorizontalAlignment.Right;
@@ -757,6 +788,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             delete.Click += (_, _) => Remove();
             ((Grid)card.Child).Children.Add(delete);
             Put(_editorHost, card);
+        }
+
+        /// <summary>What this take can run: a tap has nothing to slide.</summary>
+        private static string[] ActionsFor(GestureTake? take) =>
+            take is { Still: true } ? Settings.GestureActions.Where(a => a != Settings.VolumeSlide).ToArray() : Settings.GestureActions;
+
+        /// <summary>The Volume slide's rows: its speed, and whether each 10 % is felt.</summary>
+        private static (string, string?, string?, FrameworkElement)[] SlideRows(string detail, Action<string> changed)
+        {
+            SlideTarget t = SlideTarget.Parse(detail);
+            var speed = Ui.Segmented(SlideTarget.Speeds, Array.IndexOf(SlideTarget.Speeds, t.Speed), i => changed((t = t with { Speed = SlideTarget.Speeds[i] }).Format()));
+            ToolTipService.SetToolTip(speed, "How far your fingers go from silent to full. Up or right is louder");
+            var taps = Ui.Switch(t.Taps, v => changed((t = t with { Taps = v }).Format()));
+            ToolTipService.SetToolTip(taps, "A soft tap each time the volume has moved 10 %");
+            return new (string, string?, string?, FrameworkElement)[] { ("Speed", null, null, speed), ("Tap each 10 %", null, null, taps) };
         }
 
         /// <summary>The row under Action with what it needs: the keys, the app, or the command; null for an action without.</summary>

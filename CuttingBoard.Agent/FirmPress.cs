@@ -42,8 +42,9 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
-    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9;
+    private const uint TimeStaysMs = 900;   // a slide's pill, after the fingers lift (or until the pointer moves)
     // no frame for this long: the fingers are gone, though the trackpad never said so
     private const uint GestureLiftMs = 150;
     // Hold to repeat: ⌫ and the arrows again after this long held, then this often
@@ -489,6 +490,14 @@ internal static unsafe class FirmPress
                     return 0;
                 case WmTapDrag:
                     Gestures.Log($"click: Windows' tap and drag, {wParam} ms");
+                    return 0;
+                case WmHidePill:
+                case Native.WM_TIMER when wParam == (IntPtr)TimeTimer:
+                    if (msg == WmHidePill && Slide.On)
+                        return 0;   // the next slide has it already
+                    Native.KillTimer(s_hwnd, TimeTimer);
+                    if (!Slide.On)
+                        Listen.HideTime();
                     return 0;
                 case Native.WM_TIMER when wParam == (IntPtr)DownTimer:
                     CheckDown();
@@ -986,6 +995,7 @@ internal static unsafe class FirmPress
         Gestures.Drop();
         s_drawing = true;
         Native.SetTimer(s_hwnd, GestureTimer, GestureLiftMs, IntPtr.Zero);
+        Native.KillTimer(s_hwnd, TimeTimer);
         Slide.Start(g);
     }
 
@@ -994,6 +1004,11 @@ internal static unsafe class FirmPress
         Native.KillTimer(s_hwnd, GestureTimer);
         s_drawing = false;
         Gestures.Drop();   // stops it
+        Slide.ShowPill();
+        if (Listen.TimeShown)
+        {
+            Native.SetTimer(s_hwnd, TimeTimer, TimeStaysMs, IntPtr.Zero);
+        }
     }
 
     // a gesture is being drawn: it started with a firm press, the fingers haven't lifted yet
@@ -1111,6 +1126,8 @@ internal static unsafe class FirmPress
             if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
             {
                 uint msg = (uint)wParam;
+                if (msg == Native.WM_MOUSEMOVE && Listen.TimeShown && !Slide.On)
+                    Native.PostMessage(s_hwnd, WmHidePill, IntPtr.Zero, IntPtr.Zero);   // gone as the pointer moves on (user 2026-12-14)
                 // Firm Press, then Draw listening: the trackpad moves, clicks and scrolls nothing; a mouse moving ends it
                 if (Listen.On)
                 {

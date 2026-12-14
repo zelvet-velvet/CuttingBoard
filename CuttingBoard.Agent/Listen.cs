@@ -43,6 +43,7 @@ internal static unsafe partial class Listen
         if (!On || Shown)
             return;
         Shown = true;
+        HideTime();
         s_dpi = Launcher.CursorDpi();   // the monitor it shows on, not the main one (125 % and 100 % side by side)
         int moves = 1;
         Native.SystemParametersInfo(0x1042, 0, &moves, 0);   // SPI_GETCLIENTAREAANIMATION: Windows' Animation effects
@@ -132,20 +133,20 @@ internal static unsafe partial class Listen
 
     private static float[] s_px = Array.Empty<float>();
     private static int s_w, s_h, s_x, s_y;
-    private static uint s_tile = 0x202021, s_edge = 0x6A6A6A, s_text = 0xF5F5F5, s_accent = 0xF5F5F5, s_track = 0x464647;
+    private static uint s_tile = 0x202021, s_edge = 0x6A6A6A, s_text = 0xF5F5F5, s_accent = 0xF5F5F5, s_track = 0x464647, s_dim = 0x9A9A9C;
 
-    /// <summary>The theme's colours (tile, edge, text, accent, divider), as the number pad's pill.</summary>
+    /// <summary>The theme's colours (tile, edge, text, accent, divider, dim), as the number pad's pill.</summary>
     public static void Colors(string theme)
     {
         string[] c = theme switch
         {
-            "graphite" => new[] { "242527", "6D6E70", "E8E9EB", "4F70A8", "48494B" },
-            "aluminium" => new[] { "F6F7F8", "818386", "15181C", "1D5FA6", "BEC0C2" },
-            "maple" => new[] { "28241F", "726D66", "EFE8DF", "C98A4B", "4D4842" },
-            "paper" => new[] { "FEFEFD", "898887", "1C1B19", "2D5B8A", "C6C5C4" },
-            _ => new[] { "202021", "6A6A6A", "F5F5F5", "F5F5F5", "464647" },
+            "graphite" => new[] { "242527", "6D6E70", "E8E9EB", "4F70A8", "48494B", "9A9EA6" },
+            "aluminium" => new[] { "F6F7F8", "818386", "15181C", "1D5FA6", "BEC0C2", "4E5661" },
+            "maple" => new[] { "28241F", "726D66", "EFE8DF", "C98A4B", "4D4842", "A69B8F" },
+            "paper" => new[] { "FEFEFD", "898887", "1C1B19", "2D5B8A", "C6C5C4", "64615B" },
+            _ => new[] { "202021", "6A6A6A", "F5F5F5", "F5F5F5", "464647", "9A9A9C" },
         };
-        (s_tile, s_edge, s_text, s_accent, s_track) = (Hex(c[0]), Hex(c[1]), Hex(c[2]), Hex(c[3]), Hex(c[4]));
+        (s_tile, s_edge, s_text, s_accent, s_track, s_dim) = (Hex(c[0]), Hex(c[1]), Hex(c[2]), Hex(c[3]), Hex(c[4]), Hex(c[5]));
     }
 
     private static uint Hex(string h) => Convert.ToUInt32(h, 16);
@@ -190,6 +191,179 @@ internal static unsafe partial class Listen
     // what doesn't change while it is up (the frame, the words, the line's track), drawn once
     private static float[] s_still = Array.Empty<float>();
 
+    /// <summary>Where it shows: placed once, on the screen the pointer is on (the pointer stays still meanwhile).</summary>
+    private static void PutAt(int w, int h, uint dpi)
+    {
+        Native.PT at;
+        Native.GetCursorPos(&at);
+        Native.MONITORINFO mi = new() { cbSize = (uint)sizeof(Native.MONITORINFO) };
+        Native.RECT work = default;
+        if (Native.GetMonitorInfo(Native.MonitorFromPoint(at, 2), &mi))
+            work = mi.rcWork;
+        int m = Scale(16, dpi), l0 = work.left + m, r0 = work.right - w - m, centre = work.left + (work.right - work.left - w) / 2;
+        int top = work.top + m, bottom = work.bottom - h - m;
+        (s_x, s_y) = Place switch
+        {
+            "Top left" => (l0, top),
+            "Top centre" => (centre, top),
+            "Top right" => (r0, top),
+            "Bottom left" => (l0, bottom),
+            "Bottom centre" => (centre, bottom),
+            "Bottom right" => (r0, bottom),
+            _ => (Math.Clamp(at.X + Scale(18, dpi), work.left, work.right - w), Math.Clamp(at.Y + Scale(22, dpi), work.top, work.bottom - h)),
+        };
+    }
+
+    // ---------------------------------------------------------------- the slides' pill (Slide)
+
+    private static bool s_time;
+    private static string s_timeShown = "";
+    private const int TimeWide = 118;   // the column, at 100 %: 1:02:15 and 2:10:34 side by side; fixed, so it doesn't shake
+
+    /// <summary>A slide's pill is up.</summary>
+    public static bool TimeShown => s_time;
+
+    /// <summary>Where a playback slide has got to: arrows the way the fingers go now (user 2026-12-14), the time and the whole length over a bar of it.</summary>
+    public static void ShowTime(bool back)
+    {
+        var (state, at, _, length) = Media.Now;
+        if (state == Media.State.None)
+            ShowWords("Nothing is playing", back ? 'b' : 'f');
+        else if (state == Media.State.Found)
+            Value(back ? 'b' : 'f', Clock(at), Clock(length), false, at / length);
+    }
+
+    /// <summary>Where a volume or brightness slide has got to: its icon, its name and how much over a bar of it.</summary>
+    public static void ShowLevel(char icon, string name, (Media.State State, double At, double From) now, string none)
+    {
+        if (now.State == Media.State.None)
+            ShowWords(none, icon);
+        else if (now.State == Media.State.Found)
+            Value(icon, name, $"{now.At:0}%", true, now.At / 100);
+    }
+
+    /// <summary>Why a slide does nothing here.</summary>
+    public static void ShowWords(string words, char icon) => Value(icon, words, "", false, -1);
+
+    /// <summary>
+    /// The slides' pill, laid out as the gesture pill: an icon (f, b: arrows on, back; s: a sun, v: a speaker), words left and right over
+    /// a bar; below 0 no bar, the words alone. Never takes the front: it is the app in front that plays or changes.
+    /// </summary>
+    private static void Value(char icon, string words, string right, bool strong, double of)
+    {
+        if (On || Place == "Hidden" || !Create())
+            return;
+        bool alone = of < 0;
+        if (!s_time)
+            s_dpi = Launcher.CursorDpi();
+        float k = s_dpi / 96f;
+        int column = alone ? Measure(words, 13, 600, s_dpi) : (int)MathF.Round(TimeWide * k);
+        int w = (int)MathF.Round((ColumnLeft + RightPad) * k) + column, h = Scale(High, s_dpi);
+        float x0 = MathF.Round(ColumnLeft * k), x1 = w - MathF.Round(RightPad * k), y = MathF.Round((LineMiddle - 1) * k) + MathF.Round(2 * k) / 2;
+        float part = (float)Math.Clamp(of, 0, 1);
+        string shown = $"{icon}{words}|{right}|{(int)(part * (x1 - x0) * 2)}";
+        if (s_time && shown == s_timeShown && Native.IsWindowVisible(s_pill))
+            return;
+        if (!s_time || w != s_w)
+            PutAt(w, h, s_dpi);
+        (s_time, s_timeShown, s_w, s_h) = (true, shown, w, h);
+        s_px = new float[w * h * 4];
+        FillRound(0, 0, w, h, h / 2f, s_tile, 1);
+        StrokeRound(0.5f, 0.5f, w - 1, h - 1, h / 2f - 0.5f, 1, s_edge, 1);
+        int left = (int)MathF.Round((ColumnLeft - Bearing) * k), bottom = alone ? h : (int)MathF.Round(31.4f * k), weight = strong ? 600 : 400;
+        Text(words, 13, 600, s_text, left, 0, w, bottom, s_dpi);
+        if (!alone)
+        {
+            Text(right, 13, weight, strong ? s_text : s_dim, (int)x1 - Measure(right, 13, weight, s_dpi), 0, w, bottom, s_dpi);
+            FillRound(x0, y - MathF.Round(2 * k) / 2, x1 - x0, MathF.Round(2 * k), k, s_track, 1);
+            TimeLeft(x0, x1, y, k, part);
+        }
+        uint ink = alone ? s_dim : s_accent;
+        if (icon == 's')
+            Sun((IconLeft + IconWide / 2) * k, h / 2f, k, ink);
+        else if (icon == 'v')
+            Speaker((IconLeft + IconWide / 2) * k, h / 2f, k, ink, alone ? 0 : of);
+        else
+            Arrows(IconLeft * k, h / 2f, k, ink, icon == 'b');
+        Present(front: false);
+    }
+
+    /// <summary>A speaker with two waves: the first fills up over the lower half of the volume, the second over the upper.</summary>
+    private static void Speaker(float x, float y, float k, uint rgb, double loud)
+    {
+        float back = x - 10.5f * k, neck = x - 5.5f * k, front = x, small = 3.2f * k, big = 7.5f * k, round = 0.9f * k;
+        FillRound(back, y - small, neck - back + 1.5f * k, 2 * small, 1.3f * k, rgb, 1);
+        // the cone: from as high as the box to its full height, flat in front
+        float run = front - neck, rise = big - small, len = MathF.Sqrt(run * run + rise * rise);
+        Paint(neck - 1, y - big - 1, front + 2, y + big + 1, rgb, 1, (px, py) =>
+        {
+            float slant = ((MathF.Abs(py - y) - small) * run - (px - neck) * rise) / len + round, flat = MathF.Max(px - front, neck - px) + round;
+            return MathF.Sqrt(MathF.Max(slant, 0) * MathF.Max(slant, 0) + MathF.Max(flat, 0) * MathF.Max(flat, 0)) + MathF.Min(MathF.Max(slant, flat), 0) - round;
+        });
+        for (int i = 0; i < 2; i++)
+        {
+            float r = (i == 0 ? 5.2f : 9.6f) * k, cx = front - 0.2f * k, half = 1.1f * k, op = 0.3f + 0.7f * (float)Math.Clamp(loud * 2 - i, 0, 1);
+            const float open = 0.82f;   // how far round each way, radians
+            float ex = cx + r * MathF.Cos(open), ey = r * MathF.Sin(open);
+            Paint(cx, y - r - 2, cx + r + 2 * k, y + r + 2, rgb, op, (px, py) =>
+            {
+                float dx = px - cx, dy = MathF.Abs(py - y);
+                return (MathF.Atan2(dy, dx) <= open ? MathF.Abs(MathF.Sqrt(dx * dx + dy * dy) - r) : MathF.Sqrt((px - ex) * (px - ex) + (dy - ey) * (dy - ey))) - half;
+            });
+        }
+    }
+
+    /// <summary>A disc, the fingertip's, with eight short rays.</summary>
+    private static void Sun(float x, float y, float k, uint rgb)
+    {
+        float r = 4.6f * k;
+        FillRound(x - r, y - r, 2 * r, 2 * r, r, rgb, 1);
+        float near = 7.6f * k, far = 10 * k, half = 1.1f * k;
+        for (int i = 0; i < 8; i++)
+        {
+            float c = MathF.Cos(i * MathF.PI / 4), s = MathF.Sin(i * MathF.PI / 4);
+            Paint(x - 12 * k, y - 12 * k, x + 12 * k, y + 12 * k, rgb, 1, (px, py) =>
+            {
+                float along = Math.Clamp((px - x) * c + (py - y) * s, near, far), dx = px - x - c * along, dy = py - y - s * along;
+                return MathF.Sqrt(dx * dx + dy * dy) - half;
+            });
+        }
+    }
+
+    public static void HideTime()
+    {
+        if (!s_time)
+            return;
+        s_time = false;
+        s_w = 0;   // the next pill is laid out anew
+        if (!On && s_pill != IntPtr.Zero)
+            Native.ShowWindow(s_pill, Native.SW_HIDE);
+    }
+
+    private static string Clock(double seconds)
+    {
+        int s = (int)seconds;
+        return s >= 3600 ? $"{s / 3600}:{s / 60 % 60:00}:{s % 60:00}" : $"{s / 60}:{s % 60:00}";
+    }
+
+    /// <summary>Two heads, the one behind fainter as the icon's line is; as wide as that icon.</summary>
+    private static void Arrows(float x, float middle, float k, uint rgb, bool back)
+    {
+        float wide = 11 * k, half = 7 * k, round = 1.2f * k;
+        for (int i = 0; i < 2; i++)
+        {
+            float l = x + (i == 0 ? 0 : 12.2f * k), tip = back ? l : l + wide, foot = back ? l + wide : l;
+            float op = (i == 0) == back ? 1 : 0.4f, side = back ? -1 : 1;
+            float nx = half, ny = wide, len = MathF.Sqrt(nx * nx + ny * ny);
+            // inside both slants and the flat back, the corners a little round
+            Paint(l - 1, middle - half - 1, l + wide + 1, middle + half + 1, rgb, op, (px, py) =>
+            {
+                float a = (tip - px) * side, slant = (MathF.Abs(py - middle) * ny - a * nx) / len + round, flat = (foot - px) * side + round;
+                return MathF.Sqrt(MathF.Max(slant, 0) * MathF.Max(slant, 0) + MathF.Max(flat, 0) * MathF.Max(flat, 0)) + MathF.Min(MathF.Max(slant, flat), 0) - round;
+            });
+        }
+    }
+
     /// <summary>The pill: a finger drawing a line (<see cref="Icon"/>), "Draw a gesture", under it the time left (<see cref="TimeLeft"/>).</summary>
     private static void Draw(double left)
     {
@@ -203,25 +377,7 @@ internal static unsafe partial class Listen
         bool fresh = w != s_w || h != s_h || !Native.IsWindowVisible(s_pill);
         if (fresh)
         {
-            // placed once, on the screen the pointer is on (the pointer stays still while listening)
-            Native.PT at;
-            Native.GetCursorPos(&at);
-            Native.MONITORINFO mi = new() { cbSize = (uint)sizeof(Native.MONITORINFO) };
-            Native.RECT work = default;
-            if (Native.GetMonitorInfo(Native.MonitorFromPoint(at, 2), &mi))
-                work = mi.rcWork;
-            int m = Scale(16, dpi), l0 = work.left + m, r0 = work.right - w - m, centre = work.left + (work.right - work.left - w) / 2;
-            int top = work.top + m, bottom = work.bottom - h - m;
-            (s_x, s_y) = Place switch
-            {
-                "Top left" => (l0, top),
-                "Top centre" => (centre, top),
-                "Top right" => (r0, top),
-                "Bottom left" => (l0, bottom),
-                "Bottom centre" => (centre, bottom),
-                "Bottom right" => (r0, bottom),
-                _ => (Math.Clamp(at.X + Scale(18, dpi), work.left, work.right - w), Math.Clamp(at.Y + Scale(22, dpi), work.top, work.bottom - h)),
-            };
+            PutAt(w, h, dpi);
         }
         (s_w, s_h) = (w, h);
         if (hidden)
@@ -402,7 +558,7 @@ internal static unsafe partial class Listen
         Native.DeleteDC(dc);
     }
 
-    private static void Present()
+    private static void Present(bool front = true)
     {
         IntPtr screen = Native.GetDC(IntPtr.Zero), dc = Native.CreateCompatibleDC(screen);
         Native.BITMAPINFOHEADER bmi = new() { biSize = (uint)sizeof(Native.BITMAPINFOHEADER), biWidth = s_w, biHeight = -s_h, biPlanes = 1, biBitCount = 32 };
@@ -426,7 +582,7 @@ internal static unsafe partial class Listen
         Native.DeleteDC(dc);
         Native.ReleaseDC(IntPtr.Zero, screen);
         if (!Native.IsWindowVisible(s_pill))
-            Native.SetWindowPos(s_pill, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOMOVE | Native.SWP_SHOWWINDOW);
+            Native.SetWindowPos(s_pill, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOMOVE | Native.SWP_SHOWWINDOW | (front ? 0 : Native.SWP_NOACTIVATE));
     }
 
     [LibraryImport("combase.dll")]

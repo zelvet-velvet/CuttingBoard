@@ -366,6 +366,9 @@ internal static unsafe partial class Launcher
         return MonitorFromPoint(p, 2);
     }
 
+    /// <summary>The monitor the pointer is on.</summary>
+    public static IntPtr PointerMonitor => CursorMonitor();
+
     /// <summary>The scale of the monitor the pointer is on, as dots per inch.</summary>
     public static uint CursorDpi() => DpiOf(CursorMonitor());
 
@@ -573,6 +576,27 @@ internal static unsafe partial class Launcher
         ReadOnlySpan<char> c = cls[..n];
         return c.SequenceEqual("Progman") || c.SequenceEqual("WorkerW") || c.SequenceEqual("Shell_TrayWnd") || c.SequenceEqual("Shell_SecondaryTrayWnd");
     }
+
+    /// <summary>A terminal: Ctrl+Z there suspends the program that runs, and Ctrl+Y pastes.</summary>
+    public static bool IsTerminal(IntPtr w)
+    {
+        Span<char> cls = stackalloc char[64];
+        int n = GetClassNameW(w, ref MemoryMarshal.GetReference(cls), 64);
+        ReadOnlySpan<char> c = cls[..n];
+        return c.SequenceEqual("CASCADIA_HOSTING_WINDOW_CLASS") || c.SequenceEqual("ConsoleWindowClass") || c.SequenceEqual("mintty")
+            || c.SequenceEqual("PuTTY") || c.SequenceEqual("org.wezfurlong.wezterm");
+    }
+
+    // Ctrl+Shift+Z is their redo; Ctrl+Y does nothing there or something else (JetBrains, Android Studio: deletes the line)
+    private static readonly string[] s_shiftZ =
+    {
+        "studio64", "idea64", "pycharm64", "webstorm64", "clion64", "rider64", "goland64", "phpstorm64", "rubymine64", "datagrip64", "rustrover64",
+        "photoshop", "illustrator", "indesign", "adobe premiere pro", "afterfx", "acrobat", "adobe audition", "blender", "krita", "resolve",
+    };
+
+    /// <summary>The keys that redo in that window's app.</summary>
+    public static string RedoKeys(IntPtr w) =>
+        Array.IndexOf(s_shiftZ, System.IO.Path.GetFileNameWithoutExtension(AppOf(w) ?? "").ToLowerInvariant()) >= 0 ? "Ctrl+Shift+Z" : "Ctrl+Y";
 
     private static bool IsCoreWindow(IntPtr w)
     {

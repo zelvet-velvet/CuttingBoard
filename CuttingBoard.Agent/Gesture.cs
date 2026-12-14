@@ -162,7 +162,8 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
     /// trackpad it is drawn doesn't count, nor its size up to 2.5 times; which way it goes does. Fingers are paired the
     /// way that fits best, as they land in any order.
     /// </summary>
-    public static float? Difference(GestureTake a, GestureTake b)
+    /// <param name="hand">Where the fingers stand among each other counts (a built-in one: any hand).</param>
+    public static float? Difference(GestureTake a, GestureTake b, bool hand = true)
     {
         if (a.Fingers != b.Fingers || a.Firm != b.Firm || a.Paths.Length != b.Paths.Length || a.Still != b.Still)
             return null;
@@ -189,7 +190,7 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
                     move /= Points;
                 }
                 // where the fingers stand among each other: a light part of it, hands differ a little each time
-                cost[i, j] = move + Dist(pa[i].Start, pb[j].Start) / (a.Still ? 60f : 150f);
+                cost[i, j] = move + (hand ? Dist(pa[i].Start, pb[j].Start) / (a.Still ? 60f : 150f) : 0);
             }
         return Best(cost, n, 0, 0) / n;
     }
@@ -349,6 +350,52 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
     public int Fingers => Takes[0].Fingers;
     public bool Firm => Takes[0].Firm;
 
+    /// <summary>Built in (the Swipes tab's five fingers): any hand, only the fingers' way counts.</summary>
+    public bool AnyHand { get; init; }
+
+    /// <summary>
+    /// Five fingers as set on the Swipes tab (user 2026-12-14, as Windows' own swipes): a tap and four swipes, each its
+    /// own action, or a slide over both ways of a direction. Made as gestures with takes of their own, so they run as
+    /// the recorded ones do.
+    /// </summary>
+    public static IEnumerable<Gesture> FiveFingers()
+    {
+        var (tap, up, down, left, right) = (Settings.Five("Tap"), Settings.Five("Up"), Settings.Five("Down"), Settings.Five("Left"), Settings.Five("Right"));
+        Gesture Make(string way, (string Action, string Detail) a, float dx, float dy) =>
+            new($"5 fingers {way.ToLowerInvariant()}", a.Action, a.Detail, true, "Loose", new[] { Swipe(dx, dy, 0.7f, 220), Swipe(dx, dy, 1, 320), Swipe(dx, dy, 1.4f, 450) }) { AnyHand = true };
+        if (tap.Action.Length > 0 && !Settings.IsSlide(tap.Action))
+            yield return Make("Tap", tap, 0, 0);
+        foreach (var (one, two, oneName, twoName, x, y) in new[] { (up, down, "Up", "Down", 0f, -40f), (right, left, "Right", "Left", 40f, 0f) })
+        {
+            if (Settings.IsSlide(one.Action) || Settings.IsSlide(two.Action))
+                yield return Make(oneName, Settings.IsSlide(one.Action) ? one : two, x, y);   // both ways: up or right is louder, on
+            else
+            {
+                if (one.Action.Length > 0)
+                    yield return Make(oneName, one, x, y);
+                if (two.Action.Length > 0 && !Settings.IsSlide(two.Action))
+                    yield return Make(twoName, two, -x, -y);
+            }
+        }
+    }
+
+    /// <summary>A five-finger take: a hand that goes (dx, dy) mm times <paramref name="far"/>; none: a tap.</summary>
+    private static GestureTake Swipe(float dx, float dy, float far, int ms)
+    {
+        (float X, float Y)[] hand = { (50, 72), (64, 52), (80, 46), (96, 52), (112, 66) };
+        var paths = new (float X, float Y)[5][];
+        for (int f = 0; f < 5; f++)
+        {
+            paths[f] = new (float X, float Y)[GestureTake.Points];
+            for (int k = 0; k < GestureTake.Points; k++)
+            {
+                float t = k / (GestureTake.Points - 1f);
+                paths[f][k] = (hand[f].X + dx * far * t, hand[f].Y + dy * far * t);
+            }
+        }
+        return new GestureTake(5, false, dx == 0 && dy == 0 ? 120 : ms, paths);
+    }
+
     /// <summary>Its action follows the fingers as they move (Slide): only their number, the start and the way count.</summary>
     public bool Slides => Settings.IsSlide(Action) && Kind != SlideKind.None;
 
@@ -395,7 +442,7 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
     {
         float? best = null;
         foreach (GestureTake t in Takes)
-            if (GestureTake.Difference(t, go) is float d && (best is null || d < best))
+            if (GestureTake.Difference(t, go, !AnyHand) is float d && (best is null || d < best))
                 best = d;
         return best;
     }

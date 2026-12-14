@@ -34,7 +34,7 @@ internal static class Slide
 
     public static void Start(Gesture g)
     {
-        SlideTarget t = SlideTarget.Parse(g.Shortcut);
+        SlideTarget t = SlideTarget.Parse(g.Shortcut) with { Speed = Settings.SlideSpeed };
         (s_upright, s_stepMm, s_fingers, s_name) = (g.SlidesUpright, t.StepMm, g.Fingers, g.Name);
         (s_dial, s_what) = (g.Kind == SlideKind.Round, g.Action);
         s_perMm = s_what == Settings.PlaybackSlide ? t.SecondsPerMm : 2 / t.StepMm;

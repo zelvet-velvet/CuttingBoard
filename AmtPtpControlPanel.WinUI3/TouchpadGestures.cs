@@ -43,6 +43,7 @@ namespace AmtPtpControlPanel.WinUI3
         /// <summary>Claims (true) or gives back (false) the gestures. False when Windows doesn't offer it (before Windows 11's API).</summary>
         public static bool Claim(bool on)
         {
+            Pages.SettingsPage.TellAgentPaused(on ? ShellWindow.Hwnd : IntPtr.Zero);   // CuttingBoard's own gestures and Loop desktops too
             IntPtr c = Controller();
             if (c == IntPtr.Zero)
                 return false;

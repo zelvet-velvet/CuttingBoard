@@ -98,7 +98,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(68) });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(65) });
-            Ui.CardHead(g, "Trackpad", "160 × 115 mm, to scale · Windows gestures paused on this page");
+            Ui.CardHead(g, "Trackpad", "160 × 115 mm, to scale, gestures paused on this page");
 
             _live.FitHeight = true;
             _live.Margin = new Thickness(20, 0, 20, 16);
@@ -252,7 +252,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 loop.Opacity = 0.4;
                 loop.IsHitTestVisible = false;
             }
-            Feature(2, "Loop desktops", "repeat", loops ? "Last one goes to the first" : "Off: Windows' swipe differs", "gestures", loop,
+            Feature(2, "Loop desktops", "repeat", loops ? "Last one goes to the first" : "Off: Windows' swipe differs", "gestures-windows", loop,
                 loops ? null : "Needs 4-finger left / right set to Switch desktops in Windows");
             Feature(3, "Zones", "layout-grid", "Not working yet", "zones", Lucide.Icon("chevron-right", 16, "dim"));
             return Ui.Card(g);
@@ -271,7 +271,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     control.IsHitTestVisible = false;
                 }
                 open.Pressed += () => Go?.Invoke(page);
-                ToolTipService.SetToolTip(open, tip ?? $"{desc}. Click to open {(page == "gestures" ? "Gestures" : label)}");
+                ToolTipService.SetToolTip(open, tip ?? $"{desc}. Click to open {(page.StartsWith("gestures") ? "Gestures" : label)}");
                 row.Children.Insert(1, open);   // over the divider, under the words
                 foreach (var child in row.Children)
                     if (child is TextBlock or FontIcon)

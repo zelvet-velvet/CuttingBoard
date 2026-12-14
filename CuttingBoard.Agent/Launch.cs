@@ -286,40 +286,137 @@ internal static unsafe partial class Launcher
         return MonitorFromPoint(p, 2);
     }
 
-    /// <summary>To the middle of the monitor the pointer is on, if it is on another; maximised or minimised: left be.</summary>
-    public static void ToCursorMonitor(IntPtr w) => ToMonitor(w, CursorMonitor());
+    /// <summary>The scale of the monitor the pointer is on, as dots per inch.</summary>
+    public static uint CursorDpi() => DpiOf(CursorMonitor());
+
+    /// <summary>To the middle of the monitor the pointer is on, if it is on another (see <see cref="ToMonitor"/>); a
+    /// minimised window is restored there.</summary>
+    public static void ToCursorMonitor(IntPtr w) => ToMonitor(w, CursorMonitor(), restore: true);
+
+    /// <summary>How long after <see cref="ToCursorMonitor"/> its last look at the window comes, ms: a program that ends sooner waits this long.</summary>
+    public const int SettleMs = 450;
 
     /// <summary>
-    /// To the middle of that monitor. On a monitor of another scale the app then resizes itself (its old size in the new
-    /// scale), which leaves it off the middle (user 2026-12-14): so it is centred again on its new size, at once and,
-    /// as an app can take a moment to resize, twice more shortly after.
+    /// To the middle of that monitor, as big to the eye as it was: its pixels times the new scale over the old (125 % to
+    /// 100 %: 1250 wide becomes 1000), no bigger than the screen. Where it goes is set twice, as PowerToys' FancyZones does:
+    /// the first puts it on the monitor, where the app resizes itself for the scale in its own way (some twice over), the
+    /// second puts it right. An app can be slow to resize, so it is looked at twice more shortly after. Maximised, it is
+    /// maximised there; minimised, it goes back there when restored (<paramref name="restore"/>: now). A window of a fixed size sets its own size: only centred.
     /// </summary>
-    private static void ToMonitor(IntPtr w, IntPtr monitor)
+    private static void ToMonitor(IntPtr w, IntPtr monitor, bool restore = false)
     {
-        if (monitor == IntPtr.Zero || IsZoomed(w) != 0 || IsIconic(w) != 0 || MonitorFromWindow(w, 2) == monitor)
+        if (monitor == IntPtr.Zero)
             return;
-        Centre(w, monitor);
-        Centre(w, monitor);
-        new Thread(() =>
+        if (IsZoomed(w) != 0 || IsIconic(w) != 0)
         {
-            foreach (int ms in new[] { 120, 400 })
+            bool minimised = IsIconic(w) != 0;
+            if (PlaceOn(w, monitor, out RECT place) && minimised && restore)
             {
-                Thread.Sleep(ms);
-                Centre(w, monitor);
+                ShowWindow(w, SW_RESTORE);
+                Settle(w, monitor, place);   // restored, the app has resized itself for the scale once more
             }
-        }) { IsBackground = true, Name = "Centre" }.Start();
+            return;
+        }
+        IntPtr from = MonitorFromWindow(w, 2);
+        if (from == monitor || GetWindowRect(w, out RECT r) == 0 || !Middle(r, from, monitor, out RECT to))
+            return;
+        Put(w, monitor, to, Sized(w));
+        Settle(w, monitor, to);
     }
 
-    /// <summary>The window in the middle of the monitor's work area at the size it has now (moved only if it isn't).</summary>
-    private static void Centre(IntPtr w, IntPtr monitor)
+    /// <summary>The window can be resized; if not, it sets its own size.</summary>
+    private static bool Sized(IntPtr w) => (GetWindowLongPtrW(w, GWL_STYLE) & WS_THICKFRAME) != 0;
+
+    /// <summary>On the monitor now: put right, and twice more in case the app is slow to resize itself.</summary>
+    private static void Settle(IntPtr w, IntPtr monitor, RECT to)
     {
+        bool sized = Sized(w);
+        Put(w, monitor, to, sized);
+        new Thread(() =>
+        {
+            foreach (int ms in new[] { 120, 280 })
+            {
+                Thread.Sleep(ms);
+                Put(w, monitor, to, sized);
+            }
+        }) { IsBackground = true, Name = "Place" }.Start();
+    }
+
+    /// <summary>The middle of the monitor's work area for a window that is at <paramref name="r"/> on another, its size in the new scale.</summary>
+    private static bool Middle(RECT r, IntPtr from, IntPtr monitor, out RECT to)
+    {
+        to = default;
         var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
-        if (IsZoomed(w) != 0 || IsIconic(w) != 0 || GetMonitorInfoW(monitor, &mi) == 0 || GetWindowRect(w, out RECT r) == 0)
+        if (GetMonitorInfoW(monitor, &mi) == 0)
+            return false;
+        double scale = (double)DpiOf(monitor) / DpiOf(from);
+        Centre(mi.Work, (int)Math.Round((r.Right - r.Left) * scale), (int)Math.Round((r.Bottom - r.Top) * scale), out to);
+        return true;
+    }
+
+    private static void Centre(RECT work, int width, int height, out RECT to)
+    {
+        width = Math.Min(width, work.Right - work.Left);
+        height = Math.Min(height, work.Bottom - work.Top);
+        to.Left = work.Left + (work.Right - work.Left - width) / 2;
+        to.Top = work.Top + (work.Bottom - work.Top - height) / 2;
+        to.Right = to.Left + width;
+        to.Bottom = to.Top + height;
+    }
+
+    /// <summary>The monitor's scale as dots per inch: 96 is 100 %, 120 is 125 %.</summary>
+    private static uint DpiOf(IntPtr monitor) => GetDpiForMonitor(monitor, 0, out uint x, out _) == 0 && x > 0 ? x : 96;
+
+    /// <summary>Puts the window there, if it isn't; a fixed-size one in the middle at the size it has now.</summary>
+    private static void Put(IntPtr w, IntPtr monitor, RECT to, bool sized)
+    {
+        if (IsZoomed(w) != 0 || IsIconic(w) != 0 || GetWindowRect(w, out RECT r) == 0)
             return;
-        int ww = Math.Min(r.Right - r.Left, mi.Work.Right - mi.Work.Left), wh = Math.Min(r.Bottom - r.Top, mi.Work.Bottom - mi.Work.Top);
-        int x = mi.Work.Left + (mi.Work.Right - mi.Work.Left - ww) / 2, y = mi.Work.Top + (mi.Work.Bottom - mi.Work.Top - wh) / 2;
-        if (Math.Abs(x - r.Left) > 1 || Math.Abs(y - r.Top) > 1)
-            SetWindowPos(w, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);   // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+        if (!sized && MonitorFromWindow(w, 2) == monitor)
+        {
+            var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+            if (GetMonitorInfoW(monitor, &mi) == 0)
+                return;
+            Centre(mi.Work, r.Right - r.Left, r.Bottom - r.Top, out to);
+        }
+        if (r.Left == to.Left && r.Top == to.Top && (!sized || (r.Right == to.Right && r.Bottom == to.Bottom)))
+            return;
+        SetWindowPos(w, IntPtr.Zero, to.Left, to.Top, to.Right - to.Left, to.Bottom - to.Top, (sized ? 0u : 0x0001) | 0x0004 | 0x0010);   // SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+    }
+
+    /// <summary>
+    /// A maximised or minimised window to that monitor, by the place it goes back to when restored (as FancyZones): a
+    /// maximised one is restored there and maximised again; a minimised one stays so until it is restored there.
+    /// False: it is on that monitor already. <paramref name="screen"/>: the place, on the screen.
+    /// </summary>
+    private static bool PlaceOn(IntPtr w, IntPtr monitor, out RECT screen)
+    {
+        screen = default;
+        var p = new WINDOWPLACEMENT { length = (uint)sizeof(WINDOWPLACEMENT) };
+        if (GetWindowPlacement(w, &p) == 0)
+            return false;
+        bool zoomed = IsZoomed(w) != 0;
+        IntPtr from = zoomed ? MonitorFromWindow(w, 2) : MonitorFromRect(&p.Normal, 2);
+        if (from == monitor || !Middle(p.Normal, from, monitor, out RECT to))
+            return false;
+        screen = to;
+        // the place is kept from the work area's corner, not the screen's: apart only with a taskbar on top or at the left
+        var mi = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        if (GetMonitorInfoW(monitor, &mi) != 0 && (GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0)
+        {
+            int dx = mi.Work.Left - mi.Monitor.Left, dy = mi.Work.Top - mi.Monitor.Top;
+            to = new RECT { Left = to.Left - dx, Top = to.Top - dy, Right = to.Right - dx, Bottom = to.Bottom - dy };
+        }
+        p.Normal = to;
+        if (zoomed)
+        {
+            p.flags = 0;
+            p.showCmd = SW_SHOWNOACTIVATE;
+            SetWindowPlacement(w, &p);
+            p.showCmd = SW_SHOWMAXIMIZED;
+        }
+        SetWindowPlacement(w, &p);
+        return true;
     }
 
     /// <summary>The title bar blinks quickly, as Windows' own when a window asks for attention (a click outside a dialog,
@@ -503,10 +600,10 @@ internal static unsafe partial class Launcher
 
     // ---------------------------------------------------------------- Win32
 
-    private const int SW_MINIMIZE = 6, SW_RESTORE = 9, SW_SHOWNORMAL = 1;
+    private const int SW_MINIMIZE = 6, SW_RESTORE = 9, SW_SHOWNORMAL = 1, SW_SHOWMAXIMIZED = 3, SW_SHOWNOACTIVATE = 4;
     private const uint FLASHW_ALL = 3, FLASHW_CAPTION = 1, GW_OWNER = 4, GA_ROOTOWNER = 3, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    private const int GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14;
-    private const long WS_EX_TOOLWINDOW = 0x80;
+    private const int GWL_STYLE = -16, GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14;
+    private const long WS_EX_TOOLWINDOW = 0x80, WS_THICKFRAME = 0x40000;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FLASHWINFO
@@ -533,6 +630,20 @@ internal static unsafe partial class Launcher
     private struct RECT { public int Left, Top, Right, Bottom; }
 
     private struct MONITORINFO { public uint cbSize; public RECT Monitor, Work; public uint Flags; }
+
+    private struct WINDOWPLACEMENT { public uint length, flags; public int showCmd; public PT Min, Max; public RECT Normal; }
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowPlacement(IntPtr w, WINDOWPLACEMENT* p);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPlacement(IntPtr w, WINDOWPLACEMENT* p);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr MonitorFromRect(RECT* r, uint flags);
+
+    [LibraryImport("shcore.dll")]
+    private static partial int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
 
     [LibraryImport("user32.dll")]
     private static partial int GetCursorPos(out PT p);

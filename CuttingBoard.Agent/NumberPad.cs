@@ -6,8 +6,9 @@ namespace CuttingBoard.Agent;
 /// <summary>
 /// The number pad (Phase 4, the Number pad page): while it is on, the trackpad is the numpad of a full-size keyboard,
 /// 4 columns by 5 rows: Num Lock / * ⌫ on top, 7 8 9, 4 5 6 and 1 2 3 with − + down the right and a tall Enter beside
-/// 1 2 3 and 0 ., a wide 0. Unlike a keyboard's, the tall + is split into − and +, and the top right (− there) is
-/// Backspace, so a number can be fixed on the pad. Num Lock is the pad's own (the keyboard's
+/// 1 2 3 and C 0 . at the bottom. Unlike a keyboard's, the tall + is split into − and +, the top right (− there) is
+/// Backspace, so a number can be fixed on the pad, and the wide 0 is split into C and 0 (user 2026-12-14): C sends Esc,
+/// which clears Windows' Calculator, whatever Num Lock is. Num Lock is the pad's own (the keyboard's
 /// is left alone): off, the digits are Home ↑ PgUp ← → End ↓ PgDn Ins Del as printed under them. A click types the key
 /// under the finger that clicked (other fingers may rest on the pad; a tap types nothing), with a light haptic tap. The trackpad may be turned a quarter to stand tall (Settings
 /// NumberPadTurn): touches are read as the user sees the surface, so the keys stay upright. Turned on and off on the input thread (FirmPress: the press, the
@@ -16,7 +17,7 @@ namespace CuttingBoard.Agent;
 /// </summary>
 internal static unsafe partial class NumberPad
 {
-    private const ushort NumLock = 0x90, Back = 0x08;
+    private const ushort NumLock = 0x90, Back = 0x08, Clear = 0x1B;
 
     /// <summary>One key: its cells, what it types with Num Lock on, and off (0: nothing).</summary>
     private readonly record struct Key(int Row, int Col, int Rows, int Cols, ushort Vk, ushort NavVk);
@@ -27,7 +28,7 @@ internal static unsafe partial class NumberPad
         new(1, 0, 1, 1, 0x37, 0x24), new(1, 1, 1, 1, 0x38, 0x26), new(1, 2, 1, 1, 0x39, 0x21), new(1, 3, 1, 1, 0x6D, 0x6D),
         new(2, 0, 1, 1, 0x34, 0x25), new(2, 1, 1, 1, 0x35, 0), new(2, 2, 1, 1, 0x36, 0x27), new(2, 3, 1, 1, 0x6B, 0x6B),
         new(3, 0, 1, 1, 0x31, 0x23), new(3, 1, 1, 1, 0x32, 0x28), new(3, 2, 1, 1, 0x33, 0x22), new(3, 3, 2, 1, 0x0D, 0x0D),
-        new(4, 0, 1, 2, 0x30, 0x2D), new(4, 2, 1, 1, 0x6E, 0x2E),
+        new(4, 0, 1, 1, Clear, Clear), new(4, 1, 1, 1, 0x30, 0x2D), new(4, 2, 1, 1, 0x6E, 0x2E),
     };
 
     private const ushort Enter = 0x0D;
@@ -133,7 +134,7 @@ internal static unsafe partial class NumberPad
         _ => t,
     };
 
-    /// <summary>The key covering the point (fractions of the surface): 4 columns by 5 rows, Enter two rows tall, 0 two wide.</summary>
+    /// <summary>The key covering the point (fractions of the surface): 4 columns by 5 rows, Enter two rows tall.</summary>
     private static Key At(Touch at)
     {
         at = Upright(at);
@@ -150,7 +151,7 @@ internal static unsafe partial class NumberPad
         Key k = At(at);
         return (s_numLock ? k.Vk : k.NavVk) switch
         {
-            NumLock => "Num", Back => "⌫", Enter => "Enter", 0x6F => "/", 0x6A => "*", 0x6D => "-", 0x6B => "+", 0x6E => ".",
+            NumLock => "Num", Back => "⌫", Clear => "C", Enter => "Enter", 0x6F => "/", 0x6A => "*", 0x6D => "-", 0x6B => "+", 0x6E => ".",
             >= 0x30 and <= 0x39 and var v => ((char)v).ToString(),
             0 => "none",
             var v => $"vk{v:X2}",
@@ -210,7 +211,7 @@ internal static unsafe partial class NumberPad
 
     /// <summary>
     /// Takes the last key back when its press became the off press: a character is rubbed out (Backspace), Num Lock
-    /// flips back; a move, Enter or Backspace can't be undone.
+    /// flips back; a move, Enter, C or Backspace can't be undone.
     /// </summary>
     public static void Untype()
     {

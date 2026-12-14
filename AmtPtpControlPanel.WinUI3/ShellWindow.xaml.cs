@@ -29,6 +29,7 @@ namespace AmtPtpControlPanel.WinUI3
             new("gestures", "Gestures", "hand", "Taps, swipes, presses and shapes"),
             new("zones", "Zones", "layout-grid", "Give parts of the surface their own action"),
             new("numpad", "Number pad", "calculator", "Type numbers on the trackpad"),
+            new("tapback", "Tap back", "vibrate", "What you feel, and when"),
         };
         private static readonly NavItem Settings = new("app", "Settings", "settings", "CuttingBoard itself");
 
@@ -322,6 +323,7 @@ namespace AmtPtpControlPanel.WinUI3
             "gestures-windows" => new GesturesPage(windows: true),
             "zones" => new ZonesPage(),
             "numpad" => new NumberPadPage(),
+            "tapback" => new TapBackPage(),
             "app" => new SettingsPage(),
             _ => new PlaceholderPage(item.Label, item.Subtitle),
         };

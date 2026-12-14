@@ -59,12 +59,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
-            var features = Ui.Rows(null, 16, Ui.SettingsCardHeight(true, 1));
+            var features = Ui.Rows(new double?[] { null });
             features.Children.Add(PreviewCard());
-            // the Tap back panel's built-in patterns (Double, Rising, Heartbeat) shown or not; Single always is
-            features.Children.Add(Ui.At(Ui.SettingsCard("Tap back",
-                ("Built-in patterns", "Double, Rising and Heartbeat on the Tap back panel, beside your own", "vibrate",
-                 Ui.Switch(Settings.GetBool(Settings.GesturesTapBackBuiltIns, true), on => Settings.SetBool(Settings.GesturesTapBackBuiltIns, on)))), 2));
             void Show(int tab)
             {
                 s_tab = tab;

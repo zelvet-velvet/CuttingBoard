@@ -214,31 +214,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             string? slide = take is null ? null : SlideOver(take, _selected);
             if (!windows && slide is not null)
                 sub = $"{slide} slides with these fingers, so this one won't run";
-            return PadCard(title, sub, Pad(art.Drawing), left, TapBack(), play, warn: windows || slide is not null);
-        }
-
-        /// <summary>
-        /// Tap back: Customize (the Tap back panel, a flyout in the middle of the app: the pattern, see TapBackPanel) 14 left
-        /// of the switch. Saved to settings.ini as it changes; the agent reads it at each tap.
-        /// </summary>
-        private static StackPanel TapBack()
-        {
-            var edit = Ui.Button("Customize");
-            edit.Click += (_, _) => TapBackPanel.ShowCentered(edit);   // in the middle of the app
-            var sw = Ui.Switch(Settings.GetBool(Settings.GesturesTapBack, true), v =>
-            {
-                Settings.SetBool(Settings.GesturesTapBack, v);
-                edit.IsEnabled = v;
-            });
-            edit.IsEnabled = Settings.GetBool(Settings.GesturesTapBack, true);
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, HorizontalAlignment = HorizontalAlignment.Right };
-            var label = new Grid { Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-            label.Children.Add(Ui.Text("Tap back", 13));
-            ToolTipService.SetToolTip(label, "The trackpad plays a short pattern when a gesture runs, so you feel it ran");
-            row.Children.Add(label);
-            row.Children.Add(edit);
-            row.Children.Add(sw);
-            return row;
+            return PadCard(title, sub, Pad(art.Drawing), left, null, play, warn: windows || slide is not null);
         }
 
         // ------------------------------------------------------------ recording
@@ -810,7 +786,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return $"{FingerWords(g.Fingers)}: {one} is {more}, {other} is {less}";
         }
 
-        /// <summary>A slide's rows: its speed, and whether its steps are felt.</summary>
+        /// <summary>A slide's row: its speed.</summary>
         private static (string, string?, string?, FrameworkElement)[] SlideRows(string action, string detail, Action<string> changed)
         {
             SlideTarget t = SlideTarget.Parse(detail);
@@ -822,19 +798,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Settings.UndoRedo => "How far your fingers go for each step. Rests in terminals, where Ctrl+Z suspends what runs",
                 _ => "How far your fingers go from silent to full",
             });
-            // how often it is felt, on a bar with Off at its left end (user 2026-12-14); undo has steps of its own: all, or none
-            FrameworkElement taps;
-            if (action == Settings.UndoRedo)
-                taps = Ui.Switch(t.Taps, v => changed((t = t with { Taps = v }).Format()));
-            else
-            {
-                int[] every = SlideTarget.Choices(action);
-                string[] names = new[] { "Off" }.Concat(every.Select(n => action != Settings.PlaybackSlide ? $"{n}%" : n == 60 ? "1 min" : $"{n} s")).ToArray();
-                taps = new StopBar("Tap back every", names, t.Taps ? Array.IndexOf(every, t.EveryFor(action)) + 1 : 0, i =>
-                    changed((t = i == 0 ? t with { Taps = false } : t with { Taps = true, Every = every[i - 1] }).Format()));
-            }
-            ToolTipService.SetToolTip(taps, action == Settings.UndoRedo ? "A soft tap at every undo or redo" : "How much it moves between two soft taps. Far left: no taps");
-            return new (string, string?, string?, FrameworkElement)[] { ("Speed", null, null, speed), ("Tap back", null, null, taps) };
+            return new (string, string?, string?, FrameworkElement)[] { ("Speed", null, null, speed) };   // its taps: the Tap back page
         }
 
         /// <summary>The row under Action with what it needs: the keys, the app, or the command; null for an action without.</summary>

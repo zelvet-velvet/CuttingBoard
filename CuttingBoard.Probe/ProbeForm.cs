@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using Thread = System.Threading.Thread;
+using ThreadPriority = System.Threading.ThreadPriority;
+using ApartmentState = System.Threading.ApartmentState;
+using ManualResetEventSlim = System.Threading.ManualResetEventSlim;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AmtPtpControlPanel.WinUI3;
@@ -9,7 +13,8 @@ using AmtPtpControlPanel.WinUI3;
 namespace CuttingBoard.Probe;
 
 /// <summary>
-/// The Phase 2 probe: 1 pressure and clicks, 2 click hold-back, 3 touch input in the background, 4 desktop loop.
+/// The probe: 1 pressure and clicks, 2 click hold-back, 3 touch input in the background, 4 desktop loop, 5 scale,
+/// 6 game hand (the middle finger moves the pointer, other fingers' taps are buttons).
 /// Everything it sees also goes to the log (see <see cref="ProbeLog"/>).
 /// </summary>
 internal sealed class ProbeForm : Form
@@ -18,6 +23,9 @@ internal sealed class ProbeForm : Form
     private readonly TouchpadReader _reader = new();
     private readonly ClickHold _hold;
     private readonly DesktopLoop _desktops;
+    private readonly GameHand _hand;
+    private Form? _input;   // the input thread's hidden window: Raw Input and the game hand's hook run on its thread
+    private HandView? _handView;
 
     private readonly PressureGraph _graph = new();
     private readonly Label _live = new();
@@ -37,10 +45,11 @@ internal sealed class ProbeForm : Form
     private readonly Label _scaleLive = new();
     private readonly Label _scaleDetail = new();
     private readonly NumericUpDown _known = new();
-    private TabPage? _scalePage;
+    private Panel? _scalePage;
     private Button? _tareButton, _calibrateButton, _recordButton;
     private readonly Label _desktopStatus = new();
     private readonly ListBox _events = new();
+    private readonly Queue<string> _lines = new();   // the newest 500, for when the list opens
     private readonly Timer _paint = new() { Interval = 33 };
     private readonly Timer _second = new() { Interval = 1000 };
 
@@ -84,49 +93,140 @@ internal sealed class ProbeForm : Form
 
     public ProbeForm()
     {
-        Text = "CuttingBoard probe · Phase 2 input tests";
+        Text = "CuttingBoard probe";
         Font = new Font("Segoe UI", 9f);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(900, 760);
-        MinimumSize = new Size(760, 600);
+        ClientSize = new Size(1180, 800);
+        MinimumSize = new Size(1000, 720);
 
         _hold = new ClickHold(this, _log);
         _desktops = new DesktopLoop(_log);
+        _hand = new GameHand(text => BeginInvoke(() => _log.Event(text)));
 
-        // One tab per test; everything sizes itself and wraps, so nothing clips at any text scale.
-        var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(14, 6) };
-        tabs.TabPages.Add(BuildPressure());
-        tabs.TabPages.Add(BuildHold());
-        tabs.TabPages.Add(BuildBackground());
-        tabs.TabPages.Add(BuildDesktops());
-        tabs.TabPages.Add(BuildScale());
+        // The app's layout (2026-12-15): a header with the page's title, a line on what it tests and its How to test,
+        // the tests as pills at the subtitle's height; the page under it; the log folded into one line at the bottom.
+        BackColor = ProbeUi.Paper;
+        ForeColor = ProbeUi.Text;
+        var pages = new (string Name, string Line, Panel Page)[]
+        {
+            ("Game hand", "Middle finger moves, thumb and index click", BuildHand()),
+            ("Pressure", "Normal clicks against firm presses", BuildPressure()),
+            ("Hold-back", "Every click waits a moment, for a firm press", BuildHold()),
+            ("Background", "Touch input while another app is in front", BuildBackground()),
+            ("Desktops", "A four-finger swipe past the last desktop", BuildDesktops()),
+            ("Scale", "Weigh with one resting fingertip", BuildScale()),
+        };
+        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 16), BackColor = ProbeUi.Paper };
+        foreach (var p in pages)
+        {
+            p.Page.Dock = DockStyle.Fill;
+            p.Page.Visible = false;
+            if (p.Name != "Game hand")
+                ProbeUi.Dark(p.Page);   // the older tests' plain controls; Game hand is drawn in the app's style already
+            content.Controls.Add(p.Page);
+        }
 
+        var header = new Panel { Dock = DockStyle.Top, Height = 96, BackColor = ProbeUi.Paper };
+        var title = ProbeUi.Text1("", ProbeUi.Head);
+        title.Location = new Point(22, 14);
+        var line = ProbeUi.Text1("", ProbeUi.Body, ProbeUi.Dim);
+        line.Location = new Point(25, 56);
+        var how = new LinkLabel { AutoSize = true, Font = ProbeUi.Body, LinkColor = ProbeUi.Text, ActiveLinkColor = ProbeUi.Dim,
+                                  BackColor = Color.Transparent, Text = "How to test", LinkBehavior = LinkBehavior.HoverUnderline };
+        var tip = new ToolTip { AutoPopDelay = 60_000, InitialDelay = 100, ReshowDelay = 100 };
+        var pills = new Pills(pages.Select(p => p.Name).ToArray());
+        header.Controls.AddRange(new Control[] { title, line, how, pills });
+        header.Layout += (_, _) =>
+        {
+            pills.Location = new Point(header.Width - 24 - pills.Width, 50);
+            how.Location = new Point(line.Right + 12, 56);
+        };
+        void Show(int i)
+        {
+            foreach (var p in pages)
+                p.Page.Visible = false;
+            pages[i].Page.Visible = true;
+            title.Text = pages[i].Name;
+            line.Text = pages[i].Line;
+            string text = _how.TryGetValue(pages[i].Page, out string? t) ? t : "";
+            how.Visible = text.Length > 0;
+            tip.SetToolTip(how, text);
+            header.PerformLayout();
+        }
+        how.Click += (_, _) => tip.Show(tip.GetToolTip(how), how, 0, how.Height + 4, 60_000);
+        pills.Picked += Show;
+
+        // The log: its newest line at the bottom; Log opens the list above it, Folder opens where it is written.
+        var bar = new Panel { Dock = DockStyle.Bottom, Height = 52, BackColor = ProbeUi.Paper, Padding = new Padding(24, 6, 24, 6) };
+        var last = ProbeUi.Text1("", ProbeUi.Small, ProbeUi.Dim);
+        last.AutoSize = false;
+        last.Dock = DockStyle.Fill;
+        last.TextAlign = ContentAlignment.MiddleLeft;
+        last.AutoEllipsis = true;
+        var logButton = new Button { Text = "Log", Dock = DockStyle.Right, Width = 80 };
+        var folder = new Button { Text = "Folder", Dock = DockStyle.Right, Width = 100 };
+        folder.Click += (_, _) => System.Diagnostics.Process.Start("explorer.exe", _log.Folder);
+        bar.Controls.AddRange(new Control[] { last, new Panel { Dock = DockStyle.Right, Width = 8 }, logButton, new Panel { Dock = DockStyle.Right, Width = 8 }, folder });
+        ProbeUi.Dark(bar);
         _events.Dock = DockStyle.Bottom;
-        _events.Height = 170;
-        _events.Font = new Font("Consolas", 9f);
+        _events.Height = 180;
+        _events.Font = new Font("Cascadia Mono", 9f);
         _events.HorizontalScrollbar = true;
         _events.IntegralHeight = false;
-        var eventsTitle = new Label { Text = $"Events (newest first) · log in {_log.Folder}", Dock = DockStyle.Bottom, AutoSize = false, Height = 26,
-                                      Padding = new Padding(8, 6, 0, 0), Font = new Font(Font, FontStyle.Bold) };
-        var strip = new StatusStrip { SizingGrip = true };
-        _status.Spring = true;
-        _status.TextAlign = ContentAlignment.MiddleLeft;
-        strip.Items.Add(_status);
+        _events.BackColor = ProbeUi.Tile;
+        _events.ForeColor = ProbeUi.Dim;
+        _events.BorderStyle = BorderStyle.None;
+        _events.Visible = false;
+        logButton.Click += (_, _) =>
+        {
+            _events.Visible = !_events.Visible;
+            _events.Items.Clear();
+            if (_events.Visible)
+                _events.Items.AddRange(_lines.Reverse().ToArray<object>());
+        };
+        _log.EventLogged += l => last.Text = l.Trim();
 
-        // Docking runs from the last added control to the first: the strip and the log take the bottom, tabs the rest.
-        Controls.Add(tabs);
-        Controls.Add(eventsTitle);
+        // Docking runs from the last added control to the first: the bar, the log, the header, then the page.
+        Controls.Add(content);
+        Controls.Add(header);
         Controls.Add(_events);
-        Controls.Add(strip);
+        Controls.Add(bar);
+        // a page's name on the command line opens on it (CuttingBoard.Probe.exe scale)
+        string[] args = Environment.GetCommandLineArgs();
+        int first = args.Length > 1 ? Array.FindIndex(pages, p => p.Name.Replace(" ", "").Equals(args[1], StringComparison.OrdinalIgnoreCase)) : 0;
+        pills.Selected = Math.Max(first, 0);
+        Show(Math.Max(first, 0));
 
-        _log.EventLogged += line => { _events.Items.Insert(0, line); if (_events.Items.Count > 500) _events.Items.RemoveAt(500); };
+        // The list is filled when Log opens it; closed, a line costs nothing but its place in the queue.
+        _log.EventLogged += line =>
+        {
+            _lines.Enqueue(line);
+            if (_lines.Count > 500)
+                _lines.Dequeue();
+            if (!_events.Visible)
+                return;
+            _events.Items.Insert(0, line);
+            if (_events.Items.Count > 500)
+                _events.Items.RemoveAt(500);
+        };
         _hold.Decided += text => _holdStatus.Text = "Last click: " + text;
-        _reader.FrameReceived += OnFrame;
-        _paint.Tick += (_, _) => { _graph.Tick(_log.Ms); if (++_paintTicks % 3 == 0) ShowScale(); };
+        // Frames reach the game hand at once on the input thread, then the window (drawing, the log, the other tests).
+        // Frames reach the window in batches: the input thread queues each and posts one message only while none is
+        // waiting, and the window takes every queued frame at once, drawing once. A busy window (clicks landing on it,
+        // the log) then never builds a backlog that makes the picture fall further and further behind.
+        _reader.FrameReceived += f =>
+        {
+            _hand.OnFrame(f);
+            _toWindow.Enqueue(f);
+            if (System.Threading.Interlocked.Exchange(ref _posted, 1) == 0)
+                BeginInvoke(TakeFrames);
+        };
+        _paint.Tick += (_, _) => { _graph.Tick(_log.Ms); ShowHand(); if (++_paintTicks % 3 == 0) ShowScale(); };
         _second.Tick += (_, _) => OnSecond();
         Load += (_, _) =>
         {
-            _log.Event(_reader.Start(Handle) ? "Raw Input started (touchpad, also in the background)" : "Raw Input FAILED to start");
+            bool started = StartInput();
+            _log.Event(started ? "Raw Input started on the input thread (touchpad, also in the background)" : "Raw Input FAILED to start");
             _paint.Start();
             _second.Start();
             ShowDesktops();
@@ -134,7 +234,12 @@ internal sealed class ProbeForm : Form
         FormClosed += (_, _) =>
         {
             _hold.Dispose();
-            _reader.Dispose();
+            _input?.Invoke(() =>
+            {
+                _hand.Dispose();
+                _reader.Dispose();
+                Application.ExitThread();
+            });
             _log.Dispose();
         };
     }
@@ -143,7 +248,11 @@ internal sealed class ProbeForm : Form
 
     private const int ContentWidth = 820;
 
-    private static TabPage Page(string title, out FlowLayoutPanel body)
+    // How to test, per page: the long notes of a page, shown from the header's link instead of on the page.
+    private readonly Dictionary<Control, string> _how = new();
+    private Control? _building;
+
+    private Panel Page(string title, out FlowLayoutPanel body)
     {
         body = new FlowLayoutPanel
         {
@@ -153,12 +262,28 @@ internal sealed class ProbeForm : Form
             AutoScroll = true,
             Padding = new Padding(14, 12, 14, 12),
         };
-        var page = new TabPage(title) { UseVisualStyleBackColor = true };
-        page.Controls.Add(body);
+        body.BackColor = ProbeUi.Tile;
+        body.Padding = new Padding(0);
+        var card = new Card("") { Dock = DockStyle.Fill };
+        card.Body.Controls.Add(body);
+        var page = new Panel { BackColor = ProbeUi.Paper };
+        page.Controls.Add(card);
+        _building = page;
         return page;
     }
 
-    private static Label Note(string text, bool dim = false, float size = 9f, bool bold = false) => new()
+    /// <summary>A long instruction goes to the page's How to test (the header); a short or bold one stays as a label.</summary>
+    private Label Note(string text, bool dim = false, float size = 9f, bool bold = false)
+    {
+        if (!bold && text.Length > 70 && _building != null)
+        {
+            _how[_building] = _how.TryGetValue(_building, out string? t) ? t + "\n\n" + text : text;
+            return new Label { Visible = false, Size = Size.Empty };
+        }
+        return NoteLabel(text, dim, size, bold);
+    }
+
+    private static Label NoteLabel(string text, bool dim, float size, bool bold) => new()
     {
         Text = text,
         AutoSize = true,
@@ -197,9 +322,9 @@ internal sealed class ProbeForm : Form
         return c;
     }
 
-    private TabPage BuildPressure()
+    private Panel BuildPressure()
     {
-        TabPage page = Page("1 · Pressure", out FlowLayoutPanel body);
+        Panel page = Page("1 · Pressure", out FlowLayoutPanel body);
         _graph.Size = new Size(ContentWidth, 220);
         _graph.Margin = new Padding(0, 0, 0, 6);
         Live(_live);
@@ -229,9 +354,9 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
-    private TabPage BuildHold()
+    private Panel BuildHold()
     {
-        TabPage page = Page("2 · Click hold-back", out FlowLayoutPanel body);
+        Panel page = Page("2 · Click hold-back", out FlowLayoutPanel body);
         _holdOn.CheckedChanged += (_, _) => _hold.Enabled = _holdOn.Checked;
         _delay.Minimum = 4;
         _delay.Maximum = 25;
@@ -257,9 +382,9 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
-    private TabPage BuildBackground()
+    private Panel BuildBackground()
     {
-        TabPage page = Page("3 · Background", out FlowLayoutPanel body);
+        Panel page = Page("3 · Background", out FlowLayoutPanel body);
         Live(_background, 12f, bold: true);
         body.Controls.AddRange(new Control[]
         {
@@ -270,9 +395,9 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
-    private TabPage BuildDesktops()
+    private Panel BuildDesktops()
     {
-        TabPage page = Page("4 · Desktop loop", out FlowLayoutPanel body);
+        Panel page = Page("4 · Desktop loop", out FlowLayoutPanel body);
         Live(_desktopInfo, 10f, bold: true);
         _method.DropDownStyle = ComboBoxStyle.DropDownList;
         _method.Items.AddRange(new object[] { "Slide (as Windows)", "Instant" });
@@ -297,9 +422,112 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
-    private TabPage BuildScale()
+    /// <summary>Raw Input and the game hand's hook on their own thread, above normal priority: while a game is in
+    /// front, the probe's window gets little time, and the pointer must not wait for it.</summary>
+    private bool StartInput()
     {
-        TabPage page = Page("5 · Scale", out FlowLayoutPanel body);
+        bool started = false;
+        using var ready = new ManualResetEventSlim();
+        var thread = new Thread(() =>
+        {
+            _input = new Form { ShowInTaskbar = false };
+            IntPtr h = _input.Handle;   // a window that is never shown, for Raw Input
+            started = _reader.Start(h);
+            _hand.Start();
+            ready.Set();
+            Application.Run();
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "probe input" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        ready.Wait();
+        return started;
+    }
+
+    private void OnInput(Action a) => _input?.BeginInvoke(a);
+
+    private Panel BuildHand()
+    {
+        var page = new Panel { BackColor = ProbeUi.Paper };
+        _how[page] = "Pause CuttingBoard's gestures first (tray: Pause), so three and four fingers don't switch desktops.\n\n"
+                   + "1. Rest the middle finger and move it; tap the thumb, the index and the ring finger while it stays down. "
+                   + "Each gets its colour on the trackpad.\n"
+                   + "2. Move one finger around for a while: Speed learns Windows' own.\n"
+                   + "3. Turn on Moves the pointer: does it lag against Windows'?\n"
+                   + "4. Turn on Finger buttons and play League's practice tool: thumb to walk and attack, index to select.\n\n"
+                   + "A real mouse works all along; closing the probe undoes everything.";
+
+        // the trackpad, as large as the room allows, its colours named under it
+        var pad = new Card("Trackpad") { Dock = DockStyle.Fill };
+        _handView = new HandView(_hand) { Dock = DockStyle.Fill, BackColor = ProbeUi.Tile };
+        var legend = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 28, BackColor = ProbeUi.Tile, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
+        foreach (GameHand.Role r in new[] { GameHand.Role.Mover, GameHand.Role.Thumb, GameHand.Role.Index, GameHand.Role.Ring })
+        {
+            var dot = new Panel { Size = new Size(10, 10), BackColor = HandView.ColorOf(r), Margin = new Padding(0, 4, 6, 0) };
+            var name = ProbeUi.Text1(HandView.NameOf(r), ProbeUi.Small, ProbeUi.Dim);
+            name.Margin = new Padding(0, 0, 20, 0);
+            legend.Controls.Add(dot);
+            legend.Controls.Add(name);
+        }
+        pad.Body.Controls.Add(_handView);
+        pad.Body.Controls.Add(legend);
+
+        // the switches
+        var drive = new Toggle();
+        drive.Changed += on => OnInput(() => _hand.Drive = on);
+        var clicks = new Toggle();
+        clicks.Changed += on => OnInput(() => _hand.Clicks = on);
+        var test = new Card("Test") { Dock = DockStyle.Top, Height = 48 + Rows.Height * 2 + 1 + 16 };
+        Rows.Fill(test.Body,
+            Rows.Row("Moves the pointer", "Windows' pointer and scrolling paused", drive),
+            Rows.Row("Finger buttons", "Thumb right button, index left", clicks));
+
+        // the speed: Windows' own once learned, the guess until then
+        var match = new Toggle { On = true };
+        match.Changed += on => _hand.MatchWindows = on;
+        var gain = new NumberEdit(14, 4, 40, "px per mm");
+        gain.Changed += v => _hand.Gain = v;
+        _curve = new CurveView { Dock = DockStyle.Top, Height = 56 };
+        var speed = new Card("Speed") { Dock = DockStyle.Top, Height = 48 + Rows.Height * 2 + 1 + 1 + 56 + 16 };
+        Rows.Fill(speed.Body,
+            Rows.Row("Match Windows", "Learned from your strokes", match),
+            Rows.Row("Until learned", null, gain),
+            _curve);
+
+        // what happens, live
+        _stats = new StatsView(_hand) { Dock = DockStyle.Fill };
+        var live = new Card("Live") { Dock = DockStyle.Fill };
+        live.Body.Controls.Add(_stats);
+
+        var side = new Panel { Dock = DockStyle.Right, Width = 380, BackColor = ProbeUi.Paper };
+        side.Controls.Add(live);
+        side.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 16, BackColor = ProbeUi.Paper });
+        side.Controls.Add(speed);
+        side.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 16, BackColor = ProbeUi.Paper });
+        side.Controls.Add(test);
+        page.Controls.Add(pad);
+        page.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 16, BackColor = ProbeUi.Paper });
+        page.Controls.Add(side);
+        return page;
+    }
+
+    private CurveView? _curve;
+    private StatsView? _stats;
+
+    private void ShowHand()
+    {
+        if (_handView == null || !_handView.Visible)
+            return;
+        _stats?.Invalidate();
+        if (_curve != null)
+        {
+            _curve.Values = _hand.LearnedCurve();
+            _curve.Invalidate();
+        }
+    }
+
+    private Panel BuildScale()
+    {
+        Panel page = Page("5 · Scale", out FlowLayoutPanel body);
         _scalePage = page;
         Live(_scaleLive, 28f, bold: true);
         _scaleLive.Text = "Rest one fingertip on the pad";
@@ -371,10 +599,20 @@ internal sealed class ProbeForm : Form
         return page;
     }
 
+    /// <summary>The title bar dark, as the page (Windows 11: immersive dark mode, and the caption in the page's colour).</summary>
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int on = 1, paper = ProbeUi.Paper.R | ProbeUi.Paper.G << 8 | ProbeUi.Paper.B << 16, text = ProbeUi.Text.R | ProbeUi.Text.G << 8 | ProbeUi.Text.B << 16;
+        Win32.DwmSetWindowAttribute(Handle, 20, ref on, 4);      // DWMWA_USE_IMMERSIVE_DARK_MODE
+        Win32.DwmSetWindowAttribute(Handle, 35, ref paper, 4);   // DWMWA_CAPTION_COLOR
+        Win32.DwmSetWindowAttribute(Handle, 36, ref text, 4);    // DWMWA_TEXT_COLOR
+    }
+
     /// <summary>F5 / F6 / F7 press the scale's buttons, so the resting finger never leaves the pad.</summary>
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (_scalePage is { } page && page.Parent is TabControl t && t.SelectedTab == page)
+        if (_scalePage is { Visible: true })
         {
             Button? b = keyData switch { Keys.F5 => _tareButton, Keys.F6 => _calibrateButton, Keys.F7 => _recordButton, _ => null };
             if (b != null)
@@ -420,6 +658,19 @@ internal sealed class ProbeForm : Form
     }
 
     // ------------------------------------------------------------------ input
+
+    private readonly System.Collections.Concurrent.ConcurrentQueue<TouchFrame> _toWindow = new();
+    private int _posted;
+
+    private void TakeFrames()
+    {
+        System.Threading.Volatile.Write(ref _posted, 0);
+        while (_toWindow.TryDequeue(out TouchFrame? f))
+            OnFrame(f);
+        // the trackpad picture follows the frames (up to ~90 a second), not the 30 a second paint timer
+        if (_handView is { Visible: true })
+            _handView.Invalidate();
+    }
 
     private void OnFrame(TouchFrame f)
     {

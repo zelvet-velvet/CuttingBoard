@@ -245,7 +245,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             bool loops = WindowsGestures.FourFingerSwitchesDesktops();
 
             Feature(0, "Number pad", "calculator", start, "numpad", OnOff(Settings.NumberPadOn));
-            Feature(1, "Firm press", "circle-dot", $"Press harder: {action}", "gestures", OnOff(Settings.FirmPressOn));
+            Feature(1, "Firm press", "circle-dot", $"Press harder: {action}", "gestures-yours", OnOff(Settings.FirmPressOn));
             var loop = OnOff(Settings.LoopDesktops);
             if (!loops)   // as on the Gestures page
             {

@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Shapes;
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// Gestures, two tabs. Your gestures (Vellum Gestures, Record gesture; laid out as Zones): the picked gesture drawn on
+    /// Gestures, two tabs, Swipes first and the one it opens on (user 2026-12-15), then Your gestures. Your gestures (Vellum Gestures, Record gesture; laid out as Zones): the picked gesture drawn on
     /// the pad, the list with its switches, its settings under it. The firm press is built in and always first; the others
     /// are recorded here, on the same page: three takes, then a name and an action. Removing is at once, with Undo in its
     /// place for a few seconds. Windows (Vellum Gestures · Windows): what Windows does with 3 and 4 fingers, read live, and
@@ -64,7 +64,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private (WindowsGestures.Row, WindowsGestures.Row, bool) _shown;
         private bool _redraw;
 
-        public GesturesPage(bool windows = false) : base("Gestures", windows ? WindowsSub : YoursSub)
+        public GesturesPage(bool windows = true) : base("Gestures", windows ? WindowsSub : YoursSub)
         {
             _windowsTab = windows;
             MoveFive();
@@ -101,12 +101,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // the tabs 39 down, as Vellum, lower than other pages' buttons: their line 9 above the cards (user 2026-12-14)
             HeaderRight.Margin = new Thickness(0, 38, 24, 0);
             HeaderRight.Children.Clear();
-            HeaderRight.Children.Add(Ui.Tabs(new[] { "Your gestures", "Swipes" }, _windowsTab ? 1 : 0, i =>
+            HeaderRight.Children.Add(Ui.Tabs(new[] { "Swipes", "Your gestures" }, _windowsTab ? 0 : 1, i =>
             {
                 Leave();
                 _draft = null;
                 _removed = null;
-                _windowsTab = i == 1;
+                _windowsTab = i == 0;
                 Show();
             }));
             Subtitle = _windowsTab ? WindowsSub : YoursSub;
@@ -1104,6 +1104,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 "Open app" when AppTarget.Parse(detail) is AppTarget t => t.Name,
                 "Run command" when detail.Length > 0 => CommandTarget.Parse(detail).Command,
                 "Custom shortcut" when detail.Length > 0 => detail,
+                _ when Settings.IsSlide(action) => action.Replace(" slide", ""),   // the row says it swipes (user 2026-12-15: "Volume sl…")
                 _ => action,
             };
             bool needs = action is "Open app" or "Run command" or "Custom shortcut";
@@ -1138,7 +1139,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         break;
                 }
             }
-            b = Ui.Dropdown(shown, 116, choices, v =>
+            b = Ui.Dropdown(shown, 150, choices, v =>
             {
                 if (v == "Change…")
                     Ask(action);
@@ -1147,7 +1148,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 else if (v != (action.Length == 0 ? "Nothing" : action))
                     Set(v == "Nothing" ? "" : v, Settings.IsSlide(v) ? new SlideTarget("Normal", true).Format() : "");
             });
-            ToolTipService.SetToolTip(b, Settings.IsSlide(action) ? $"{action}: both ways, the other row follows" : shown);
+            ToolTipService.SetToolTip(b, Settings.IsSlide(action) ? $"{action}: both ways, the other row follows" : action == "Custom shortcut" ? $"Custom shortcut {shown}" : shown);
             return b;
         }
 

@@ -42,7 +42,7 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
     private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9;
     private const uint TimeStaysMs = 900;   // a slide's pill, after the fingers lift (or until the pointer moves)
     // no frame for this long: the fingers are gone, though the trackpad never said so
@@ -399,6 +399,7 @@ internal static unsafe class FirmPress
         NumberPad.Read();
         DesktopLoop.Read();
         Gestures.Read();
+        Zones.Read();
         if (!s_padAllowed && NumberPad.IsOn)
             SetPad(false);
         Hook();
@@ -408,7 +409,7 @@ internal static unsafe class FirmPress
     /// on touch need only the touches, never the mouse hook.</summary>
     private static void Hook()
     {
-        bool on = s_firmOn || s_pressDraw || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
+        bool on = s_firmOn || s_pressDraw || Zones.NeedsHook || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
         bool touches = on || DesktopLoop.On || Gestures.On;
         if (touches && !s_touching)
             s_touching = TouchReader.Start(s_hwnd);
@@ -487,6 +488,9 @@ internal static unsafe class FirmPress
                     if (wParam != IntPtr.Zero && NumberPad.IsOn)
                         SetPad(false);   // its presses would type
                     Hook();
+                    return 0;
+                case WmZone:
+                    RunZone((int)wParam, afterClick: lParam != IntPtr.Zero);
                     return 0;
                 case WmTapDrag:
                     Gestures.Log($"click: Windows' tap and drag, {wParam} ms");
@@ -762,6 +766,11 @@ internal static unsafe class FirmPress
             ListenFrame(t);
             return;
         }
+        if (Zones.Frame(t) is int tapped and >= 0)
+        {
+            s_zoneTapMs = Environment.TickCount64;   // Windows' tap-to-click comes after it: dropped in the hook
+            RunZone(tapped, afterClick: false);
+        }
         if (!NumberPad.IsOn)
         {
             if (Gestures.Frame(s_drawing) || s_drawing)
@@ -848,7 +857,15 @@ internal static unsafe class FirmPress
                 "Two-finger press" => t.Fingers >= 2,
                 _ => false,
             } && s_padAllowed && !Gestures.Recording;
-            if (turn)
+            // a Firm press zone: its action, unless the number pad's corner is there (that hold is set on purpose)
+            int zone = Zones.At(s_downTouch, Zones.Firm);
+            if (zone >= 0 && !(turn && s_padTurnOn == "Hold in the corner"))
+            {
+                s_state = State.Firm;
+                Native.KillTimer(s_hwnd, HoldTimer);
+                RunZone(zone, afterClick: true);
+            }
+            else if (turn)
             {
                 PadLog.Write($"firm after {Environment.TickCount64 - s_downMs} ms (pressure {t.Pressure}): {(s_padTurnOn != "Two-finger press" ? "hold starts" : "turns over")}");
                 PadPress();
@@ -1199,6 +1216,25 @@ internal static unsafe class FirmPress
                             Native.KillTimer(s_hwnd, RepeatTimer);
                             s_state = State.Idle;   // the last up never came
                         }
+                        if (msg != Native.WM_MBUTTONDOWN && !NumberPad.IsOn)
+                        {
+                            // a zone's tap ran its action: Windows' tap-to-click that follows it never reaches the app
+                            if (!s_touchingNow && s_zoneTapMs != 0 && Environment.TickCount64 - s_zoneTapMs <= TapClickMs)
+                            {
+                                s_zoneTapMs = 0;
+                                s_state = State.Dropped;
+                                s_upMsg = msg + 1;
+                                return 1;
+                            }
+                            // a click in a Press zone is the zone's, not the app's
+                            if (s_touchingNow && TouchFresh && Zones.At(s_touch, Zones.Press) is int pressed and >= 0)
+                            {
+                                s_state = State.Dropped;
+                                s_upMsg = msg + 1;
+                                Native.PostMessage(s_hwnd, WmZone, pressed, 1);   // run off the hook
+                                return 1;
+                            }
+                        }
                         // a middle click (three fingers clicking) only types, while the number pad is on
                         if (!TouchFresh || (msg == Native.WM_MBUTTONDOWN && !NumberPad.IsOn))
                             break;
@@ -1230,7 +1266,7 @@ internal static unsafe class FirmPress
                             Native.PostMessage(s_hwnd, WmLogDown, pad ? 1 : IntPtr.Zero, IntPtr.Zero);   // written off the hook
                         // held back to see whether it turns firm: the number pad, the firm press (its action, or Firm Press, then Draw), a gesture
                         // (a tap comes once its finger has lifted: it can't turn firm, so it goes straight through)
-                        if (s_touchingNow && (pad || ((s_firmOn || PressDraws) && !right) || Gestures.StartsFirm(s_touch.Fingers)))
+                        if (s_touchingNow && (pad || ((s_firmOn || PressDraws) && !right) || Gestures.StartsFirm(s_touch.Fingers) || Zones.At(s_touch, Zones.Firm) >= 0))
                         {
                             s_state = State.Holding;
                             s_downButton = s_button;
@@ -1453,6 +1489,20 @@ internal static unsafe class FirmPress
             if (down && !up)
                 Native.PostMessage(s_hwnd, WmReplaySent, IntPtr.Zero, IntPtr.Zero);
         }
+    }
+
+    private static long s_zoneTapMs;   // a zone's tap ran its action then: Windows' click for it is dropped
+
+    /// <summary>A zone's action, and its tap back (the zone's Haptic tap and the Tap back page's "A zone runs").</summary>
+    private static void RunZone(int i, bool afterClick)
+    {
+        if (i < 0 || i >= Zones.Count)
+            return;
+        Settings.Zone z = Zones.Get(i);
+        Gestures.Log($"zone: {z.Name} ({z.Trigger}) runs {z.Action}");
+        RunAction(z.Action, z.Detail, z.Name);
+        if (z.Haptic)
+            Haptic.Moment(TapMoment.Zone, afterClick);
     }
 
     /// <summary>Runs a gesture's or the firm press's action (Settings.GestureActions).</summary>

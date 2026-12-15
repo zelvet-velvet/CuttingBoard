@@ -152,7 +152,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Away("A key", Settings.NumberPadFeelNow, "On the Number pad page: Typing, Feel per key");
             Away("Hold, on and off", Settings.NumberPadCustomHold.Length > 0 ? "Your own" : $"{Settings.NumberPadCountdownNow}, then {Settings.NumberPadDoneNow}", "On the Number pad page: Hold");
             Head("Zones", "layout-grid");
-            Row("A zone runs", "Not working yet", false, null, null);
+            Moment(TapMoment.Zone, tip: "A zone's tap, click or firm press ran its action, for zones with Haptic tap on. A tap is felt only if a finger is still on the trackpad");
             Put(_list, Ui.Card(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
         }
 

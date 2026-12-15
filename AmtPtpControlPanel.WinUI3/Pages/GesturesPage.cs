@@ -1099,18 +1099,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             var (action, detail) = Settings.Five(way);
             string other = way switch { "Up" => "Down", "Down" => "Up", "Left" => "Right", "Right" => "Left", _ => "" };
-            string shown = action.Length == 0 ? "Nothing" : action switch
-            {
-                "Open app" when AppTarget.Parse(detail) is AppTarget t => t.Name,
-                "Run command" when detail.Length > 0 => CommandTarget.Parse(detail).Command,
-                "Custom shortcut" when detail.Length > 0 => detail,
-                _ when Settings.IsSlide(action) => action.Replace(" slide", ""),   // the row says it swipes (user 2026-12-15: "Volume sl…")
-                _ => action,
-            };
-            bool needs = action is "Open app" or "Run command" or "Custom shortcut";
-            var choices = (needs ? new[] { "Change…" } : Array.Empty<string>()).Concat(new[] { "Nothing" })
-                .Concat(Settings.GestureActions.Where(a => way != "Tap" || !Settings.IsSlide(a))).ToArray();
-            Button? b = null;
             void Set(string a, string d)
             {
                 var (was, _) = Settings.Five(way);
@@ -1123,32 +1111,58 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _redraw = true;
                 ShowWindows();
             }
+            var b = ActionDropdown(action, detail, $"5 fingers, {name.ToLowerInvariant()}",
+                Settings.GestureActions.Where(a => way != "Tap" || !Settings.IsSlide(a)), nothing: true, 150, Set);
+            if (Settings.IsSlide(action))
+                ToolTipService.SetToolTip(b, $"{action}: both ways, the other row follows");
+            return b;
+        }
+
+        /// <summary>
+        /// An action to pick (the Swipes tab's five fingers, a zone): Nothing (when <paramref name="nothing"/>), then
+        /// <paramref name="actions"/>. Open app, Run command and Custom shortcut open their panel for the detail; once
+        /// set, Change… opens it again. A slide is named by itself ("Volume"), the row says it swipes.
+        /// </summary>
+        /// <param name="set">The action picked and its detail ("" none; a slide's default speed).</param>
+        internal static Button ActionDropdown(string action, string detail, string gesture, IEnumerable<string> actions, bool nothing, double width, Action<string, string> set)
+        {
+            string shown = action.Length == 0 ? "Nothing" : action switch
+            {
+                "Open app" when AppTarget.Parse(detail) is AppTarget t => t.Name,
+                "Run command" when detail.Length > 0 => CommandTarget.Parse(detail).Command,
+                "Custom shortcut" when detail.Length > 0 => detail,
+                _ when Settings.IsSlide(action) => action.Replace(" slide", ""),   // the row says it swipes (user 2026-12-15: "Volume sl…")
+                _ => action,
+            };
+            bool needs = action is "Open app" or "Run command" or "Custom shortcut";
+            var choices = (needs ? new[] { "Change…" } : Array.Empty<string>()).Concat(nothing ? new[] { "Nothing" } : Array.Empty<string>())
+                .Concat(actions).ToArray();
+            Button? b = null;
             void Ask(string a)
             {
-                string gesture = $"5 fingers, {name.ToLowerInvariant()}";
                 switch (a)
                 {
                     case "Open app":
-                        OpenAppPanel.Show(b!, gesture, a == action ? AppTarget.Parse(detail) : null, t => Set(a, t.Format()));
+                        OpenAppPanel.Show(b!, gesture, a == action ? AppTarget.Parse(detail) : null, t => set(a, t.Format()));
                         break;
                     case "Run command":
-                        CommandPanel.Show(b!, gesture, CommandTarget.Parse(a == action ? detail : ""), t => Set(a, t.Format()));
+                        CommandPanel.Show(b!, gesture, CommandTarget.Parse(a == action ? detail : ""), t => set(a, t.Format()));
                         break;
                     default:
-                        TapBackPanel.ShowPanel(b!, 170, 40, _ => ShortcutBox(a == action ? detail : "", v => Set(a, v)));
+                        TapBackPanel.ShowPanel(b!, 170, 40, _ => ShortcutBox(a == action ? detail : "", v => set(a, v)));
                         break;
                 }
             }
-            b = Ui.Dropdown(shown, 150, choices, v =>
+            b = Ui.Dropdown(shown, width, choices, v =>
             {
                 if (v == "Change…")
                     Ask(action);
                 else if (v is "Open app" or "Run command" or "Custom shortcut")
                     Ask(v);
                 else if (v != (action.Length == 0 ? "Nothing" : action))
-                    Set(v == "Nothing" ? "" : v, Settings.IsSlide(v) ? new SlideTarget("Normal", true).Format() : "");
+                    set(v == "Nothing" ? "" : v, Settings.IsSlide(v) ? new SlideTarget("Normal", true).Format() : "");
             });
-            ToolTipService.SetToolTip(b, Settings.IsSlide(action) ? $"{action}: both ways, the other row follows" : action == "Custom shortcut" ? $"Custom shortcut {shown}" : shown);
+            ToolTipService.SetToolTip(b, action == "Custom shortcut" ? $"Custom shortcut {shown}" : Settings.IsSlide(action) ? action : shown);
             return b;
         }
 

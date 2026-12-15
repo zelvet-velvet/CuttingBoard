@@ -1127,8 +1127,11 @@ internal static unsafe class FirmPress
         try
         {
             var m = (Native.MSLLHOOKSTRUCT*)lParam;
-            if (code >= 0 && (uint)wParam == Native.WM_MOUSEMOVE && NumberPad.IsOn)
-                NumberPad.PointerAt(m->X, m->Y);   // By the pointer: the pill follows it
+            // By the pointer: the pill follows a mouse, not a finger on the trackpad (user 2026-12-15: typing slides the
+            // finger, the pill stayed under it no more)
+            if (code >= 0 && (uint)wParam == Native.WM_MOUSEMOVE && NumberPad.IsOn
+                && !(s_touchingNow || (s_lastTouchMs != 0 && Environment.TickCount64 - s_lastTouchMs <= TapClickMs)))
+                NumberPad.PointerAt(m->X, m->Y);
             if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
             {
                 uint msg = (uint)wParam;

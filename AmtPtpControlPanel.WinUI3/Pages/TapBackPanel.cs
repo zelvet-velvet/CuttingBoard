@@ -9,10 +9,10 @@ using Microsoft.UI.Xaml.Shapes;
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
     /// <summary>
-    /// The Tap back panel (Vellum Gestures tb-pop, option B), opened from the Tap back row's Customize: a flyout in the
+    /// The Tap back panel (Vellum Gestures tb-pop, option B), opened from the Tap back page (New pattern, a double click on a card, its ⋯): a flyout in the
     /// middle of the app, which dims behind it; a click outside or Esc closes it. Head (Move taps in 10 ms steps, Reset, Play
     /// pattern; Snap is "Move taps in 10 ms steps"); the patterns as cards (Single built in, then the user's own, each with ⋯ to save over, rename or delete
-    /// it; Save as new keeps the one being edited); the time bar with Add tap at its end (drag a tap to move it); then, as
+    /// it; a change to a built-in one is kept as a new card of yours); the time bar with Add tap at its end (drag a tap to move it); then, as
     /// on the Click page's Fine-tune, the feel pad, Thump and the feel row (words, the three numbers to type), and right of
     /// them the picked tap's inspector (previous and next, Starts at, copy its feel to all, delete). Saved to settings.ini
     /// as it changes; the agent reads it at each tap (no driver setting: no Apply, no admin).
@@ -25,6 +25,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     {
         public required string Title, Icon, PlayText, ResetName;
         public required int Span, MaxTaps;
+        public PatternTap[]? Reset;   // none: the first built-in
         public int OnLine = -1;   // where the hold turns on (ms), -1: no line
         public required Func<PatternTap[]> Load;
         public required Action<PatternTap[]> Save;
@@ -34,16 +35,27 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public required Func<List<PatternTap>, string> Total;
         public Action? Closed;
 
-        public static PatternKind TapBack => new()
+        /// <summary>The user's own card the panel opens on (-1: none): every edit is kept on it too, not only as the pattern now.</summary>
+        public int Own = -1;
+        /// <summary>A card just made (New pattern): its name is typed first.</summary>
+        public bool Naming;
+
+        /// <summary>The lengths the bar can have (none: it has one of its own, the hold's), and the one picked.</summary>
+        public int[] Lengths = Array.Empty<int>();
+        public Action<int>? SetLength;
+
+        /// <summary>A moment's pattern (the Tap back page).</summary>
+        public static PatternKind For(TapMoment m, Action closed) => new()
         {
-            Title = "Tap-back pattern", Icon = "vibrate", PlayText = "Play pattern", ResetName = "Reset to Single",
-            Span = PatternTap.SpanMs, MaxTaps = PatternTap.MaxTaps,
-            Load = () => Settings.TapBackPattern,
-            Save = taps => Settings.Set(Settings.GesturesTapBackPattern, PatternTap.Format(taps)),
-            BuiltIns = () => Settings.GetBool(Settings.GesturesTapBackBuiltIns, true) ? PatternTap.Presets : PatternTap.Presets[..1],
+            Title = "Pattern", Icon = "vibrate", PlayText = "Play", ResetName = $"Reset to {m.First}", Reset = PatternTap.Preset(m.First),
+            Span = m.Length, MaxTaps = m.OneTap ? 1 : PatternTap.MaxTaps, Closed = closed,
+            Lengths = m.OneTap ? Array.Empty<int>() : PatternTap.Lengths, SetLength = v => m.Length = v,
+            Load = () => m.Taps,
+            Save = taps => m.Taps = taps,
+            BuiltIns = () => PatternTap.Presets.Where(p => !m.OneTap || p.Taps.Length == 1).ToArray(),
             GetSaved = () => Settings.TapBackSaved,
             SetSaved = list => Settings.TapBackSaved = list,
-            Total = taps => taps.Count == 1 ? "1 tap" : $"{taps.Count} taps, {taps[^1].At - taps[0].At} ms in all",
+            Total = taps => $"{m.Name}: " + (taps.Count == 1 ? "1 tap" : $"{taps.Count} taps, {taps[^1].At - taps[0].At} ms in all"),
         };
 
         /// <summary>
@@ -89,12 +101,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     {
         private const double W = 880, H = 482;   // wider for the inspector beside the pad (was 760)
         private const double L = W - 232 - 16;   // the pad, Thump and the feel row; the inspector 232 right of them
-        private const int MaxSaved = 12;
+        internal const int MaxSaved = 12;
         private readonly PatternKind _kind;
         private readonly List<PatternTap> _taps;
         private bool _snap;
         private int _sel;
         private int _renaming = -2;   // the saved card whose name is being typed (-2: none)
+        private int _own = -1;        // the user's own card being edited along with the pattern (-1: none)
+        private int _from, _to = -1;  // what Play plays, ms (-1: to the end); not saved
         private double _scrollX;      // the cards' scroll, kept when the panel is built again
         private TapTimeline? _timeline;
         private TextBlock? _word, _sub;
@@ -121,7 +135,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             style.Setters.Add(new Setter(FrameworkElement.MaxHeightProperty, 700.0));
             style.Setters.Add(new Setter(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled));
             flyout.FlyoutPresenterStyle = style;
-            flyout.Opening += (_, _) => flyout.Content = make(flyout);
+            flyout.Opening += (_, _) =>
+            {
+                try
+                {
+                    flyout.Content = make(flyout);
+                }
+                catch (Exception ex)
+                {
+                    // a panel that fails to build says so instead of not opening (the details go to the crash log)
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CuttingBoard-crash.txt"), ex.ToString());
+                    flyout.Content = Ui.Text($"This panel could not be built: {ex.Message}", 13, "loud");
+                }
+            };
             if (closed is not null)
                 flyout.Closed += (_, _) => closed();
             if (from.XamlRoot?.Content is FrameworkElement root)
@@ -136,9 +162,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return flyout;
         }
 
-        /// <summary>The Tap back panel (or another pattern's) in the middle of the app window.</summary>
-        public static void ShowCentered(FrameworkElement from) => ShowCentered(from, PatternKind.TapBack);
-
+        /// <summary>The pattern window in the middle of the app window.</summary>
         public static void ShowCentered(FrameworkElement from, PatternKind kind) => ShowPanel(from, W, H, _ => new TapBackPanel(kind), kind.Closed);
 
         private TapBackPanel(PatternKind kind)
@@ -147,6 +171,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Height = H;
             _kind = kind;
             _taps = kind.Load().ToList();
+            _own = kind.Own;
+            if (kind.Naming && kind.Own >= 0)
+            {
+                _renaming = kind.Own;
+                _scrollX = 1e6;   // the new card in view
+            }
             _snap = Settings.GetBool(Settings.GesturesTapBackSnap, true);
             Build();
         }
@@ -156,25 +186,42 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void Save()
         {
             _kind.Save(_taps.ToArray());
-            ShowSaveCard();   // an edit can make the pattern new (or the same as a card again)
-        }
-
-        // Save as new's card: whether the pattern being edited is already on a card, looked at again on every edit (it
-        // used to be decided once, as the panel opened on a card, so after an edit the click did nothing)
-        private Grid? _saveCard;
-        private TextBlock? _saveDesc;
-        private List<(string Name, PatternTap[] Taps)> _savedNow = new();
-
-        private bool AlreadyOnCard => _savedNow.Any(p => p.Taps.SequenceEqual(_taps)) || _kind.BuiltIns().Any(b => b.Taps.SequenceEqual(_taps));
-
-        private void ShowSaveCard()
-        {
-            if (_saveCard is null || _saveDesc is null)
+            var list = _kind.GetSaved();
+            if (_own >= list.Count)
+                _own = -1;
+            if (_own >= 0)
+            {
+                // the card being edited follows (user 2026-12-15: New pattern makes a card of your own, then you shape it)
+                if (!list[_own].Taps.SequenceEqual(_taps))
+                {
+                    list[_own] = (list[_own].Name, _taps.ToArray());
+                    _kind.SetSaved(list);
+                }
                 return;
-            bool already = AlreadyOnCard;
-            _saveCard.Opacity = already ? 0.45 : 1;
-            _saveDesc.Text = already ? "Already on a card" : "Keep this pattern";
+            }
+            if (OnACard(list))
+                return;
+            // changed from a built-in one: kept as a card of your own, the built-in one stays as it was (no Save as new,
+            // user 2026-12-15: it was greyed until a tap changed, and asked for one change first)
+            if (list.Count >= MaxSaved)
+            {
+                Said($"Not on a card: {MaxSaved} of your own already");
+                return;
+            }
+            string name = NextName(list);
+            list.Add((name, _taps.ToArray()));
+            _kind.SetSaved(list);
+            _own = list.Count - 1;
+            _scrollX = 1e6;   // the new card in view (ChangeView stops at the end)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                Build();
+                Said($"Kept as {name}, yours: ⋯ to rename");
+            });
         }
+
+        private bool OnACard(List<(string Name, PatternTap[] Taps)> saved) =>
+            saved.Any(p => p.Taps.SequenceEqual(_taps)) || _kind.BuiltIns().Any(b => b.Taps.SequenceEqual(_taps));
 
         /// <summary>The line under the title: why nothing played (warn), or the pattern's length again.</summary>
         private void Said(string? problem)
@@ -182,6 +229,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_sub is null)
                 return;
             _sub.Text = problem ?? Total();
+            ToolTipService.SetToolTip(_sub, problem);
             _sub.Foreground = Ui.B(problem is null ? "dim" : "warn");
         }
 
@@ -202,9 +250,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }, 0, 2);
             Add(Ui.Text(_kind.Title, 15, bold: true), 44, 0);
             _sub = Ui.Text(Total(), 13, "dim");
-            Add(_sub, 44, 22);
+            _sub.TextWrapping = TextWrapping.Wrap;
+            _sub.MaxLines = 2;
+            _sub.LineHeight = 15;
+            _sub.TextTrimming = TextTrimming.CharacterEllipsis;
+            Add(_sub, 44, 22, _kind.Lengths.Length > 0 ? 296 - 44 - 12 : 400);   // left of Length (user 2026-12-15: ran under it)
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
-            var snapLabel = Ui.Text("Move taps in 10 ms steps", 13, "dim");
+            var snapLabel = Ui.Text("10 ms steps", 13, "dim");
             const string snapTip = "On: dragging or adding a tap lands on 10, 20, 30 ms… so gaps are round numbers. Off: any millisecond. A time you type is kept as typed.";
             ToolTipService.SetToolTip(snapLabel, snapTip);
             snapLabel.Margin = new Thickness(0, 0, 4, 0);
@@ -220,50 +272,50 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             snapSw.Margin = new Thickness(0, 0, 4, 0);
             right.Children.Add(snapSw);
             var reset = Square("rotate-ccw", _kind.ResetName);
-            reset.Click += (_, _) => Use(_kind.BuiltIns()[0].Taps);
-            right.Children.Add(reset);
-            var play = Ui.Button(_kind.PlayText, primary: true, icon: "play", width: 146);
-            play.Click += async (_, _) =>
+            reset.Click += (_, _) =>
             {
-                // the motor needs driver access: without it, ask for it here (one admin prompt) rather than play nothing
-                if (!DriverSettings.AccessAllowed)
-                {
-                    string? error = await DriverSettings.AllowAccess();
-                    if (error is not null || !DriverSettings.AccessAllowed)
-                    {
-                        Said(error ?? "Not played: driver access is off (Settings › Driver access).");
-                        return;
-                    }
-                }
-                var taps = _taps.ToArray();
-                bool played = await System.Threading.Tasks.Task.Run(() => Haptics.Play(taps));
-                if (!played && DriverSettings.AccessAllowed)
-                {
-                    // allowed, yet refused: the trackpad was connected before access was turned on and keeps its old
-                    // rule until it restarts. Apply access again (the helper restarts it), then try while it reconnects.
-                    Said("Restarting the trackpad so driver access applies…");
-                    string? error = await DriverSettings.AllowAccess();
-                    for (int i = 0; error is null && !played && i < 10; i++)
-                    {
-                        await System.Threading.Tasks.Task.Delay(500);
-                        played = await System.Threading.Tasks.Task.Run(() => Haptics.Play(taps));
-                    }
-                }
-                Said(played ? null : "Not played: the trackpad didn't take it. Is it on and connected?");
+                _own = -1;   // the moment goes back; your card stays as it is
+                Use(_kind.Reset ?? _kind.BuiltIns()[0].Taps);
             };
+            right.Children.Add(reset);
+            var play = Ui.Button(_kind.PlayText, primary: true, icon: "play", width: _kind.PlayText.Length > 6 ? 146 : 84);
+            ToolTipService.SetToolTip(play, "Plays from one mark over the bar to the other, the whole length unless you drag them");
+            play.Click += (_, _) => PatternPlay.Run(_taps.ToArray(), _from, _to < 0 ? _kind.Span : _to, _timeline, Said);
             right.Children.Add(play);
             Children.Add(right);
+            if (_kind.Lengths.Length > 0)
+            {
+                var length = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                length.Children.Add(Ui.Text("Length", 13, "dim"));
+                length.Children.Add(Ui.Segmented(_kind.Lengths.Select(l => l == _kind.Lengths[^1] ? $"{l} ms" : l.ToString()).ToArray(), Array.IndexOf(_kind.Lengths, _kind.Span), i =>
+                {
+                    if (_taps[^1].At > _kind.Lengths[i])
+                    {
+                        string why = $"The last tap is at {_taps[^1].At} ms: move it first";
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            Build();
+                            Said(why);
+                        });
+                        return;
+                    }
+                    _kind.Span = _kind.Lengths[i];
+                    _kind.SetLength?.Invoke(_kind.Span);
+                    (_from, _to) = (0, -1);
+                    DispatcherQueue.TryEnqueue(Build);
+                }));
+                ToolTipService.SetToolTip(length, "300 ms fits a gesture: a tap is only felt with a finger on the trackpad, and they are off soon after. Longer is for a finger that stays");
+                Add(length, 296, 2);
+            }
 
-            // the patterns: the built-in ones (Single, then the rest when Settings shows them), the user's own, Save as
-            // new; five fit, more scroll sideways (the wheel scrolls them too)
+            // the patterns: the built-in ones (Single, then the rest when Settings shows them), then the user's own;
+            // five fit, more scroll sideways (the wheel scrolls them too)
             var saved = _kind.GetSaved();
             var cards = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             foreach (var b in _kind.BuiltIns())
                 cards.Children.Add(PatternCard(b.Name, b.Desc, b.Taps, -1));
             for (int i = 0; i < saved.Count; i++)
                 cards.Children.Add(PatternCard(saved[i].Name, "Yours, " + Count(saved[i].Taps), saved[i].Taps, i));
-            if (saved.Count < MaxSaved)
-                cards.Children.Add(SaveCard(saved));
             var scroll = new ScrollViewer
             {
                 Content = cards, Height = 84, Width = W, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -286,6 +338,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
             // the time bar, Add tap at its end (level with the track)
             _timeline = new TapTimeline { Width = W - 120, Height = 94, Span = _kind.Span, OnLine = _kind.OnLine };
+            _timeline.SetRange(_from, _to < 0 ? _kind.Span : _to);
+            _timeline.Ranged += (from, to) => (_from, _to) = (from, to >= _kind.Span ? -1 : to);
             _timeline.Show(_taps, _sel);
             _timeline.Picked += i =>
             {
@@ -471,7 +525,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             card.Children.Add(bg);
             card.Children.Add(Surface(bg, chosen ? "selection" : "paper", name, index >= 0 ? $"{name}: click to use it, ⋯ to save over, rename or delete it" : "Click to use it", () =>
             {
-                if (_renaming != index && !chosen)
+                if (_renaming == index)
+                    return;
+                _own = index;   // your own card: edits now go to it; a built-in one stays as it is
+                if (chosen)
+                    Build();
+                else
                     Use(taps);
             }));
             card.Children.Add(MiniPattern(taps, CardW - 24 - 58, _kind.OnLine >= 0 ? _kind.Span : -1, _kind.OnLine));
@@ -562,6 +621,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         list.RemoveAt(index);
                         _kind.SetSaved(list);
                     }
+                    _own = _own == index ? -1 : _own > index ? _own - 1 : _own;
                     Build();
                 };
                 menu.Items.Add(over);
@@ -583,55 +643,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     c.IsHitTestVisible = false;
         }
 
-        /// <summary>Save as new: keeps the pattern being edited as the user's own card, then its name is typed.</summary>
-        private Grid SaveCard(List<(string Name, PatternTap[] Taps)> saved)
+        /// <summary>Pattern 1, 2…: the first not taken.</summary>
+        internal static string NextName(List<(string Name, PatternTap[] Taps)> saved)
         {
-            _savedNow = saved;
-            var card = new Grid { Width = CardW, Height = 72 };
-            var bg = new Border { CornerRadius = new CornerRadius(10), Background = Ui.B("tile"), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1) };
-            card.Children.Add(bg);
-            var ic = Lucide.Icon("plus", 18, "accent");
-            ic.HorizontalAlignment = HorizontalAlignment.Left;
-            ic.VerticalAlignment = VerticalAlignment.Top;
-            ic.Margin = new Thickness(12, 10, 0, 0);
-            card.Children.Add(ic);
-            var n = Ui.Text("Save as new", 13, "accent", semibold: true);
-            n.VerticalAlignment = VerticalAlignment.Bottom;
-            n.Margin = new Thickness(12, 0, 0, 24);
-            card.Children.Add(n);
-            var d = Ui.Text("", 11, "dim");
-            d.VerticalAlignment = VerticalAlignment.Bottom;
-            d.Margin = new Thickness(12, 0, 0, 8);
-            card.Children.Add(d);
-            card.Children.Insert(1, Surface(bg, "tile", "Save as new", "Keep the pattern as your own card, then name it", () =>
-            {
-                if (AlreadyOnCard)   // looked at now, not when the panel opened
-                {
-                    Said("Already on a card: change a tap first, then save it as new");
-                    return;
-                }
-                var names = saved.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                int k = saved.Count + 1;
-                while (names.Contains($"Pattern {k}"))
-                    k++;
-                saved.Add(($"Pattern {k}", _taps.ToArray()));
-                _kind.SetSaved(saved);
-                _renaming = saved.Count - 1;   // straight into typing its name
-                _scrollX = 1e6;   // the new card in view (ChangeView stops at the end)
-                Build();
-            }));
-            ClickThrough(card);
-            _saveCard = card;
-            _saveDesc = d;
-            ShowSaveCard();
-            return card;
+            var names = saved.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int k = saved.Count + 1;
+            while (names.Contains($"Pattern {k}"))
+                k++;
+            return $"Pattern {k}";
         }
 
         /// <summary>
         /// A card's click: a button with no look of its own across the whole card, under its text and drawing (those
         /// let clicks through); the card's background shows hover and press. Also what Tab, Enter and screen readers use.
         /// </summary>
-        private static Button Surface(Border bg, string fill, string name, string tip, Action click)
+        internal static Button Surface(Border bg, string fill, string name, string tip, Action click)
         {
             var b = new Button
             {
@@ -703,7 +729,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>A card's taps drawn small: across their own length, or a fixed <paramref name="span"/> with the On line.</summary>
-        private static Canvas MiniPattern(PatternTap[] taps, double w, int span = -1, int onLine = -1)
+        internal static Canvas MiniPattern(PatternTap[] taps, double w, int span = -1, int onLine = -1)
         {
             var c = new Canvas { Width = w, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 9, 0, 0), IsHitTestVisible = false };
             double length = span > 0 ? span : taps.Length > 0 ? taps[^1].At + 60 : 60;
@@ -714,7 +740,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 c.Children.Add(on);
             }
             foreach (var t in taps)
-                TapTimeline.Pulse(c, 9 + Math.Round((w - 18) * t.At / length), 10, Math.Min(20, 18 * Math.Sqrt(t.Strength / 255.0) * 1.6), 1);
+                TapTimeline.Pulse(c, 9 + Math.Round((w - 18) * t.At / length), 10, Math.Min(20, 18 * Math.Sqrt(t.Strength / 255.0) * 1.6), 1, t, 0.6);
             return c;
         }
 
@@ -731,24 +757,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
     /// <summary>
     /// The time bar (Vellum tbp-tr): the ruler (labels every 50 ms, the last with its unit; a tick every 10, taller every
-    /// 50), the track 36 high with a middle line, each tap a pulse (seven bars fading, as tall as its strength on the
+    /// 50), the track 36 high with a middle line, each tap a pulse drawn from its feel (<see cref="Pulse"/>), as tall as its strength on the
     /// pad's square-root scale; the picked one solid, the others faded), the picked tap's guide line, and the gaps
     /// measured under the track. Press a tap to pick it, drag to move it.
     /// </summary>
     internal sealed class TapTimeline : Grid
     {
         private const double TrackY = 28, TrackH = 36, Inset = 15;   // the pulses' centres from Inset to the width less Inset
-        private static readonly double[] Envelope = { 0.5, 1, 0.82, 0.62, 0.44, 0.3, 0.18 };
         private readonly Canvas _c = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         private List<PatternTap> _taps = new();
         private int _sel;
         private bool _drag;
+        private double _grab;   // where in its pulse the tap was taken, px from its start: a drag keeps it under the pointer
 
         public event Action<int>? Picked;
         public event Action<int>? Moved;   // the picked tap's new time, in ms (before snapping)
 
         /// <summary>How long the bar is (ms) and where its On line is (-1: none; the hold's).</summary>
-        public int Span { get; init; } = PatternTap.SpanMs;
+        public int Span { get; init; } = PatternTap.Lengths[0];
+        /// <summary>Only shown: no tap picked or moved, no marks to drag.</summary>
+        public bool Still { get; init; }
         public int OnLine { get; init; } = -1;
         public event Action? Released;
 
@@ -759,13 +787,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _c.PointerPressed += (_, e) =>
             {
                 var p = e.GetCurrentPoint(_c).Position;
+                if (Still)
+                    return;
+                if (p.Y < TrackY - 4 && _to > 0)
+                {
+                    // the ruler: the nearer of the two marks, what Play plays
+                    _mark = Math.Abs(p.X - X(_from)) <= Math.Abs(p.X - X(_to)) ? 1 : 2;
+                    if (!_c.CapturePointer(e.Pointer))
+                        _mark = 0;
+                    MoveMark(p.X);
+                    return;
+                }
                 if (p.Y < TrackY - 4 || p.Y > TrackY + TrackH + 4)
                     return;
+                // the pulse starts at its time and runs right as long as it is drawn: anywhere on it takes it
                 int near = -1;
-                double best = 14;
+                double best = 8;
                 for (int i = 0; i < _taps.Count; i++)
                 {
-                    double d = Math.Abs(X(_taps[i].At) - p.X);
+                    double x0 = X(_taps[i].At), x1 = x0 + PulseWidth(_taps[i]);
+                    double d = (p.X < x0 - 6 ? x0 - 6 - p.X : p.X > x1 ? p.X - x1 : 0) + Math.Abs(p.X - x0) * 0.001;
                     if (d < best)
                         (best, near) = (d, i);
                 }
@@ -776,15 +817,33 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     Picked?.Invoke(near);
                     return;
                 }
+                _grab = Math.Max(0, p.X - X(_taps[near].At));
                 _drag = _c.CapturePointer(e.Pointer);
             };
             _c.PointerMoved += (_, e) =>
             {
-                if (_drag)
-                    Moved?.Invoke((int)Math.Round((e.GetCurrentPoint(_c).Position.X - Inset) / (ActualWidth - 2 * Inset) * Span));
+                if (_mark != 0)
+                    MoveMark(e.GetCurrentPoint(_c).Position.X);
+                else if (_drag)
+                    Moved?.Invoke((int)Math.Round((e.GetCurrentPoint(_c).Position.X - _grab - Inset) / (ActualWidth - 2 * Inset) * Span));
+            };
+            _c.DoubleTapped += (_, e) =>
+            {
+                if (_to <= 0 || e.GetPosition(_c).Y >= TrackY - 4)
+                    return;
+                (_from, _to) = (0, Span);   // the whole again
+                Ranged?.Invoke(_from, _to);
+                Draw();
             };
             void End(Pointer p)
             {
+                if (_mark != 0)
+                {
+                    _mark = 0;
+                    _c.ReleasePointerCapture(p);
+                    Ranged?.Invoke(_from, _to);
+                    return;
+                }
                 if (!_drag)
                     return;
                 _drag = false;
@@ -793,6 +852,61 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             _c.PointerReleased += (_, e) => End(e.Pointer);
             _c.PointerCaptureLost += (_, e) => End(e.Pointer);
+        }
+
+        // ------------------------------------------------------------ what Play plays
+
+        private int _from, _to, _mark;   // ms; the mark being dragged: 1 the start, 2 the end
+        private const int Shortest = 50;
+
+        /// <summary>The two marks were moved (told when let go): Play plays from one to the other.</summary>
+        public event Action<int, int>? Ranged;
+
+        public void SetRange(int from, int to)
+        {
+            (_from, _to) = (from, to);
+            Draw();
+        }
+
+        private void MoveMark(double x)
+        {
+            int at = (int)Math.Round((x - Inset) / (ActualWidth - 2 * Inset) * Span / 10) * 10;
+            if (_mark == 1)
+                _from = Math.Clamp(at, 0, _to - Shortest);
+            else if (_mark == 2)
+                _to = Math.Clamp(at, _from + Shortest, Span);
+            Draw();
+        }
+
+        private Border? _line;
+        private EventHandler<object>? _tick;
+
+        /// <summary>The line of Play: from one time to the other at real speed, then gone.</summary>
+        public void RunLine(int from, int to)
+        {
+            StopLine();
+            _line = new Border { Width = 2, Height = TrackH + 8, CornerRadius = new CornerRadius(1), Background = Ui.B("text"), IsHitTestVisible = false };
+            Add(_line, X(from), TrackY - 4);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            _tick = (_, _) =>
+            {
+                double at = from + clock.Elapsed.TotalMilliseconds;
+                if (_line is not null)
+                    Canvas.SetLeft(_line, Inset + Math.Min(at, to) / Span * (ActualWidth - 2 * Inset) - 1);
+                if (at > to + 150)
+                    StopLine();
+            };
+            CompositionTarget.Rendering += _tick;
+        }
+
+        private void StopLine()
+        {
+            if (_tick is not null)
+                CompositionTarget.Rendering -= _tick;
+            _tick = null;
+            if (_line is not null)
+                _c.Children.Remove(_line);
+            _line = null;
         }
 
         public void Show(List<PatternTap> taps, int selected)
@@ -808,14 +922,34 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private string Label(int k) => OnLine < 0 ? (k == Span ? $"{k} ms" : k.ToString())
             : k == 0 ? "0" : k < 1000 ? $"{k} ms" : $"{(k / 1000.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} s";
 
-        /// <summary>A pulse centred at x: seven bars 2 wide, 3 apart, mirrored about mid, the tallest amp high.</summary>
-        public static void Pulse(Canvas c, double x, double mid, double amp, double opacity)
+        /// <summary>How far right of its time a pulse is drawn, px.</summary>
+        public static double PulseWidth(PatternTap t, double scale = 1)
         {
-            for (int k = 0; k < Envelope.Length; k++)
+            double thump = Math.Clamp(t.Thump / (double)PatternTap.MaxThump, 0, 1);
+            return (5 + Math.Round(thump * 6)) * (3 + thump) * scale + 2 * scale;
+        }
+
+        /// <summary>
+        /// A tap's pulse, its bars mirrored about mid and starting at x, the tap's time. Not measured (the trackpad
+        /// plays it in its own chip and says nothing back): a shape that follows the three numbers (user 2026-12-15).
+        /// Strength: how tall (<paramref name="amp"/>). Snap: how sudden the rise and how fine the ripple on it. Thump:
+        /// how long it rings and how far apart its bars, a deeper, slower swing. <paramref name="scale"/> shrinks it for a card.
+        /// </summary>
+        public static void Pulse(Canvas c, double x, double mid, double amp, double opacity, PatternTap t, double scale = 1)
+        {
+            double snap = Math.Clamp(t.Snap / (double)PatternTap.MaxSnap, 0, 1), thump = Math.Clamp(t.Thump / (double)PatternTap.MaxThump, 0, 1);
+            int n = 6 + (int)Math.Round(thump * 6);                 // 6 to 12 bars: thump rings longer
+            double gap = (3 + thump) * scale, w = 2 * scale;        // and swings slower
+            int peak = (int)Math.Round((0.35 - 0.35 * snap) * (n - 1));   // the tallest bar: snap gets there at once
+            double tau = (0.18 + 0.34 * thump) * (n - 1);                  // the decay after it, in bars
+            for (int k = 0; k < n; k++)
             {
-                double h = Math.Max(2, Math.Round(amp * Envelope[k]));
-                var bar = new Border { Width = 2, Height = h, CornerRadius = new CornerRadius(1), Background = Ui.B("accent"), Opacity = opacity };
-                Canvas.SetLeft(bar, x - 9 + k * 3);
+                double e = k < peak ? 0.3 + 0.7 * Math.Pow(k / (double)peak, 1.6 - snap) : Math.Exp(-(k - peak) / tau);
+                if (k > peak && (k - peak) % 2 == 1)
+                    e *= 1 - 0.3 * snap;                                    // snap: a fine ripple, crisp
+                double h = Math.Max(2, Math.Round(amp * e));
+                var bar = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(w / 2), Background = Ui.B("accent"), Opacity = opacity };
+                Canvas.SetLeft(bar, Math.Round(x - w / 2 + k * gap));
                 Canvas.SetTop(bar, Math.Round(mid - h / 2));
                 c.Children.Add(bar);
             }
@@ -823,12 +957,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void Draw()
         {
+            StopLine();
             _c.Children.Clear();
             double w = ActualWidth;
             if (w <= 0)
                 return;
             // the tap back: a tick every 10 ms, a label every 50; the hold (longer): every 50, a label every 250
-            int step = Span <= 400 ? 10 : 50, every = Span <= 400 ? 50 : 250;
+            int step = Span <= 400 ? 10 : Span <= 800 ? 20 : 50, every = Span <= 400 ? 50 : Span <= 800 ? 100 : 250;
             double onX = OnLine >= 0 ? X(OnLine) : double.NaN;
             for (int k = 0; k <= Span; k += step)
             {
@@ -852,8 +987,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             Add(new Border { Width = w - 16, Height = 1, Background = Ui.B("divider") }, 8, TrackY + TrackH / 2);
             for (int i = 0; i < _taps.Count; i++)
-                Pulse(_c, X(_taps[i].At), TrackY + TrackH / 2, Math.Min(TrackH - 8, (TrackH - 8) * Math.Sqrt(_taps[i].Strength / 255.0) * 1.4), i == _sel ? 1 : 0.45);
-            if (_taps.Count > 0)
+                Pulse(_c, X(_taps[i].At), TrackY + TrackH / 2, Math.Min(TrackH - 8, (TrackH - 8) * Math.Sqrt(_taps[i].Strength / 255.0) * 1.4), i == _sel || _sel < 0 ? 1 : 0.45, _taps[i]);
+            if (_sel >= 0 && _taps.Count > 0)
                 Add(new Border { Width = 1, Height = TrackH, Background = Ui.B("accent") }, X(_taps[_sel].At), TrackY);
             double y = TrackY + TrackH + 8;
             // the hold's two parts named under the track, beside the On line; a gap's words don't go over them
@@ -890,6 +1025,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     if (!named.Any(n => tx < n.R + 12 && tx + t.DesiredSize.Width > n.L - 12))
                         Add(t, tx, y + 8);
                 }
+            }
+            DrawRange(w);
+        }
+
+        /// <summary>The marks' grips on the ruler, what they leave out dimmed on the track.</summary>
+        private void DrawRange(double w)
+        {
+            if (Still || _to <= 0)
+                return;
+            foreach (var (l, r) in new[] { (1.0, X(_from)), (X(_to), w - 1) })
+                if ((l == 1.0 && _from > 0) || (l != 1.0 && _to < Span))
+                    Add(new Border { Width = Math.Max(0, r - l), Height = TrackH - 2, Background = Ui.B("paper"), Opacity = 0.7, IsHitTestVisible = false }, l, TrackY + 1);
+            foreach (int at in new[] { _from, _to })
+            {
+                Add(new Border { Width = 1, Height = TrackH + 6, Background = Ui.B("text"), Opacity = 0.6, IsHitTestVisible = false }, X(at), TrackY - 6);
+                Add(new Border { Width = 9, Height = 12, CornerRadius = new CornerRadius(3), Background = Ui.B("text"), BorderBrush = Ui.B("tile"), BorderThickness = new Thickness(1), IsHitTestVisible = false }, X(at) - 4, TrackY - 14);
             }
         }
 

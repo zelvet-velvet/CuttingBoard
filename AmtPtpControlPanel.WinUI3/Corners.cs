@@ -18,7 +18,9 @@ namespace AmtPtpControlPanel.WinUI3
     /// its solid pixels stay as they are and its half-lit ones come up to about three quarters, so the corner is as
     /// bright as the edges without getting thicker (a heavier arc was tried first and looked heavy). Drawn with
     /// Composition on top of the element; follows its size and border colour (a hover's too). The window and open
-    /// popups are looked over after layout, at most every 150 ms.
+    /// popups are looked over right after layout, before it is drawn, so a new frame never shows without them (they came
+    /// up to 150 ms later, seen as a blink, user 2026-12-14); while layouts keep coming, at most every 150 ms, unless a
+    /// page says it has made new frames (<see cref="Soon"/>).
     /// </summary>
     internal static class Corners
     {
@@ -41,13 +43,30 @@ namespace AmtPtpControlPanel.WinUI3
             s_timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
             s_timer.Interval = TimeSpan.FromMilliseconds(150);
             s_timer.IsRepeating = false;
-            s_timer.Tick += (_, _) => Sweep();
+            s_timer.Tick += (_, _) =>
+            {
+                if (!s_again)
+                    return;
+                s_again = false;
+                Sweep();
+            };
             root.LayoutUpdated += (_, _) =>
             {
-                if (!s_timer.IsRunning)
-                    s_timer.Start();
+                if (s_timer.IsRunning && !s_soon)
+                {
+                    s_again = true;
+                    return;
+                }
+                s_soon = false;
+                Sweep();
+                s_timer.Start();
             };
         }
+
+        private static bool s_soon, s_again;
+
+        /// <summary>New frames were just made: their corners at the next layout, however recent the last look was.</summary>
+        public static void Soon() => s_soon = true;
 
         private static void Sweep()
         {

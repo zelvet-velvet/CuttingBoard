@@ -29,7 +29,8 @@ internal static unsafe class Program
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
 
     /// <summary>Posted by the settings app after it changes a setting the agent uses (tray icon style, firm press).</summary>
-    private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged";
+    private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged", RecordingMessage = "CuttingBoard.Recording",
+                         PausedMessage = "CuttingBoard.GesturesPaused";
 
     private static IntPtr s_hwnd;
 
@@ -40,7 +41,7 @@ internal static unsafe class Program
     internal static void ShowPadState(bool on) => Native.SetProp(s_hwnd, PadOnProp, on ? 1 : 0);
     private static TrayIcon s_tray = null!;
     private static uint s_taskbarCreated;
-    private static uint s_settingsChanged;
+    private static uint s_settingsChanged, s_recording, s_paused;
     private static BatteryReading s_battery = new(-1, Connection.None, BatteryProblem.NotFound);
 
     [STAThread]
@@ -74,8 +75,12 @@ internal static unsafe class Program
 
         s_taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
         s_settingsChanged = Native.RegisterWindowMessage(SettingsChangedMessage);
+        s_recording = Native.RegisterWindowMessage(RecordingMessage);
+        s_paused = Native.RegisterWindowMessage(PausedMessage);
         MenuTheme.Apply(TrayIcon.TaskbarIsLight());
         s_tray = new TrayIcon(s_hwnd);
+        Launcher.Problem = (title, text) => s_tray.Notify(title, text);
+        Launcher.Log = Gestures.Log;
         s_tray.Add();
         RefreshBattery();
         Native.SetTimer(s_hwnd, BatteryTimer, BatteryIntervalMs, IntPtr.Zero);
@@ -146,6 +151,20 @@ internal static unsafe class Program
             {
                 s_tray.Redraw(s_battery);
                 FirmPress.Reload();
+                return 0;
+            }
+
+            // the settings app records a gesture (wParam: its window) or is done (0)
+            if (msg == s_recording && s_recording != 0)
+            {
+                FirmPress.Record(wParam);
+                return 0;
+            }
+
+            // the settings app shows the touches (wParam: its window), or no longer (0): gestures rest while it is in front
+            if (msg == s_paused && s_paused != 0)
+            {
+                FirmPress.Pause(wParam);
                 return 0;
             }
 

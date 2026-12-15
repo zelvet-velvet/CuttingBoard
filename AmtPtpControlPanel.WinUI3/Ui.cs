@@ -143,6 +143,43 @@ namespace AmtPtpControlPanel.WinUI3
             };
         }
 
+        /// <summary>
+        /// A tab bar (Vellum gs-tabs), 32 high: tabs of the same width side by side with no gap, as wide as the longest
+        /// word and 12 each side, the words centred. A thin line under all of them; under the open one a 2 px accent bar
+        /// as wide as its tab, its word semibold, the others dim.
+        /// </summary>
+        public static Grid Tabs(string[] names, int open, Action<int> picked)
+        {
+            double w = 0;
+            foreach (string n in names)
+            {
+                var probe = Text(n, 14, semibold: true);
+                probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                w = Math.Max(w, probe.DesiredSize.Width);
+            }
+            w = Math.Ceiling(w) + 24;
+            var g = new Grid { Height = 32 };
+            g.Children.Add(new Border { Height = 1, Background = B("divider"), VerticalAlignment = VerticalAlignment.Bottom });
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < names.Length; i++)
+            {
+                int index = i;
+                var t = Text(names[i], 14, i == open ? "text" : "dim", semibold: i == open);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.Margin = new Thickness(0, 0, 0, 2);
+                var inside = new Grid();
+                inside.Children.Add(t);
+                if (i == open)
+                    inside.Children.Add(new Border { Height = 2, Background = B("accent"), VerticalAlignment = VerticalAlignment.Bottom });
+                var p = new Pressable(names[i]) { Width = w, Height = 32, Child = inside };
+                if (i != open)
+                    p.Pressed += () => picked(index);
+                row.Children.Add(p);
+            }
+            g.Children.Add(row);
+            return g;
+        }
+
         /// <summary>Toggle 36 × 20: on, an accent track with the onaccent knob right; off, paper with an edge outline and a dim knob left.</summary>
         public static Grid Toggle(bool on)
         {
@@ -353,7 +390,30 @@ namespace AmtPtpControlPanel.WinUI3
             t.Resources["TextControlSelectionHighlightColor"] = B("selection");
             t.Resources["TextOnAccentFillColorSelectedText"] = ((SolidColorBrush)B("text")).Color;
             t.SelectionHighlightColor = (SolidColorBrush)B("selection");
+            // WinUI puts the hint at the top of its room, above where typed text sits: centred like every other text
+            t.Loaded += (_, _) =>
+            {
+                if (Part(t, "PlaceholderTextContentPresenter") is TextBlock hint)
+                {
+                    hint.Padding = new Thickness(t.Padding.Left, 0, t.Padding.Right, 0);
+                    hint.VerticalAlignment = VerticalAlignment.Center;
+                }
+            };
             return t;
+        }
+
+        /// <summary>A named part of a control's template; null when it isn't there.</summary>
+        private static FrameworkElement? Part(DependencyObject of, string name)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(of); i++)
+            {
+                DependencyObject c = VisualTreeHelper.GetChild(of, i);
+                if (c is FrameworkElement f && f.Name == name)
+                    return f;
+                if (Part(c, name) is { } found)
+                    return found;
+            }
+            return null;
         }
 
         /// <summary>
@@ -564,6 +624,109 @@ namespace AmtPtpControlPanel.WinUI3
             b.Resources["ButtonBorderBrush"] = bd;
             b.Resources["ButtonBorderBrushPointerOver"] = bd;
             b.Resources["ButtonBorderBrushPressed"] = bd;
+        }
+    }
+
+    /// <summary>
+    /// A bar with a few set stops, 170 wide as a dropdown: the track with a dot for each, evenly apart whatever they stand
+    /// for, filled in accent to the thumb, the chosen one's name at its right. Drag or click, or the arrow keys; it is told
+    /// when let go.
+    /// </summary>
+    internal sealed class StopBar : Grid
+    {
+        private const double Wide = 122, Edge = 8, Middle = 16;   // the thumb's half, kept clear at both ends
+        private readonly Canvas _c = new() { Width = Wide, Height = 32, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Colors.Transparent) };
+        private readonly Border _fill = new() { Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B("accent") };
+        private readonly Microsoft.UI.Xaml.Shapes.Ellipse _thumb = new() { Width = 16, Height = 16, StrokeThickness = 2, Fill = Ui.B("accent"), Stroke = Ui.B("tile") };
+        private readonly List<Microsoft.UI.Xaml.Shapes.Ellipse> _dots = new();
+        private readonly TextBlock _name = Ui.Text("", 13);
+        private readonly string[] _names;
+        private readonly Action<int> _picked;
+        private int _at, _told;
+        private bool _drag;
+
+        public StopBar(string name, string[] names, int at, Action<int> picked)
+        {
+            (_names, _picked) = (names, picked);
+            _at = _told = Math.Clamp(at, 0, names.Length - 1);
+            (Width, Height, VerticalAlignment) = (170, 32, VerticalAlignment.Center);
+            IsTabStop = true;
+            UseSystemFocusVisuals = true;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this, name);
+            Put(new Border { Width = Wide - 2 * Edge, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B("edge") }, Edge, Middle - 2);
+            Put(_fill, Edge, Middle - 2);
+            for (int i = 0; i < names.Length; i++)
+            {
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 6, Height = 6 };
+                _dots.Add(dot);
+                Put(dot, X(i) - 3, Middle - 3);
+            }
+            Put(_thumb, 0, Middle - 8);
+            Children.Add(_c);
+            _name.HorizontalAlignment = HorizontalAlignment.Right;
+            Children.Add(_name);
+            _c.PointerPressed += (_, e) =>
+            {
+                _drag = _c.CapturePointer(e.Pointer);
+                Pick(e);
+            };
+            _c.PointerMoved += (_, e) =>
+            {
+                if (_drag)
+                    Pick(e);
+            };
+            _c.PointerReleased += (_, e) => _c.ReleasePointerCapture(e.Pointer);
+            _c.PointerCaptureLost += (_, _) =>
+            {
+                _drag = false;
+                Tell();
+            };
+            KeyDown += (_, e) =>
+            {
+                int to = e.Key switch
+                {
+                    global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Down => _at - 1,
+                    global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Up => _at + 1,
+                    _ => -2,
+                };
+                if (to == -2)
+                    return;
+                e.Handled = true;
+                Show(to);
+                Tell();
+            };
+            Show(_at);
+        }
+
+        private double X(int i) => Edge + Math.Round((Wide - 2 * Edge) * i / (_names.Length - 1));
+
+        private void Put(FrameworkElement e, double x, double y)
+        {
+            Canvas.SetLeft(e, x);
+            Canvas.SetTop(e, y);
+            _c.Children.Add(e);
+        }
+
+        private void Pick(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+            Show((int)Math.Round((e.GetCurrentPoint(_c).Position.X - Edge) / (Wide - 2 * Edge) * (_names.Length - 1)));
+
+        private void Show(int at)
+        {
+            _at = Math.Clamp(at, 0, _names.Length - 1);
+            _fill.Width = X(_at) - Edge;
+            Canvas.SetLeft(_thumb, X(_at) - 8);
+            for (int i = 0; i < _dots.Count; i++)
+                _dots[i].Fill = Ui.B(i <= _at ? "accent" : "edge");
+            _name.Text = _names[_at];
+            _name.Foreground = Ui.B(_at == 0 ? "dim" : "text");
+        }
+
+        private void Tell()
+        {
+            if (_at == _told)
+                return;
+            _told = _at;
+            _picked(_at);
         }
     }
 

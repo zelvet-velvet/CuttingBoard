@@ -27,7 +27,7 @@ internal static class Settings
         NumberPadPosition = "NumberPad.Position", NumberPadPillStyle = "NumberPad.PillStyle", NumberPadHold = "NumberPad.Hold", NumberPadTurn = "NumberPad.Turn", NumberPadCountdown = "NumberPad.Countdown", NumberPadPreview = "NumberPad.Preview",
         NumberPadDone = "NumberPad.Done", NumberPadHoldTaps = "NumberPad.HoldPattern", NumberPadHoldSaved = "NumberPad.HoldSaved",
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
-        NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap",
+        NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap", ZonesOn = "Zones.On",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
@@ -357,8 +357,9 @@ internal static class Settings
 
     public static string NumberPadBetweenNow => Pick(NumberPadBetween, NumberPadBetweens);
 
-    /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does.</summary>
-    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H);
+    /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does, with the
+    /// action's detail (the keys of a custom shortcut, the app, the command) as for a gesture.</summary>
+    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H, string Detail = "");
 
     private static readonly object s_lock = new();
     private static Dictionary<string, string> s_values = new(StringComparer.OrdinalIgnoreCase);
@@ -536,17 +537,18 @@ internal static class Settings
         }
     }
 
-    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H ('|' can't be typed into a name: it's dropped when saving)
+    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H|Detail ('|' can't be typed into a name: it's dropped when saving;
+    // the detail is escaped, so it keeps its own; before Phase 6 there was no detail)
     private static Zone? ParseZone(string value)
     {
         string[] p = value.Split('|');
-        if (p.Length != 8)
+        if (p.Length is not (8 or 9))
             return null;
         var n = new double[4];
         for (int i = 0; i < 4; i++)
             if (!double.TryParse(p[4 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]) || n[i] < 0 || n[i] > 1)
                 return null;
-        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3]);
+        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3], p.Length == 9 ? Uri.UnescapeDataString(p[8]) : "");
     }
 
     private static string Clean(string s) => s.Replace("|", "").Replace("\r", "").Replace("\n", "");
@@ -557,7 +559,7 @@ internal static class Settings
     private static void Save()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H (fractions of the surface)");
+        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H|Detail (fractions of the surface)");
         var keys = new List<string>(s_values.Keys);
         keys.Sort(StringComparer.OrdinalIgnoreCase);
         foreach (string key in keys)
@@ -569,7 +571,7 @@ internal static class Settings
             foreach (Zone z in s_zones)
                 sb.Append(ZoneKey).Append('=').Append(Clean(z.Name)).Append('|').Append(Clean(z.Trigger)).Append('|')
                   .Append(Clean(z.Action)).Append('|').Append(z.Haptic ? '1' : '0').Append('|').Append(Num(z.X)).Append('|')
-                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').AppendLine(Num(z.H));
+                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').Append(Num(z.H)).Append('|').AppendLine(Uri.EscapeDataString(z.Detail));
         }
         foreach (Gesture g in s_gestures)
             sb.Append(GestureKey).Append('=').AppendLine(g.Format());

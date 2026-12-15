@@ -514,21 +514,29 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>A number on an accent pill (Vellum zone badge): 11 bold, 20 high, 7 px padding.</summary>
-        public static Border Badge(string n) => new()
+        public static Border Badge(string n)
         {
-            MinWidth = 20,
-            Height = 20,
-            Padding = new Thickness(7, 0, 7, 0),
-            CornerRadius = new CornerRadius(10),
-            Background = B("accent"),
-            Child = new TextBlock
+            var t = new TextBlock
             {
                 Text = n, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B("onaccent"),
                 FontFamily = F("CbUiFont"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            },
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+                TextLineBounds = TextLineBounds.Tight,   // the digits' own height, so they sit in the middle (user 2026-12-15)
+                TextAlignment = TextAlignment.Center,
+            };
+            // tabular digits: each as wide as the others with its stroke in the middle (a plain 1 sat left, user 2026-12-15)
+            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
+            return new Border
+            {
+                MinWidth = 20,
+                Height = 20,
+                Padding = new Thickness(6, 0, 6, 0),
+                CornerRadius = new CornerRadius(10),
+                Background = B("accent"),
+                Child = t,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
 
         /// <summary>A square icon button 32 × 32, 8 px corners, transparent until hovered.</summary>
         public static Button IconButton(string icon, string name)

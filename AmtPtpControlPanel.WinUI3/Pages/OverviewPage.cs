@@ -225,7 +225,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         /// <summary>
         /// Only what CuttingBoard can really turn on or off, each the same setting as on the feature's own page; a click
-        /// on the name opens that page. The line under it follows the setting. Zones has no switch until it works.
+        /// on the name opens that page. The line under it follows the setting.
         /// </summary>
         private static Border FeaturesCard()
         {
@@ -254,11 +254,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             Feature(2, "Loop desktops", "repeat", loops ? "Last one goes to the first" : "Off: Windows' swipe differs", "gestures-windows", loop,
                 loops ? null : "Needs 4-finger left / right set to Switch desktops in Windows");
-            Feature(3, "Zones", "layout-grid", "Not working yet", "zones", Lucide.Icon("chevron-right", 16, "dim"));
+            int zones = Settings.HasZones ? Settings.Zones.Count(z => z.Trigger != "Slide") : 0;
+            Feature(3, "Zones", "layout-grid", zones == 0 ? "None set yet" : zones == 1 ? "1 zone runs its action" : $"{zones} zones run their actions", "zones", OnOff(Settings.ZonesOn));
             return Ui.Card(g);
 
-            static Grid OnOff(string key) =>
-                Ui.Switch(Settings.GetBool(key, false), v => { Settings.SetBool(key, v); SettingsPage.TellAgent(); });
+            static Grid OnOff(string key, bool first = false) =>
+                Ui.Switch(Settings.GetBool(key, first), v => { Settings.SetBool(key, v); SettingsPage.TellAgent(); });
 
             void Feature(int i, string label, string icon, string desc, string page, FrameworkElement control, string? tip = null)
             {

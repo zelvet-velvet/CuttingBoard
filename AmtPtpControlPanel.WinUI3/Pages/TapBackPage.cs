@@ -8,7 +8,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// Tap back (Vellum Tap back, user 2026-12-14): every tap the trackpad plays besides its own click. Left, when: the
     /// moments (<see cref="TapMoment"/>), each with its switch; the number pad's go to its own page. Right, what: the
     /// picked moment's pattern, played over its whole length, for a slide's steps how often, and the patterns, which
-    /// scroll; a click picks one, plays it and saves it. The pattern window (<see cref="TapBackPanel"/>) edits them.
+    /// scroll; a click picks one and saves it (Play feels it; a double click opens it, so a click doesn't play, user
+    /// 2026-12-15). New pattern makes a card of your own and opens it. The pattern window (<see cref="TapBackPanel"/>) edits them.
     /// All tap back, in the header, turns everything off.
     /// </summary>
     public sealed class TapBackPage : PageBase
@@ -73,10 +74,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ShowAll();
         }
 
-        /// <summary>A pattern's name: the card it is on, else Your own.</summary>
+        /// <summary>A pattern's name: your card it is on (a name you gave), else the built-in one, else Your own.</summary>
         private static string NameOf(PatternTap[] taps) =>
-            PatternTap.Presets.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name
-            ?? Settings.TapBackSaved.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name ?? "Your own";
+            Settings.TapBackSaved.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name
+            ?? PatternTap.Presets.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name ?? "Your own";
 
         // ------------------------------------------------------------ when
 
@@ -227,8 +228,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             make.HorizontalAlignment = HorizontalAlignment.Right;
             make.VerticalAlignment = VerticalAlignment.Top;
             make.Margin = new Thickness(0, 18, 20, 0);
-            ToolTipService.SetToolTip(make, "Opens the pattern window on the one picked now: change it, then Save as new");
-            make.Click += (_, _) => Edit(make);
+            bool room = saved.Count < TapBackPanel.MaxSaved;
+            make.IsEnabled = room;
+            ToolTipService.SetToolTip(make, room ? "A card of your own, one tap to start: name it, then shape it" : $"{TapBackPanel.MaxSaved} of your own already: delete one first");
+            make.Click += (_, _) => New(make);
             g.Children.Add(make);
 
             var grid = new Grid { ColumnSpacing = 10, RowSpacing = 8, Margin = new Thickness(20, 4, 20, 16) };
@@ -268,18 +271,20 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 BorderBrush = Ui.B(chosen ? "accent" : "line"), BorderThickness = new Thickness(chosen ? 1.5 : 1), IsHitTestVisible = false,
             };
             card.Children.Add(bg);
-            var click = TapBackPanel.Surface(bg, chosen ? "selection" : "paper", name, "Click to use it and feel it. Double click to edit it", () =>
+            var click = TapBackPanel.Surface(bg, chosen ? "selection" : "paper", name, "Click to use it, Play to feel it. Double click to edit it", () =>
             {
-                if (!chosen)
-                {
-                    s_now.Taps = taps;
-                    ShowList();
-                    ShowNow();
-                    ShowCards();
-                }
-                Play();
+                if (chosen)
+                    return;
+                s_now.Taps = taps;
+                ShowList();
+                ShowNow();
+                ShowCards();
             });
-            click.DoubleTapped += (_, _) => Edit(card);
+            click.DoubleTapped += (_, _) =>
+            {
+                s_now.Taps = taps;   // the click before it picked it already
+                Edit(this, own);   // the page: the click before may have built the card again
+            };
             card.Children.Add(click);
             var t = Ui.Text(name, 13, semibold: true);
             t.VerticalAlignment = VerticalAlignment.Top;
@@ -306,7 +311,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 edit.Click += (_, _) =>
                 {
                     s_now.Taps = taps;
-                    Edit(card);
+                    Edit(this, own);   // the page: the click before may have built the card again
                 };
                 var remove = new MenuFlyoutItem { Text = "Delete" };
                 remove.Click += (_, _) =>
@@ -327,7 +332,32 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return card;
         }
 
-        private void Edit(FrameworkElement from) => TapBackPanel.ShowCentered(from, PatternKind.For(s_now, ShowAll));
+        /// <param name="own">Your card it opens on (-1: a built-in one): changes go to it too.</param>
+        private void Edit(FrameworkElement from, int own = -1, bool naming = false)
+        {
+            var kind = PatternKind.For(s_now, ShowAll);
+            kind.Own = own;
+            kind.Naming = naming;
+            TapBackPanel.ShowCentered(from, kind);
+        }
+
+        /// <summary>
+        /// New pattern: a card of your own with one tap (not a copy of the one picked, user 2026-12-15), the pattern
+        /// now, opened with its name to type; what you change in the window goes to it.
+        /// </summary>
+        private void New(FrameworkElement from)
+        {
+            var saved = Settings.TapBackSaved;
+            if (saved.Count >= TapBackPanel.MaxSaved)
+                return;
+            PatternTap[] one = PatternTap.Preset("Single");
+            saved.Add((TapBackPanel.NextName(saved), one));
+            Settings.TapBackSaved = saved;
+            s_now.Taps = one;
+            _scrolled = 1e6;   // the new card in view when the window closes
+            ShowAll();
+            Edit(from, saved.Count - 1, naming: true);
+        }
     }
 
     /// <summary>Plays a pattern on the trackpad with its bar's line running along, asking for driver access when it needs it.</summary>

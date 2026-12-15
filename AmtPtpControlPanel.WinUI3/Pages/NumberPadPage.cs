@@ -246,7 +246,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
                 var badge = Ui.Badge((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 badge.Width = 20;
-                badge.Padding = new Thickness(0);
                 var words = Ui.Text(steps[i], 12);
                 words.Margin = new Thickness(8, 0, 0, 0);
                 words.VerticalAlignment = VerticalAlignment.Center;

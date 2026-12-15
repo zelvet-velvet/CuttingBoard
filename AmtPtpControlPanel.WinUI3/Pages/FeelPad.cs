@@ -144,9 +144,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 dot.Children.Add(new Ellipse { Fill = Ui.B("accent") });
                 if (_points.Length > 1)
                 {
-                    var n = Ui.Text((i + 1).ToString(), 10, "onaccent", bold: true);
-                    n.HorizontalAlignment = HorizontalAlignment.Center;
-                    dot.Children.Add(n);
+                    dot.Children.Add(Ui.Digits((i + 1).ToString(), 10, "onaccent"));   // centred on the digit itself
                 }
                 Add(dot, px - 8, py - 8);
             }

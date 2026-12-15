@@ -513,29 +513,37 @@ namespace AmtPtpControlPanel.WinUI3
             };
         }
 
-        /// <summary>A number on an accent pill (Vellum zone badge): 11 bold, 20 high, 7 px padding.</summary>
-        public static Border Badge(string n)
+        /// <summary>
+        /// A number on an accent pill (Vellum zone badge): 11 bold, 20 high, a circle for one digit. The pill is a shape, not
+        /// a Border's rounded corners, which WinUI draws with a rough edge at this size (user 2026-12-15); the digits are
+        /// centred on their own ink (Tight line bounds) with tabular widths, so a 1 doesn't sit left.
+        /// </summary>
+        public static FrameworkElement Badge(string n)
+        {
+            var g = new Grid { MinWidth = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            g.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { RadiusX = 10, RadiusY = 10, Fill = B("accent") });
+            var t = Digits(n, 11, "onaccent");
+            t.Margin = new Thickness(6, 0, 6, 0);
+            g.Children.Add(t);
+            return g;
+        }
+
+        /// <summary>
+        /// Digits to centre in a circle or pill: the text's box trimmed to the digits' own height, cap height to baseline
+        /// (TextLineBounds.Tight, as CSS's text-box: trim-both cap alphabetic), then centred both ways; tabular widths, so a 1
+        /// isn't narrower and off to one side. A plain TextBlock centres its whole line, with the room above for accents and
+        /// below for descenders, and digits sit low (user 2026-12-15).
+        /// </summary>
+        public static TextBlock Digits(string n, double size, string color)
         {
             var t = new TextBlock
             {
-                Text = n, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B("onaccent"),
+                Text = n, FontSize = size, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B(color),
                 FontFamily = F("CbUiFont"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                TextLineBounds = TextLineBounds.Tight,   // the digits' own height, so they sit in the middle (user 2026-12-15)
-                TextAlignment = TextAlignment.Center,
+                TextLineBounds = TextLineBounds.Tight, TextAlignment = TextAlignment.Center,
             };
-            // tabular digits: each as wide as the others with its stroke in the middle (a plain 1 sat left, user 2026-12-15)
             Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
-            return new Border
-            {
-                MinWidth = 20,
-                Height = 20,
-                Padding = new Thickness(6, 0, 6, 0),
-                CornerRadius = new CornerRadius(10),
-                Background = B("accent"),
-                Child = t,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            return t;
         }
 
         /// <summary>A square icon button 32 × 32, 8 px corners, transparent until hovered.</summary>

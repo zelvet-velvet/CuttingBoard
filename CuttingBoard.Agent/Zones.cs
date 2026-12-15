@@ -9,11 +9,12 @@ namespace CuttingBoard.Agent;
 /// click that would have gone to the app is dropped (FirmPress's hook): a Press zone's own, a Tap zone's tap-to-click
 /// that Windows sends after the finger lifts. A Firm press zone holds its click back as the firm press does; a click
 /// that doesn't turn firm goes on as a click. Off while the number pad is on, a gesture is being recorded or the
-/// settings app is in front (Gestures.Paused). Runs on the input thread.
+/// settings app is in front (Gestures.Paused). A Right click zone isn't run here: it is Windows' own (Profiles).
+/// Runs on the input thread.
 /// </summary>
 internal static class Zones
 {
-    public const string Tap = "Tap", Press = "Press", Firm = "Firm press", Slide = "Slide";
+    public const string Tap = "Tap", Press = "Press", Firm = "Firm press", Slide = "Slide", Hold = "Hold";   // Hold: a game profile's only (GameZones)
 
     // a tap: lifted this soon, moved this little (fractions of the surface: about 5 mm on the trackpad), one finger throughout
     private const long TapMs = 250;
@@ -35,11 +36,16 @@ internal static class Zones
 
     public static void Read()
     {
-        s_on = Enabled && Settings.HasZones;
-        s_all = s_on
+        s_on = Settings.HasZones;
+        // the page's switch is every profile's zones, a game's too (Game mode, 2026-12-15); an app profile turned off
+        // doesn't run at all (Profiles), so its zones never come up
+        bool on = Enabled;
+        string[] games = Settings.Profiles.Where(p => p.Game).Select(p => p.Name).ToArray();
+        s_all = s_on && on
             ? Settings.Zones.Select(z => Settings.Upgraded(z.Action, z.Detail) is var (a, d) ? z with { Action = a, Detail = d } : z)
-                .Where(z => z.Action.Length > 0 && z.Trigger != Slide).ToArray()
+                .Where(z => z.Action.Length > 0 && z.Action != Settings.RightClickAction && z.Trigger != Slide).ToArray()
             : Array.Empty<Settings.Zone>();
+        NeedsHook = s_all.Any(z => !games.Contains(z.Profile));
         Use();
     }
 
@@ -54,7 +60,7 @@ internal static class Zones
     public static bool On => s_zones.Length > 0 && !Gestures.Paused && !NumberPad.IsOn;
 
     /// <summary>Some zone is pressed (a click or a firm press): the mouse hook must see the clicks.</summary>
-    public static bool NeedsHook => s_all.Length > 0;
+    public static bool NeedsHook { get; private set; }
 
     /// <summary>The zone of that trigger under one finger at (x, y), or -1.</summary>
     public static int At(Touch t, string trigger)

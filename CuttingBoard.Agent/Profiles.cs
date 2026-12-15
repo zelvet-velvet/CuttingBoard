@@ -7,10 +7,10 @@ using System.Threading;
 namespace CuttingBoard.Agent;
 
 /// <summary>
-/// Profiles (the Zones page): the app in front picks what the trackpad does. A usual profile has its own zones. A game
-/// profile has none: CuttingBoard gets out of the way, so the game gets Windows' own clicks from the trackpad (no mouse
-/// hook and no touch input: no held back click, gesture or number pad), and Windows' right-click zone becomes the whole
-/// bottom of the trackpad, for the thumb: the middle finger moves the pointer, a thumb press is the right button, an index
+/// Profiles (the Zones page): the app in front picks what the trackpad does. A usual profile has its own zones. In a game
+/// profile CuttingBoard gets out of the way, so the game gets Windows' own clicks from the trackpad (no mouse hook and no
+/// touch input: no held back click, gesture or number pad). In any profile a Right click zone is Windows' own right-click
+/// zone, set to it while the profile runs; in a game the whole bottom of the trackpad, say, for the thumb: the middle finger moves the pointer, a thumb press is the right button, an index
 /// press higher up the left one (tried 2026-12-15; with CuttingBoard listening, a press with two fingers down froze the
 /// pointer and was sent again by it). The user's own zone size comes back after; it is kept in a file meanwhile, so an
 /// agent that was ended in a game puts it back at its next start.
@@ -20,6 +20,7 @@ internal static unsafe partial class Profiles
 {
     private static Settings.Profile[] s_profiles = Array.Empty<Settings.Profile>();
     private static Settings.Profile? s_now;   // null: Default
+    private static Settings.Profile? s_base;  // the normal profile picked to run everywhere else (null: Default)
     private static Settings.Profile? s_try;   // the game profile open on the Zones page: it runs while the settings app's window is in front, to try it
     private static uint s_tryPid;
     private static IntPtr s_event;
@@ -28,18 +29,39 @@ internal static unsafe partial class Profiles
     /// <summary>A game profile runs: nothing else of CuttingBoard's listens.</summary>
     public static bool Game => s_now is { Game: true };
 
+    // each profile's Right click zone, as Windows' area ("" Default); an app's and Default's only while zones are on
+    private static System.Collections.Generic.Dictionary<string, Settings.RightArea> s_areas = new();
+
+    /// <summary>The right-click area that holds now: the running profile's Right click zone, or as set in Windows.</summary>
+    public static Settings.RightArea Area => s_areas.TryGetValue(Now, out var a) ? a : Settings.RightArea.Windows;
+
+    /// <summary>It isn't in Windows' corner: the mouse hook makes left clicks of the presses beside it.</summary>
+    public static bool AreaMoved => Area.Own && !Area.InCorner;
+
+    /// <summary>The running profile is tried on the Zones page, not in its game.</summary>
+    public static bool Trying => s_wasTrying;
+    private static bool s_inGame, s_wasTrying;
+
     /// <summary>The profile that runs, by name ("" Default).</summary>
     public static string Now => s_now?.Name ?? "";
 
     /// <summary>Reads the settings and looks at the app in front. <paramref name="changed"/>: called when another profile runs.
-    /// Game profiles run whether or not zones are on; the others are only zones.</summary>
+    /// Nothing runs while zones are off (the page's and the Overview's switch), a game's profile neither.</summary>
     public static void Read(Action changed)
     {
         s_changed = changed;
         bool zones = Zones.Enabled;
-        s_profiles = Settings.Profiles.FindAll(p => p.Game ? p.On : zones).ToArray();
+        Settings.MoveRightClicks();
+        s_areas = new();
+        foreach (Settings.Zone z in Settings.Zones)
+            if (z.Action == Settings.RightClickAction && zones)
+                s_areas.TryAdd(z.Profile, Settings.AreaOf(z));
+        // the page's Zones switch is every profile's (a game's too, since Game mode, 2026-12-15); one app's: its own On
+        s_profiles = zones ? Settings.Profiles.FindAll(p => !p.Normal && p.On).ToArray() : Array.Empty<Settings.Profile>();
+        string b = Settings.BaseProfile;
+        s_base = zones && b.Length > 0 ? Settings.Profiles.Find(p => p.Name == b) : null;
         string[] t = Settings.Get(Settings.ProfileTry, "").Split(',', 2);   // the app's process, the profile
-        s_try = t.Length == 2 && uint.TryParse(t[0], out s_tryPid) ? Settings.Profiles.Find(p => p.Name == t[1]) : null;
+        s_try = zones && t.Length == 2 && uint.TryParse(t[0], out s_tryPid) ? Settings.Profiles.Find(p => p.Name == t[1] && p.On) : null;
         bool any = s_profiles.Length > 0 || s_try is not null;
         if (any && s_event == IntPtr.Zero)
             s_event = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, &Front, 0, 0, WINEVENT_OUTOFCONTEXT);
@@ -51,8 +73,7 @@ internal static unsafe partial class Profiles
         Watching = any;
         s_window = IntPtr.Zero;   // the profiles may have changed: look at the window in front anew
         Check();
-        if (!Game)
-            Zone();   // put back what an agent ended in a game left behind
+        Zone();   // also puts back what an agent ended meanwhile left behind
     }
 
     [UnmanagedCallersOnly]
@@ -86,14 +107,16 @@ internal static unsafe partial class Profiles
 
     private static void Look(IntPtr w)
     {
-        Settings.Profile? p = (s_profiles.Length > 0 || s_try is not null) && w != IntPtr.Zero ? Match(w) : null;
-        if (p == s_now)
+        Settings.Profile? m = (s_profiles.Length > 0 || s_try is not null) && w != IntPtr.Zero ? Match(w) : null;
+        // from its page straight into its game: the same profile, but its zones run now
+        bool trying = m is not null && m == s_try && !s_inGame;
+        Settings.Profile? p = m ?? s_base;   // no app's: the normal one picked, or Default
+        if (p == s_now && trying == s_wasTrying)
             return;
-        bool game = Game;
+        s_wasTrying = trying;
         s_now = p;
         Gestures.Log($"profile: {p?.Name ?? "Default"}{(Game ? ", CuttingBoard rests" : "")}");
-        if (game || Game)
-            Zone();
+        Zone();
         s_changed?.Invoke();
     }
 
@@ -102,7 +125,8 @@ internal static unsafe partial class Profiles
     private static Settings.Profile? Match(IntPtr w)
     {
         GetWindowThreadProcessId(w, out uint pid);
-        if (s_try is not null && pid == s_tryPid)
+        s_inGame = !(s_try is not null && pid == s_tryPid);
+        if (!s_inGame)
             return s_try;
         string? app = Launcher.AppOf(w);
         if (app is null)
@@ -130,7 +154,16 @@ internal static unsafe partial class Profiles
         ThreadPool.QueueUserWorkItem(_ =>
         {
             lock (s_zoneLock)
-                SetZone(Game, s_now?.RightClickHeight ?? 0);   // as it is when it runs: the last one counts
+            {
+                try
+                {
+                    File.WriteAllText(Settings.ProfileNowPath, Now);
+                }
+                catch
+                {
+                }
+                SetZone(Area);
+            }   // as it is when it runs: the last one counts
         });
     }
 
@@ -138,35 +171,41 @@ internal static unsafe partial class Profiles
     public static void Leave()
     {
         lock (s_zoneLock)
-            SetZone(false, 0);
+            SetZone(Settings.RightArea.Windows);
     }
 
-    private static void SetZone(bool on, int height)
+    /// <summary>Windows' right-click area to this size; not <see cref="Settings.RightArea.Own"/>: back to the user's.</summary>
+    private static void SetZone(Settings.RightArea to)
     {
         try
         {
-            bool kept = File.Exists(BeforePath);
-            if (on == kept || (on && height <= 0))
-                return;   // as it should be, or left to Windows
+            // what it was before, and what it was set to: "width height setWidth setHeight" (a first version left the third out: 100)
+            string[] was = File.Exists(BeforePath) ? File.ReadAllText(BeforePath).Split(' ') : Array.Empty<string>();
+            if (was.Length == 3)
+                was = new[] { was[0], was[1], "100", was[2] };
+            uint[] kept = was.Length == 4 ? Array.ConvertAll(was, v => uint.Parse(v, CultureInfo.InvariantCulture)) : Array.Empty<uint>();
+            bool set = kept.Length == 4;
+            if (to.Own ? set && kept[2] == to.BoxW && kept[3] == to.BoxH : !set)
+                return;   // as it should be
             TOUCHPAD_PARAMETERS p = new() { Version = 1 };
             if (!SystemParametersInfoW(SPI_GETTOUCHPADPARAMETERS, (uint)sizeof(TOUCHPAD_PARAMETERS), &p, 0))
             {
                 Gestures.Log($"profile: this Windows doesn't give the right-click zone (error {Marshal.GetLastPInvokeError()})");
                 return;
             }
-            if (on)
+            // another size than was set: the user picked it in Windows' settings meanwhile, so that is their own now
+            if (set && (p.ZoneWidth != kept[2] || p.ZoneHeight != kept[3]))
+                (kept[0], kept[1]) = (p.ZoneWidth, p.ZoneHeight);
+            if (to.Own)
             {
-                File.WriteAllText(BeforePath, string.Create(CultureInfo.InvariantCulture, $"{p.ZoneWidth} {p.ZoneHeight} {height}"));
-                (p.ZoneWidth, p.ZoneHeight) = (100, (uint)height);
+                var (w, h) = set ? (kept[0], kept[1]) : (p.ZoneWidth, p.ZoneHeight);
+                File.WriteAllText(BeforePath, string.Create(CultureInfo.InvariantCulture, $"{w} {h} {to.BoxW} {to.BoxH}"));
+                (p.ZoneWidth, p.ZoneHeight) = ((uint)to.BoxW, (uint)to.BoxH);
             }
             else
             {
-                string[] was = File.ReadAllText(BeforePath).Split(' ');
                 File.Delete(BeforePath);
-                // another size by now: the user picked it in Windows' settings meanwhile, so it stays
-                if (was.Length != 3 || p.ZoneWidth != 100 || p.ZoneHeight != uint.Parse(was[2], CultureInfo.InvariantCulture))
-                    return;
-                (p.ZoneWidth, p.ZoneHeight) = (uint.Parse(was[0], CultureInfo.InvariantCulture), uint.Parse(was[1], CultureInfo.InvariantCulture));
+                (p.ZoneWidth, p.ZoneHeight) = (kept[0], kept[1]);
             }
             bool ok = SystemParametersInfoW(SPI_SETTOUCHPADPARAMETERS, (uint)sizeof(TOUCHPAD_PARAMETERS), &p, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
             Gestures.Log($"profile: right-click zone {p.ZoneWidth} x {p.ZoneHeight} %{(ok ? "" : $", failed (error {Marshal.GetLastPInvokeError()})")}");

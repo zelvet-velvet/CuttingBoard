@@ -93,6 +93,8 @@ internal static unsafe class Program
             Native.DispatchMessage(&msg);
         }
 
+        GameZones.Release();
+        System.Threading.Thread.Sleep(50);   // a held key's release is sent from a thread of its own
         Profiles.Leave();   // quit while a game is in front: the right-click zone back
         s_tray.Remove();
         return 0;

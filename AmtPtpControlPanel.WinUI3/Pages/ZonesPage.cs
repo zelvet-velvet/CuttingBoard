@@ -14,8 +14,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// overlap: a moved zone slides along the one it meets, a resized or new one stops where it would overlap.
     /// The agent runs them (Phase 6): one finger tapping, clicking or pressing firmly in a zone runs its action; Zones in
     /// the header (and on the Overview) turns them all off. Slide zones don't run yet.
-    /// Profile, in the header: which app's zones are shown (Default: everywhere else). A game profile has no zones: its page
-    /// shows what each finger does, the map its right-click area (GamePage).
+    /// The tabs in the header pick whose zones are shown (ProfileTabs); Runs, in the map's head, when that profile runs. One
+    /// that runs as a game is the same page, with
+    /// the fingers live on the map and its own switch; its zones answer a tap or a hold, as a press there is a click.
+    /// Right click is a zone's action like any other, one a profile, pressed: CuttingBoard doesn't send it, Windows' own
+    /// right-click zone is set to it while the profile runs (Profiles), so it works in a game too.
     /// </summary>
     public sealed class ZonesPage : PageBase
     {
@@ -24,6 +27,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             public string Name = "", Trigger = "", Action = "", Detail = "";
             public double X, Y, W, H;   // fractions of the surface
             public bool Haptic = true;
+
+            /// <summary>In Windows' bottom right corner (as a Right click zone): no press beside it is made a left click.</summary>
+            public bool InCorner() => X + W >= 0.995 && Y + H >= 0.995;
         }
 
         private static readonly string[] TriggerChoices = { "Tap", "Press", "Firm press", "Slide" };
@@ -45,70 +51,84 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly Grid _editorHost = new();
         private int _selected = 1;
         private bool _snap = true;
+        private bool Game => _profile is { Game: true };
+        private const string RightClick = Settings.RightClickAction;
+
+        /// <summary>The selected zone (null: none, nothing to drag).</summary>
+        private Zone? Picked => _selected >= 0 && _selected < _zones.Count ? _zones[_selected] : null;
+        private static readonly string[] GameTriggers = { "Tap", "Hold" };
         private bool _built;
 
         // dragging: what is dragged, where it started, the zone as it was
-        private enum Drag { None, Move, Resize, Draw }
+        // Pending: pressed on empty space; a drag past DrawFrom draws a zone, a click picks none (user 2026-12-15)
+        private enum Drag { None, Move, Resize, Draw, Pending }
+        private const double DrawFrom = 4;
+        private int _hover = -1;   // the zone under the pointer, outlined stronger
         private Drag _drag;
         private Windows.Foundation.Point _from;
         private double _ox, _oy, _ow, _oh;
         private double _ax, _ay;   // resize / draw: the corner that stays put (surface units)
         private (double X, double Y, double W, double H) _start;
+        private readonly HashSet<Zone> _overlapped = new();   // zones the dragged one lay over as the drag began (a Right click zone moved over from before): it may stay over them
         private const double Handle = 10, SnapGap = 12, MinSize = 24;
 
         private static string s_profile = "";   // the one shown ("" Default), kept while the app runs
         private readonly Settings.Profile? _profile = Settings.Profiles.Find(p => p.Name == s_profile);
 
-        public ZonesPage() : base("Zones", "Give parts of the surface their own action")
+        public ZonesPage() : base("Zones", "")
         {
             HeaderRight.Margin = new Thickness(0, 38, 24, 0);   // as the Gestures tabs: a page's own switch at one height
-            var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Height = 32 };
-            headRow.Children.Add(Ui.Text("Profile", 13, "dim"));
-            headRow.Children.Add(ProfilePicker());
+            // the profiles as tabs, then the one Zones switch: the same row whichever is picked (user 2026-12-15)
+            var headRow = new StackPanel { Orientation = Orientation.Horizontal, Height = 32 };
+            _tabs = new ProfileTabs(_profile?.Name ?? "", Open, NewMenu);
+            headRow.Children.Add(_tabs);
             HeaderRight.Children.Add(headRow);
-            if (_profile is { Game: true })
-            {
-                var onText = Ui.Text("On", 13);
-                onText.Margin = new Thickness(12, 0, 0, 0);
-                headRow.Children.Add(onText);
-                var onSw = Ui.Switch(_profile.On, v =>
-                {
-                    Change(_profile, _profile with { On = v });
-                    Open(_profile.Name);
-                });
-                onSw.VerticalAlignment = VerticalAlignment.Center;
-                ToolTipService.SetToolTip(onSw, "Off: the profile is kept, but doesn't run in the game");
-                headRow.Children.Add(onSw);
-                GamePage(_profile);
-                return;
-            }
+            Settings.MoveRightClicks();   // Thumb right click and a game's area, from before: Right click zones
             if (Settings.HasZones || _profile is not null)
             {
                 _zones.Clear();
                 foreach (Settings.Zone z in Settings.Zones.Where(z => z.Profile == (_profile?.Name ?? "")))
                 {
-                    var (action, detail) = Settings.Upgraded(z.Action, z.Detail);
-                    if (!ActionsFor(z.Trigger).Contains(action))   // from the page's old list ("Volume", "Switch tabs"): the first it can do
-                        (action, detail) = (ActionsFor(z.Trigger).First(), z.Trigger == "Slide" ? new SlideTarget("Normal", true).Format() : "");
-                    _zones.Add(new Zone { Name = z.Name, Trigger = z.Trigger, Action = action, Detail = detail, Haptic = z.Haptic, X = z.X, Y = z.Y, W = z.W, H = z.H });
+                    var (trigger, (action, detail)) = (z.Trigger, Settings.Upgraded(z.Action, z.Detail));
+                    var zone = new Zone { Name = z.Name, Haptic = z.Haptic, X = z.X, Y = z.Y, W = z.W, H = z.H };
+                    if (action == RightClick)
+                        trigger = "Press";
+                    else if (Game ? trigger is not ("Tap" or "Hold") : trigger == "Hold")
+                        trigger = "Tap";   // in Game mode a press is Windows' click; out of it nothing holds keys (GameModeZones)
+                    if (trigger != "Hold" && !ActionsFor(trigger, zone).Contains(action))   // from the page's old list ("Volume", "Switch tabs"), or a second Right click: the first it can do
+                        (action, detail) = (ActionsFor(trigger, zone).First(), trigger == "Slide" ? new SlideTarget("Normal", true).Format() : "");
+                    (zone.Trigger, zone.Action, zone.Detail) = (trigger, action, detail);
+                    _zones.Add(zone);
                 }
                 _selected = Math.Min(_selected, Math.Max(0, _zones.Count - 1));
             }
             _snap = Settings.GetBool(Settings.ZonesSnap, true);
-            // all zones on or off (the same switch as the Overview's)
-            var all = headRow;
-            var zonesText = Ui.Text("Zones", 13);
-            zonesText.Margin = new Thickness(12, 0, 0, 0);
-            all.Children.Add(zonesText);
-            var allSw = Ui.Switch(Settings.GetBool(Settings.ZonesOn, false), on =>
             {
-                Settings.SetBool(Settings.ZonesOn, on);
-                SettingsPage.TellAgent();
-            });
-            allSw.VerticalAlignment = VerticalAlignment.Center;
-            ToolTipService.SetToolTip(allSw, "Off: the whole trackpad clicks and taps as usual");
-            all.Children.Add(allSw);
-            var how = Ui.Text("Drag to draw a zone, drag a corner to resize", 13, "dim");
+                // all zones on or off, every profile's (the same switch as the Overview's); one profile's own is Runs
+                var zonesText = Ui.Text("Zones", 13);
+                zonesText.Margin = new Thickness(16, 0, 12, 0);
+                headRow.Children.Add(zonesText);
+                var allSw = Ui.Switch(Settings.GetBool(Settings.ZonesOn, false), on =>
+                {
+                    Settings.SetBool(Settings.ZonesOn, on);
+                    SettingsPage.TellAgent();
+                    ShowRunning();
+                });
+                allSw.VerticalAlignment = VerticalAlignment.Center;
+                ToolTipService.SetToolTip(allSw, "Off: no profile runs, the whole trackpad clicks and taps as usual");
+                headRow.Children.Add(allSw);
+                // the tabs up to the title (24 in, 64 wide, 24 clear of it); the Zones switch takes its own
+                SizeChanged += (_, e) =>
+                {
+                    zonesText.Measure(new Windows.Foundation.Size(1000, 100));
+                    _tabs.Fit(e.NewSize.Width - 112 - 24 - zonesText.DesiredSize.Width - 36);
+                };
+            }
+            _running = DispatcherQueue.CreateTimer();
+            _running.Interval = TimeSpan.FromMilliseconds(500);
+            _running.Tick += (_, _) => ShowRunning();
+            _running.Start();
+            ShowRunning();
             var snap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Height = 32 };
             snap.Children.Add(Ui.Text("Snap to edges", 13));
             var sw = Ui.Switch(_snap, v =>
@@ -118,10 +138,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             });
             sw.VerticalAlignment = VerticalAlignment.Center;
             snap.Children.Add(sw);
-            how.Margin = new Thickness(4, 0, 0, 0);    // under the line's ends
             snap.Margin = new Thickness(0, 0, 4, 0);
-            var left = PadCard("Map", _profile is null ? "Any size, anywhere on the surface" : $"On while {_profile.Name} is in front", Pad(_map), how, snap,
-                _profile is null ? null : ChangeApp(_profile));
+            FrameworkElement below = Ui.Text("Drag to draw a zone, drag a corner to resize", 13, "dim"), side = snap;
+            UIElement map = _map;
+            if (Game)
+                (map, below, side) = Live(_profile!);
+            below.Margin = new Thickness(4, 0, 0, 0);    // under the line's ends
+            side.Margin = new Thickness(0, 0, 4, 0);
+            // when it runs, in words; picked in Runs
+            bool normal = _profile is null or { Normal: true };
+            bool off = normal ? (_profile?.Name ?? "") != Settings.BaseProfile : !_profile!.On;
+            var left = PadCard(_profile?.Name ?? "Default", off ? "Off: kept, but it doesn't run"
+                : normal ? "In every app without its own profile" : $"While {AppName(_profile!)} is in front",
+                Pad(map), below, side, RunsRow(normal, off));
 
             var right = Ui.Rows(46 + 5 * 40 + 6, 16, null);
             right.Children.Add(Ui.Card(_list));
@@ -134,8 +163,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _map.PointerCaptureLost += (_, _) => EndDrag();
             _map.PointerExited += (_, _) =>
             {
-                if (_drag == Drag.None)
-                    _map.Cursor(null);
+                if (_drag != Drag.None)
+                    return;
+                _map.Cursor(null);
+                if (_hover >= 0)
+                {
+                    _hover = -1;
+                    DrawMap();
+                }
             };
             _scroll.Content = _rows;
             // the map takes keyboard focus when clicked (no ring), so Delete removes the selected zone
@@ -148,6 +183,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     e.Handled = true;
                     DeleteSelected();
                 }
+                else if (e.Key == global::Windows.System.VirtualKey.Escape && _selected >= 0)
+                {
+                    e.Handled = true;   // Esc: none picked, as a click on empty space
+                    _selected = -1;
+                    Show();
+                }
             };
             Show();
             _built = true;   // from here on a change is the user's: saved
@@ -155,45 +196,222 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         // ---------------------------------------------------------------- profiles
 
-        /// <summary>The profile shown, 220 wide: Default, each profile with its app, then New, Rename and Delete.</summary>
-        private Button ProfilePicker()
+        // a menu row tighter than WinUI's (11, 8, 11, 9 for touch, 11, 4, 11, 7 for a mouse): its gaps read too wide (user
+        // 2026-12-15). The menu sets a row's padding from these keys as it opens, over the row's own
+        private static readonly Thickness MenuRow = new(11, 3, 11, 4);
+
+        private static MenuFlyoutItem Tight(MenuFlyoutItem item)
         {
-            var b = Ui.Dropdown(_profile?.Name ?? "Default", 220, Array.Empty<string>());
-            var menu = (MenuFlyout)b.Flyout;
-            void Item(string text, Action run, string side = "")
+            item.Padding = MenuRow;
+            item.Resources["MenuFlyoutItemThemePadding"] = MenuRow;
+            item.Resources["MenuFlyoutItemThemePaddingNarrow"] = MenuRow;
+            return item;
+        }
+
+        private static void Row(MenuFlyout menu, string text, string? icon, Action run, string side = "", string color = "text")
+        {
+            var item = Tight(new MenuFlyoutItem { Text = text, MinWidth = 200, KeyboardAcceleratorTextOverride = side });
+            item.Icon = icon is null ? Lucide.Icon("check", 16, "tile") : Lucide.Icon(icon, 16, color);
+            if (icon is null)
+                item.Icon.Opacity = 0;   // keeps the column of the checked one's
+            if (color != "text")
+                item.Foreground = Ui.B(color);
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+
+        /// <summary>+ New's menu: a normal profile (a name), or an app's (the app). When it runs is changed in Runs.</summary>
+        private void NewMenu(Button b)
+        {
+            var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+            Row(menu, "New profile…", "layout-grid", () => TapBackPanel.ShowPanel(b, 220, 40, f => NameField("", f, name => Add(name, "", false))));
+            Row(menu, "For an app…", "app-window", () => OpenAppPanel.ShowProfile(b, false, t => Add(t.Name, t.Aumid ?? t.Exe, false)));
+            // the game itself, not its client: the Start menu knows only the client
+            const string League = "League of Legends.exe";
+            if (Settings.GetBool(Settings.GameProfiles, false) && !Settings.AllProfiles.Any(p => System.IO.Path.GetFileName(p.Id).Equals(League, StringComparison.OrdinalIgnoreCase)))
+                Row(menu, "For League of Legends", "gamepad-2", () => Add("League of Legends", League, true));
+            b.Flyout = menu;
+        }
+
+        /// <summary>An app profile's app, as people call it: the program's own description (Google Chrome), or its file's
+        /// name; a Store app's id says nothing, so the profile's.</summary>
+        private static string AppName(Settings.Profile p)
+        {
+            if (p.Id.Contains('!'))
+                return p.Name;
+            string file = System.IO.Path.GetFileNameWithoutExtension(p.Id);
+            if (file.Equals(p.Name, StringComparison.OrdinalIgnoreCase))
+                return p.Name;
+            try
             {
-                var item = new MenuFlyoutItem { Text = text, MinWidth = 212, KeyboardAcceleratorTextOverride = side };
-                item.Click += (_, _) => run();
-                menu.Items.Add(item);
+                if (System.IO.File.Exists(p.Id) && System.Diagnostics.FileVersionInfo.GetVersionInfo(p.Id).FileDescription?.Trim() is { Length: > 0 } says)
+                    return says;
             }
-            Item("Default", () => Open(""), "Everywhere else");
-            foreach (var p in Settings.Profiles)
-                Item(p.Name, () => Open(p.Name), p.Game ? "Game" : "App");
-            menu.Items.Add(new MenuFlyoutSeparator());
-            Item("New for an app…", () => OpenAppPanel.ShowProfile(b, false, t => Add(t.Name, t.Aumid ?? t.Exe, false)));
-            if (Settings.GetBool(Settings.GameProfiles, false))
+            catch
             {
-                // the game itself, not its client: the Start menu knows only the client
-                const string League = "League of Legends.exe";
-                if (!Settings.AllProfiles.Any(p => System.IO.Path.GetFileName(p.Id).Equals(League, StringComparison.OrdinalIgnoreCase)))
-                    Item("New for League of Legends", () => Add("League of Legends", League, true));
-                Item("New for a game…", () => OpenAppPanel.ShowProfile(b, true, t => Add(t.Name, t.Aumid ?? t.Exe, true)));
+            }
+            return file;
+        }
+
+        /// <summary>
+        /// The map's head: Runs, the one place that says when the profile runs (it was Use, Game mode, Turn off and Change
+        /// app), then ⋯ with Rename and Delete, greyed for Default so nothing moves.
+        /// </summary>
+        private FrameworkElement RunsRow(bool normal, bool off)
+        {
+            string name = _profile?.Name ?? "";
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 32 };
+            row.Children.Add(Ui.Text("Runs", 13, "dim"));
+            var b = Ui.Dropdown(off ? "Off" : normal ? "Everywhere" : Game ? "As a game" : $"With {AppName(_profile!)}", 170, Array.Empty<string>());
+            ToolTipService.SetToolTip(b, off ? "It doesn't run" : normal ? "In every app without its own profile"
+                : Game ? "CuttingBoard steps aside in it: Windows' own clicks, no gestures or number pad; zones are tapped or held" : $"While {AppName(_profile!)} is in front");
+            var menu = (MenuFlyout)b.Flyout;
+            string? Check(bool now) => now ? "check" : null;
+
+            // Everywhere is one profile's at a time: what it takes it from is named beside it
+            string from = Settings.BaseProfile is { Length: > 0 } other ? other : "Default";
+            Row(menu, "Everywhere", Check(normal && !off), () =>
+            {
+                if (normal && !off)
+                    return;
+                if (!normal)
+                    SetRuns(_profile! with { Id = "", Game = false, On = true });
+                Settings.Set(Settings.ProfileBase, name);
+                SettingsPage.TellAgent();
+                Open(name);
+            }, normal && !off ? "" : $"now {from}");
+            if (_profile is { } p)
+            {
+                void Pick() => OpenAppPanel.ShowProfile(b, p.Game, t =>
+                {
+                    string id = t.Aumid ?? t.Exe;
+                    if (Settings.AllProfiles.Find(x => x.Name != p.Name && x.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } there)
+                    {
+                        Open(there.Name);   // one profile an app: that one
+                        return;
+                    }
+                    SetRuns(p with { Id = id, On = true });
+                    Open(p.Name);
+                });
+                if (normal)
+                    Row(menu, "With an app…", null, Pick);
+                else
+                {
+                    void To(bool game)
+                    {
+                        SetRuns(p with { Game = game, On = true });
+                        Open(p.Name);
+                    }
+                    Row(menu, $"With {AppName(p)}", Check(!off && !p.Game), () => To(false));
+                    if (p.Game || Settings.GetBool(Settings.GameProfiles, false))
+                        Row(menu, "As a game", Check(!off && p.Game), () => To(true));
+                    Row(menu, "With another app…", null, Pick);
+                }
+                Row(menu, "Off", Check(off), () =>
+                {
+                    if (off)
+                        return;
+                    if (normal)
+                    {
+                        Settings.Set(Settings.ProfileBase, "");   // Default runs again
+                        SettingsPage.TellAgent();
+                    }
+                    else
+                        SetRuns(p with { On = false });
+                    Open(p.Name);
+                }, normal && !off ? "Default runs" : "");
+            }
+            row.Children.Add(b);
+
+            var more = Ui.IconButton("ellipsis", _profile is null ? "Default can't be renamed or deleted" : "Rename or delete");
+            if (_profile is { } own)
+            {
+                var m = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
+                Row(m, "Rename…", "pencil", () => TapBackPanel.ShowPanel(more, 220, 40, f => NameField(own.Name, f, n =>
+                {
+                    Change(own, own with { Name = n });
+                    Open(n);
+                })));
+                m.Items.Add(new MenuFlyoutSeparator());
+                Row(m, "Delete profile…", "trash-2", () => TapBackPanel.ShowPanel(more, 260, 96, f => DeleteBox(own, f)), color: "loud");
+                more.Flyout = m;
             }
             else
-                Item("Games: turn on in Settings › Features", () => Go?.Invoke("app"));
-            if (_profile is { } now)
             {
-                menu.Items.Add(new MenuFlyoutSeparator());
-                Item("Rename…", () => TapBackPanel.ShowPanel(b, 220, 40, f => NameBox(now, f)));
-                Item($"Delete {now.Name}", () =>
-                {
-                    Settings.AllProfiles = Settings.AllProfiles.Where(p => p.Name != now.Name).ToList();
-                    Settings.SetZones(Settings.Zones.Where(z => z.Profile != now.Name));
-                    SettingsPage.TellAgent();
-                    Open("");
-                });
+                more.IsEnabled = false;
+                more.Opacity = 0.4;
             }
-            return b;
+            row.Children.Add(more);
+            return row;
+        }
+
+        /// <summary>When the profile runs, changed: its zones go into or out of a game's kind with it, and one that gets an
+        /// app no longer runs everywhere.</summary>
+        private void SetRuns(Settings.Profile now)
+        {
+            Settings.Profile was = _profile!;
+            if (was.Game != now.Game)
+                Settings.SetZones(Settings.Zones.Select(z => z.Profile == was.Name ? GameModeZones(z, now.Game) : z));
+            if (now.Id.Length > 0 && Settings.Get(Settings.ProfileBase, "") == was.Name)
+                Settings.Set(Settings.ProfileBase, "");
+            Change(was, now);
+        }
+
+        private readonly ProfileTabs _tabs;
+        private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _running;
+
+        /// <summary>The profile the agent says runs now ("" Default); null: zones are off, or no agent.</summary>
+        private static string? Now()
+        {
+            try
+            {
+                return Settings.GetBool(Settings.ZonesOn, false) && Native.FindWindow("CuttingBoard.Agent", null) != IntPtr.Zero
+                    ? System.IO.File.ReadAllText(Settings.ProfileNowPath) : null;
+            }
+            catch
+            {
+                return null;   // being written, or never yet
+            }
+        }
+
+        private void ShowRunning() => _tabs.Running(Now());
+
+        /// <summary>A zone as Game mode turns on (a press is Windows' click: Press, Firm press and Slide become Tap, a slide's
+        /// action a shortcut still to set) or off (Hold becomes Tap: only a game's zones hold keys). Right click stays.</summary>
+        private static Settings.Zone GameModeZones(Settings.Zone z, bool on)
+        {
+            if (z.Action == RightClick || (on ? z.Trigger is "Tap" or "Hold" : z.Trigger != "Hold"))
+                return z;
+            return Settings.IsSlide(z.Action) ? z with { Trigger = "Tap", Action = "Custom shortcut", Detail = "" } : z with { Trigger = "Tap" };
+        }
+
+        /// <summary>Delete asks first: a profile holds zones, and its app.</summary>
+        private static FrameworkElement DeleteBox(Settings.Profile p, Flyout f)
+        {
+            int zones = Settings.Zones.Count(z => z.Profile == p.Name);
+            var box = new StackPanel { Width = 260, Spacing = 12 };
+            var says = Ui.Text($"Delete {p.Name}?", 14, semibold: true);
+            says.TextTrimming = TextTrimming.CharacterEllipsis;
+            box.Children.Add(says);
+            box.Children.Add(Ui.Text(zones == 0 ? "It has no zones." : zones == 1 ? "Its zone goes with it." : $"Its {zones} zones go with it.", 13, "dim"));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+            var cancel = Ui.Button("Cancel", width: 80);
+            cancel.Click += (_, _) => f.Hide();
+            var delete = Ui.Button("Delete", primary: true, width: 80);
+            delete.Click += (_, _) =>
+            {
+                f.Hide();
+                Settings.AllProfiles = Settings.AllProfiles.Where(x => x.Name != p.Name).ToList();
+                if (Settings.Get(Settings.ProfileBase, "") == p.Name)
+                    Settings.Set(Settings.ProfileBase, "");   // Default runs everywhere else again
+                Settings.SetZones(Settings.Zones.Where(z => z.Profile != p.Name));
+                SettingsPage.TellAgent();
+                Open("");
+            };
+            row.Children.Add(cancel);
+            row.Children.Add(delete);
+            box.Children.Add(row);
+            return box;
         }
 
         private static void Open(string profile)
@@ -202,18 +420,20 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Go?.Invoke("zones");
         }
 
-        /// <summary>A profile for that app; one there already is opened. Two names the same: the second gets a number.</summary>
+        /// <summary>A profile for that app (id "": a normal one); one there already is opened. Two names the same: the second gets a number.</summary>
         private static void Add(string name, string id, bool game)
         {
             var all = Settings.AllProfiles;
-            if (all.Find(p => p.Game == game && p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } there)
+            if (id.Length > 0 && all.Find(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } there)
             {
                 Open(there.Name);
                 return;
             }
             name = Free(name, all);
-            all.Add(new Settings.Profile(name, id, game, Settings.RightClicks[0]));
+            all.Add(new Settings.Profile(name, id, game, "As in Windows"));
             Settings.AllProfiles = all;
+            if (game)   // a game starts with the thumb's: the whole bottom right-clicks
+                Settings.SetZones(Settings.Zones.Append(new Settings.Zone(RightClick, "Press", RightClick, false, 0, 0.6, 1, 0.4, "", name)));
             SettingsPage.TellAgent();
             Open(name);
         }
@@ -230,13 +450,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             Settings.AllProfiles = Settings.AllProfiles.ConvertAll(p => p.Name == was.Name ? now : p);
             if (was.Name != now.Name)
+            {
                 Settings.SetZones(Settings.Zones.Select(z => z.Profile == was.Name ? z with { Profile = now.Name } : z));
+                if (Settings.Get(Settings.ProfileBase, "") == was.Name)
+                    Settings.Set(Settings.ProfileBase, now.Name);
+            }
             SettingsPage.TellAgent();
         }
 
-        private static FrameworkElement NameBox(Settings.Profile p, Flyout f)
+        /// <summary>A profile's name, typed: Enter keeps it (one taken gets a number), empty or the same does nothing.</summary>
+        private static FrameworkElement NameField(string was, Flyout f, Action<string> named)
         {
-            var box = Ui.TextField(p.Name, 220);
+            var box = Ui.TextField(was, 220);
+            box.PlaceholderText = "Name, like Drawing";
             box.Loaded += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
             box.KeyDown += (_, e) =>
             {
@@ -244,50 +470,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     return;
                 string name = box.Text.Trim();
                 f.Hide();
-                if (name.Length == 0 || name == p.Name)
+                if (name.Length == 0 || name == was)
                     return;
-                name = Free(name, Settings.AllProfiles);
-                Change(p, p with { Name = name });
-                Open(name);
+                named(Free(name, Settings.AllProfiles));
             };
             return box;
         }
 
-        /// <summary>The map's head: another app for this profile.</summary>
-        private static Button ChangeApp(Settings.Profile p)
-        {
-            var b = Ui.Button("Change app", width: 110);
-            ToolTipService.SetToolTip(b, System.IO.Path.GetFileName(p.Id));
-            b.Click += (_, _) => OpenAppPanel.ShowProfile(b, p.Game, t =>
-            {
-                Change(p, p with { Id = t.Aumid ?? t.Exe });
-                Open(p.Name);
-            });
-            return b;
-        }
-
         /// <summary>
-        /// A game profile: the map with its left- and right-click areas and the fingers live, what each finger does (the
-        /// middle one moves the pointer, an index press is the left button, a thumb press low down the right one), and how
-        /// much of the bottom right-clicks.
-        /// The clicks are Windows' own: CuttingBoard rests while the game is in front.
+        /// A game profile's map: the fingers live over it, and under it what Windows made of the last press and whether the
+        /// profile runs (it does on this page too, to try the clicks; its zones only in the game).
         /// </summary>
-        private void GamePage(Settings.Profile p)
+        private (UIElement Map, FrameworkElement Below, FrameworkElement Side) Live(Settings.Profile p)
         {
             var c = new Canvas { IsHitTestVisible = false };
-            int high = p.RightClickHeight;
-            // Windows' own size (0: its default, the corner, a half by a quarter) is drawn as that corner
-            double w = high > 0 ? PadW : PadW / 2, h = PadH * (high > 0 ? high / 100.0 : 0.25);
-            void Put(FrameworkElement e, double x, double y)
-            {
-                Canvas.SetLeft(e, x);
-                Canvas.SetTop(e, y);
-                c.Children.Add(e);
-            }
-            Put(new Rectangle { Width = w, Height = h, RadiusX = 10, RadiusY = 10, Fill = Ui.B("accent"), Opacity = 0.16 }, PadW - w, PadH - h);
-            Put(Ui.Text("A press here is a right click", 12, "dim"), PadW - 170, PadH - 28);
-            Put(Ui.Text("A press here is a left click", 12, "dim"), 16, 12);
-            // the fingers on the trackpad now, plain: the Fingers card says what each does (no names on them, user 2026-12-15)
+            // the fingers on the trackpad now, plain: no names on them (user 2026-12-15)
             var live = new Ellipse[5];
             for (int i = 0; i < live.Length; i++)
             {
@@ -315,7 +512,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Loaded += (_, _) => _reader?.Start(ShellWindow.Hwnd);
 
             // what Windows made of the last press, anywhere in the page
-            var last = Ui.Text("Press the trackpad: what Windows makes of it shows here", 13, "dim");
+            var last = Ui.Text("Press the trackpad to try the clicks", 13, "dim");
             AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
             {
                 var b = e.GetCurrentPoint(this).Properties;
@@ -324,16 +521,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }), handledEventsToo: true);
 
             // the profile runs on this page too, by itself while it is open (a switch for it was missed and flipped off again,
-            // user 2026-12-15). What is said about it is what the agent has done: it keeps the user's own right-click size in
-            // a file while a game profile runs.
+            // user 2026-12-15). What is said about it is what the agent says runs.
             var runs = Ui.Text("", 13, "dim");
-            string kept = System.IO.Path.Combine(Settings.Folder, "right-click-zone.txt");
             void Status()
             {
-                bool running = p.On && (p.RightClickHeight == 0 || System.IO.File.Exists(kept));
-                runs.Text = !p.On ? "Off" : running ? "Running on this page" : "Not running yet";
+                bool zones = Settings.GetBool(Settings.ZonesOn, false);
+                bool running = p.On && Now() == p.Name;
+                runs.Text = !p.On ? "Off" : !zones ? "Zones off" : running ? "Running on this page" : "Not running yet";
                 runs.Foreground = Ui.B(running ? "good" : "dim");
-                ToolTipService.SetToolTip(runs, !p.On ? "Turn it on at the top" : running ? "As in the game: press low for a right click" : "Click this window so it is in front. Still not: CuttingBoard's tray program isn't running");
+                ToolTipService.SetToolTip(runs, !p.On ? "Pick when it runs in Runs" : !zones ? "Turn Zones on at the top" : running ? "The clicks as in the game; the zones run only there" : "Click this window so it is in front. Still not: CuttingBoard's tray program isn't running");
             }
             _status = DispatcherQueue.CreateTimer();
             _status.Interval = TimeSpan.FromMilliseconds(250);
@@ -342,27 +538,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Status();
             if (p.On)
                 Loaded += (_, _) => { if (_reader is not null) Try(p.Name); };
-            last.Margin = new Thickness(8, 0, 0, 0);   // in from the line above them, at both ends
-            runs.Margin = new Thickness(0, 0, 8, 0);
-            var left = PadCard("Hand", p.On ? $"On while {p.Name} is in front" : "Off: the trackpad works as usual in the game", Pad(c), last, runs, ChangeApp(p));
-
-            FrameworkElement Says(string text) => Ui.Text(text, 13, "dim");
-            var right = Ui.Rows(Ui.SettingsCardHeight(titled: true, 3), 16, null);
-            right.Children.Add(Ui.SettingsCard("Fingers",
-                ("Middle finger", null, null, Says("Moves the pointer")),
-                ("Index finger", null, null, Says("Left click")),
-                ("Thumb", null, null, Says("Right click"))));
-            var area = Ui.Dropdown(p.RightClick, 150, Settings.RightClicks, v =>
-            {
-                Change(p, p with { RightClick = v });
-                Open(p.Name);
-            });
-            right.Children.Add(Ui.At(Ui.SettingsCard("In this game",
-                ("Right click", null, null, area),
-                ("Gestures", null, null, Says("Rest")),
-                ("Number pad", null, null, Says("Rests")),
-                ("Zones", null, null, Says("Rest"))), 2));
-            TwoColumns(left, right);
+            var both = new Grid();
+            both.Children.Add(_map);
+            both.Children.Add(c);
+            return (both, last, runs);
         }
 
         private TouchpadReader? _reader;   // a game profile's live fingers
@@ -376,6 +555,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public override void Leave()
         {
+            _running.Stop();
             if (_reader is null)
                 return;
             _status?.Stop();
@@ -403,41 +583,70 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             SettingsPage.TellAgent();
         }
 
-        /// <summary>What a zone of that trigger can do: a slide moves (Slide), the rest run once.</summary>
-        private static IEnumerable<string> ActionsFor(string trigger) =>
-            Settings.GestureActions.Where(a => Settings.IsSlide(a) == (trigger == "Slide"));
+        /// <summary>What zone <paramref name="z"/> with that trigger can do: a slide moves (Slide), a hold keeps keys down, the
+        /// rest run once; Right click too (its trigger is then Press) while no other zone of the profile has it.</summary>
+        private IEnumerable<string> ActionsFor(string trigger, Zone z)
+        {
+            var own = trigger == "Hold" ? new[] { "Custom shortcut" } : trigger == "Press" && Game ? Array.Empty<string>()
+                : Settings.GestureActions.Where(a => Settings.IsSlide(a) == (trigger == "Slide"));
+            bool free = trigger is not ("Slide" or "Hold") && !_zones.Any(o => o != z && o.Action == RightClick);
+            return free ? own.Append(RightClick) : own;
+        }
 
         /// <summary>Each zone a rounded accent area with its number; the selected one stronger, outlined, with corner handles.</summary>
         private void DrawMap()
         {
             _map.Children.Clear();
-            for (int i = 0; i < _zones.Count; i++)
+            // a Right click zone first, under the others: zones may lie over one moved in from before
+            foreach (int i in Enumerable.Range(0, _zones.Count).OrderBy(k => _zones[k].Action != RightClick))
             {
                 Zone z = _zones[i];
-                bool sel = i == _selected;
+                bool sel = i == _selected, hover = i == _hover && !sel, right = z.Action == RightClick;
+                // each zone framed (user 2026-12-15: one grey, no frame, they ran together): a light fill and a 1 px
+                // outline; hovered, both stronger; picked, the accent's outline 1.5 and its handles. A Right click zone is
+                // Windows' area under the others: dashed, nearly clear
                 var r = new Rectangle
                 {
                     Width = Math.Round(z.W * PadW), Height = Math.Round(z.H * PadH), RadiusX = 10, RadiusY = 10,
-                    Fill = Ui.B("accent"), Opacity = sel ? 0.28 : 0.12,
+                    Fill = Ui.B("accent"), Opacity = right ? (sel ? 0.12 : hover ? 0.08 : 0.04) : sel ? 0.24 : hover ? 0.17 : 0.11,
                 };
                 Canvas.SetLeft(r, Math.Round(z.X * PadW));
                 Canvas.SetTop(r, Math.Round(z.Y * PadH));
                 _map.Children.Add(r);
-                if (sel)
+                var o = new Rectangle
                 {
-                    var o = new Rectangle { Width = r.Width, Height = r.Height, RadiusX = 10, RadiusY = 10, Stroke = Ui.B("accent"), StrokeThickness = 1.5 };
-                    Canvas.SetLeft(o, Canvas.GetLeft(r));
-                    Canvas.SetTop(o, Canvas.GetTop(r));
-                    _map.Children.Add(o);
+                    Width = r.Width - 1, Height = r.Height - 1, RadiusX = 10, RadiusY = 10,   // inside the zone, half a pixel in
+                    Stroke = Ui.B(sel ? "accent" : hover ? "dim" : "edge"), StrokeThickness = sel ? 1.5 : 1,
+                };
+                if (right)
+                    o.StrokeDashArray = new Microsoft.UI.Xaml.Media.DoubleCollection { 4, 3 };
+                Canvas.SetLeft(o, Canvas.GetLeft(r) + 0.5);
+                Canvas.SetTop(o, Canvas.GetTop(r) + 0.5);
+                _map.Children.Add(o);
+                // its name in the top left where there is room, Right click with the mouse's icon as it is Windows'; no
+                // number (user 2026-12-15: the numbered circles didn't help), one row 20 high, centred
+                var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Height = 20, IsHitTestVisible = false };
+                double room = r.Width - 10 - 8;
+                if (room >= 30 && r.Height >= 28)
+                {
+                    if (z.Action == RightClick)
+                    {
+                        var ic = Lucide.Icon("mouse-pointer-click", 13, sel ? "text" : "dim");
+                        ic.VerticalAlignment = VerticalAlignment.Center;
+                        head.Children.Add(ic);
+                    }
+                    var n = Ui.Text(z.Name, 12, sel ? "text" : "dim");
+                    n.TextTrimming = TextTrimming.CharacterEllipsis;
+                    n.VerticalAlignment = VerticalAlignment.Center;
+                    n.MaxWidth = room - (z.Action == RightClick ? 19 : 0);
+                    head.Children.Add(n);
                 }
-                var b = Ui.Badge((i + 1).ToString());
-                b.IsHitTestVisible = false;
-                Canvas.SetLeft(b, Canvas.GetLeft(r) + 8);
-                Canvas.SetTop(b, Canvas.GetTop(r) + 8);
-                _map.Children.Add(b);
+                Canvas.SetLeft(head, Canvas.GetLeft(r) + 10);
+                Canvas.SetTop(head, Canvas.GetTop(r) + 6);
+                _map.Children.Add(head);
             }
-            if (_selected < _zones.Count)
-                foreach (var (hx, hy) in Corners(_zones[_selected]))
+            if (Picked is { } held)
+                foreach (var (hx, hy) in Corners(held))
                 {
                     var h = new Rectangle { Width = Handle, Height = Handle, RadiusX = 3, RadiusY = 3, Fill = Ui.B("tile"), Stroke = Ui.B("accent"), StrokeThickness = 1.5 };
                     Canvas.SetLeft(h, hx - Handle / 2);
@@ -451,25 +660,61 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static (double X, double Y)[] Corners(Zone z) =>
             new[] { (z.X * PadW, z.Y * PadH), ((z.X + z.W) * PadW, z.Y * PadH), (z.X * PadW, (z.Y + z.H) * PadH), ((z.X + z.W) * PadW, (z.Y + z.H) * PadH) };
 
+        /// <summary>The editor with nothing to edit: in the card's middle, what to do (not a blank card).</summary>
+        private static Border Empty(string title, string how)
+        {
+            var col = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 24, 0) };
+            var ic = Lucide.Icon("mouse-pointer-click", 24, "dim");
+            ic.HorizontalAlignment = HorizontalAlignment.Center;
+            ic.Margin = new Thickness(0, 0, 0, 4);
+            col.Children.Add(ic);
+            var t = Ui.Text(title, 15, semibold: true);
+            t.HorizontalAlignment = HorizontalAlignment.Center;
+            col.Children.Add(t);
+            var h = Ui.Text(how, 13, "dim");
+            h.TextWrapping = TextWrapping.Wrap;
+            h.TextAlignment = TextAlignment.Center;
+            col.Children.Add(h);
+            var g = new Grid();
+            g.Children.Add(col);
+            return Ui.Card(g);
+        }
+
         private void DrawList()
         {
-            // list: head; a row per zone (badge, name, trigger 44 wide, action 92 wide), 40 apart, scrolling past
+            // list: head; a row per zone (name, trigger 44 wide, action 92 wide), 40 apart, scrolling past
             // four; Add zone fixed under them
             _list.Children.Clear();
             Ui.CardHead(_list, "Zones");
+            if (_zones.Count > 0)
+            {
+                // how many: past four the list scrolls, and this says there are more
+                var count = Ui.Text(_zones.Count.ToString(), 13, "dim");
+                count.HorizontalAlignment = HorizontalAlignment.Right;
+                count.VerticalAlignment = VerticalAlignment.Top;
+                count.Margin = new Thickness(0, 18, 20, 0);
+                _list.Children.Add(count);
+            }
             _rows.Children.Clear();
             for (int i = 0; i < _zones.Count; i++)
             {
                 Zone z = _zones[i];
                 var row = ListRow(i);
-                var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-                name.Children.Add(Ui.Badge((i + 1).ToString()));
+                // its name, as on the map (no number); Right click with the mouse's icon
+                var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                if (z.Action == RightClick)
+                {
+                    var ic = Lucide.Icon("mouse-pointer-click", 14, "dim");
+                    ic.VerticalAlignment = VerticalAlignment.Center;
+                    name.Children.Add(ic);
+                }
                 var n = Ui.Text(z.Name, 13);
+                n.VerticalAlignment = VerticalAlignment.Center;
                 n.TextTrimming = TextTrimming.CharacterEllipsis;
                 name.Children.Add(n);
                 row.Children.Add(Ui.At(name, 0, 1));
                 row.Children.Add(Ui.At(Ui.Text(z.Trigger, 12, "dim"), 0, 3));
-                var a = Ui.Text(z.Action, 12, "dim");
+                var a = Ui.Text(z.Action != "Custom shortcut" ? z.Action : z.Detail.Length > 0 ? z.Detail : "No key yet", 12, "dim");
                 a.TextTrimming = TextTrimming.CharacterEllipsis;
                 row.Children.Add(Ui.At(a, 0, 5));
                 _rows.Children.Add(row);
@@ -484,19 +729,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             add.Children.Add(_addText);
             addRow.Children.Add(Ui.At(add, 0, 1, 5));
             _list.Children.Add(addRow);
-            if (_selected < _rows.Children.Count)
+            if (_selected >= 0 && _selected < _rows.Children.Count)
                 ((FrameworkElement)_rows.Children[_selected]).StartBringIntoView();
 
             _editorHost.Children.Clear();
             if (_zones.Count == 0)
             {
                 // nothing to edit: say how to make one
-                var none = new Grid();
-                Ui.CardHead(none, "No zones", "Drag on the map, or Add zone");
-                _editorHost.Children.Add(Ui.Card(none));
+                _editorHost.Children.Add(Empty("No zones yet", "Drag on the map to draw one, or Add zone."));
                 return;
             }
             _selected = Math.Min(_selected, _zones.Count - 1);
+            if (_selected < 0)
+            {
+                _editorHost.Children.Add(Empty("No zone picked", "Click one on the map or in the list. Drag on an empty part of the map to draw a new one."));
+                return;
+            }
 
             // editor: the selected zone's name as its title, then Name, Trigger, Action, Haptic tap (no icons: 300 wide)
             Zone s = _zones[_selected];
@@ -512,21 +760,46 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 if (e.Key == global::Windows.System.VirtualKey.Enter)
                     _map.Focus(FocusState.Programmatic);
             };
-            var editor = Ui.SettingsCard(s.Name,
+            bool right = s.Action == RightClick;
+            // a Right click zone is pressed, always: its trigger is only shown
+            var trigger = Ui.Dropdown(s.Trigger, 150, right ? new[] { "Press" } : Game ? GameTriggers : TriggerChoices, v =>
+            {
+                s.Trigger = v;
+                if (!ActionsFor(v, s).Contains(s.Action) || s.Action == RightClick)
+                    (s.Action, s.Detail) = (ActionsFor(v, s).First(), v == "Slide" ? new SlideTarget("Normal", true).Format() : "");
+                Show();
+            });
+            if (right)
+                trigger.IsEnabled = false;   // the note under the rows says why
+            // Right click is offered under any trigger but Slide and Hold; picked, the trigger becomes Press
+            IEnumerable<string> actions = ActionsFor(s.Trigger, s).Concat(right ? ActionsFor(Game ? "Tap" : "Press", s).Where(a => a != RightClick) : Array.Empty<string>()).Distinct();
+            var rows = new List<(string, string?, string?, FrameworkElement)>
+            {
                 ("Name", null, null, nameBox),
-                ("Trigger", s.Trigger == "Slide" ? "Doesn't run yet" : null, null, Ui.Dropdown(s.Trigger, 150, TriggerChoices, v =>
-                {
-                    s.Trigger = v;
-                    if (!ActionsFor(v).Contains(s.Action))
-                        (s.Action, s.Detail) = (ActionsFor(v).First(), v == "Slide" ? new SlideTarget("Normal", true).Format() : "");
-                    Show();
-                })),
-                ("Action", null, null, GesturesPage.ActionDropdown(s.Action, s.Detail, $"Zone {s.Name}", ActionsFor(s.Trigger), nothing: false, 150, (a, d) =>
-                {
-                    (s.Action, s.Detail) = (a, d);
-                    Show();
-                })),
-                ("Haptic tap", null, null, Ui.Switch(s.Haptic, v => { s.Haptic = v; Persist(); })));
+                ("Trigger", s.Trigger == "Slide" ? "Doesn't run yet" : null, null, trigger),
+                ("Action", s.Action == "Custom shortcut" && s.Detail.Length == 0 ? "No key yet" : null, null,
+                    GesturesPage.ActionDropdown(s.Action, s.Detail, $"Zone {s.Name}", actions, nothing: false, 150, (a, d) =>
+                    {
+                        if (a == RightClick)
+                            (s.Trigger, s.Haptic) = ("Press", false);
+                        else if (right)
+                            s.Trigger = Game ? "Tap" : "Press";
+                        (s.Action, s.Detail) = (a, d);
+                        Show();
+                    })),
+            };
+            if (!right)   // Windows' click has its own feel
+                rows.Add(("Haptic tap", null, null, Ui.Switch(s.Haptic, v => { s.Haptic = v; Persist(); })));
+            var editor = Ui.SettingsCard(s.Name, rows.ToArray());
+            if (right)
+            {
+                // in the room Haptic tap leaves: what Windows does with it
+                var note = Ui.Text("Windows' own right button" + (Game ? ", in games too." : ".")
+                    + (s.InCorner() ? "" : "\nPresses beside it are left clicks."), 12, "dim");
+                note.VerticalAlignment = VerticalAlignment.Bottom;
+                note.Margin = new Thickness(20, 0, 20, 16);
+                ((Grid)editor.Child).Children.Add(note);
+            }
             // Delete (Vellum zn-delete): a trash button in the head, 12 from the right, 8 down
             var delete = Ui.IconButton("trash-2", "Delete zone");
             delete.HorizontalAlignment = HorizontalAlignment.Right;
@@ -540,14 +813,18 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void MapPressed(object sender, PointerRoutedEventArgs e)
         {
             var p = e.GetCurrentPoint(_map).Position;
+            if (e.GetCurrentPoint(_map).Properties.IsRightButtonPressed)
+                return;   // trying the clicks, not drawing
             _from = p;
             _map.Focus(FocusState.Pointer);
+            _overlapped.Clear();
             int corner = CornerAt(p);
             if (corner >= 0)
             {
-                Zone z = _zones[_selected];
+                Zone z = Picked!;
                 var c = Corners(z)[3 - corner];   // the opposite corner stays put
                 _start = (z.X, z.Y, z.W, z.H);
+                _overlapped.UnionWith(_zones.Where(o => o != z && Cross(z, o)));
                 (_ax, _ay) = c;
                 _drag = Drag.Resize;
             }
@@ -558,17 +835,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     _selected = hit;
                     Show();
                 }
-                Zone z = _zones[hit];
+                Zone z = Picked!;
                 (_ox, _oy, _ow, _oh) = (z.X, z.Y, z.W, z.H);
+                _overlapped.UnionWith(_zones.Where(o => o != z && Cross(z, o)));
                 _drag = Drag.Move;
             }
             else
             {
-                _zones.Add(new Zone { Name = $"Zone {_zones.Count + 1}", Trigger = "Tap", Action = "Show desktop", X = p.X / PadW, Y = p.Y / PadH });
-                _selected = _zones.Count - 1;
                 (_ax, _ay) = (p.X, p.Y);
-                _drag = Drag.Draw;
-                DrawList();
+                _drag = Drag.Pending;   // a zone once it's dragged, none picked if it's only a click
             }
             _map.CapturePointer(e.Pointer);
             e.Handled = true;
@@ -579,6 +854,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var p = e.GetCurrentPoint(_map).Position;
             if (_drag == Drag.None)
             {
+                int hover = CornerAt(p) >= 0 ? _selected : ZoneAt(p) ?? -1;
+                if (hover != _hover)
+                {
+                    _hover = hover;
+                    DrawMap();
+                }
                 // the cursor says what a drag would do
                 int corner = CornerAt(p);
                 _map.Cursor(
@@ -588,7 +869,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     : Microsoft.UI.Input.InputSystemCursorShape.Cross);
                 return;
             }
-            Zone z = _zones[_selected];
+            if (_drag == Drag.Pending)
+            {
+                if (Math.Abs(p.X - _from.X) < DrawFrom && Math.Abs(p.Y - _from.Y) < DrawFrom)
+                    return;
+                _zones.Add(new Zone { Name = $"Zone {_zones.Count + 1}", Trigger = "Tap", Action = Game ? "Custom shortcut" : "Show desktop", X = _ax / PadW, Y = _ay / PadH });
+                _selected = _zones.Count - 1;
+                _hover = -1;
+                _drag = Drag.Draw;
+                DrawList();
+            }
+            Zone z = Picked!;
             var before = (z.X, z.Y, z.W, z.H);
             double x = Math.Clamp(p.X, 0, PadW), y = Math.Clamp(p.Y, 0, PadH);
             if (_drag == Drag.Move)
@@ -650,7 +941,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             if (_drag == Drag.None)
                 return;
-            if (_selected < _zones.Count)
+            if (_drag == Drag.Pending)
+            {
+                // a click on empty space: none picked
+                _drag = Drag.None;
+                _selected = -1;
+                Show();
+                return;
+            }
+            if (_selected >= 0 && _selected < _zones.Count)
             {
                 Zone z = _zones[_selected];
                 if (z.W * PadW < MinSize || z.H * PadH < MinSize)
@@ -666,7 +965,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         if (_drag == Drag.Draw)
                         {
                             _zones.RemoveAt(_selected);
-                            _selected = Math.Max(0, _zones.Count - 1);
+                            _selected = -1;
                         }
                         else
                             (z.X, z.Y, z.W, z.H) = _drag == Drag.Resize ? _start : small;
@@ -674,6 +973,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
             }
             _drag = Drag.None;
+            _overlapped.Clear();
             Show();
         }
 
@@ -681,37 +981,40 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private bool Overlaps(int i)
         {
             Zone a = _zones[i];
+            return _zones.Any(b => b != a && !_overlapped.Contains(b) && Cross(a, b));
+        }
+
+        private static bool Cross(Zone a, Zone b)
+        {
             const double e = 0.0005;
-            for (int j = 0; j < _zones.Count; j++)
-            {
-                Zone b = _zones[j];
-                if (j != i && a.X < b.X + b.W - e && b.X < a.X + a.W - e && a.Y < b.Y + b.H - e && b.Y < a.Y + a.H - e)
-                    return true;
-            }
-            return false;
+            return a.X < b.X + b.W - e && b.X < a.X + a.W - e && a.Y < b.Y + b.H - e && b.Y < a.Y + a.H - e;
         }
 
         /// <summary>The selected zone's corner under the point (0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right), or -1.</summary>
         private int CornerAt(Windows.Foundation.Point p)
         {
-            if (_selected >= _zones.Count)
+            if (Picked is not { } z)
                 return -1;
-            var c = Corners(_zones[_selected]);
+            var c = Corners(z);
             for (int i = 0; i < 4; i++)
                 if (Math.Abs(p.X - c[i].X) <= Handle && Math.Abs(p.Y - c[i].Y) <= Handle)
                     return i;
             return -1;
         }
 
-        /// <summary>The zone under the point, the selected one first, then the last drawn.</summary>
+        /// <summary>The zone under the point, the selected one first, then the last drawn; a Right click zone last.</summary>
         private int? ZoneAt(Windows.Foundation.Point p)
         {
             bool In(Zone z) => p.X >= z.X * PadW && p.X <= (z.X + z.W) * PadW && p.Y >= z.Y * PadH && p.Y <= (z.Y + z.H) * PadH;
-            if (_selected < _zones.Count && In(_zones[_selected]))
-                return _selected;
-            for (int i = _zones.Count - 1; i >= 0; i--)
-                if (In(_zones[i]))
-                    return i;
+            // as drawn: the zones over a Right click zone before it, so one inside it can still be picked
+            foreach (bool under in new[] { false, true })
+            {
+                if (_selected >= 0 && _selected < _zones.Count && (_zones[_selected].Action == RightClick) == under && In(_zones[_selected]))
+                    return _selected;
+                for (int i = _zones.Count - 1; i >= 0; i--)
+                    if ((_zones[i].Action == RightClick) == under && In(_zones[i]))
+                        return i;
+            }
             return null;
         }
 
@@ -720,7 +1023,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>Removes the selected zone; the one before it (or the first) is selected next.</summary>
         private void DeleteSelected()
         {
-            if (_selected >= _zones.Count)
+            if (_selected < 0 || _selected >= _zones.Count)
                 return;
             _zones.RemoveAt(_selected);
             _selected = Math.Max(0, _selected - 1);
@@ -734,9 +1037,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             row.Height = 36;
             row.Margin = new Thickness(8, 0, 8, 0);
             row.CornerRadius = new CornerRadius(7);
-            row.Background = Ui.B(index == _selected ? "selection" : "tile");
-            row.PointerEntered += (_, _) => { if (index != _selected) row.Background = Ui.B("selection"); };
-            row.PointerExited += (_, _) => { if (index != _selected) row.Background = Ui.B("tile"); };
+            bool sel = index == _selected && index < _zones.Count;   // Add zone is never the picked one
+            row.Background = Ui.B(sel ? "selection" : "tile");
+            row.PointerEntered += (_, _) => { if (!sel) row.Background = Ui.B("selection"); };
+            row.PointerExited += (_, _) => { if (!sel) row.Background = Ui.B("tile"); };
             row.Tapped += (_, _) =>
             {
                 Pick(index);
@@ -758,7 +1062,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (index == _zones.Count)
             {
                 // the first free place for a 20 % zone, scanning from the middle outwards; none: nothing is added
-                var z = new Zone { Name = $"Zone {index + 1}", Trigger = "Tap", Action = "Show desktop", W = 0.2, H = 0.2 };
+                var z = new Zone { Name = $"Zone {index + 1}", Trigger = "Tap", Action = Game ? "Custom shortcut" : "Show desktop", W = 0.2, H = 0.2 };
                 _zones.Add(z);
                 bool placed = false;
                 var spots = new List<(double X, double Y)>();

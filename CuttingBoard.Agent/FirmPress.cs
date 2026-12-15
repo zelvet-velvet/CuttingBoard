@@ -43,7 +43,7 @@ internal static unsafe class FirmPress
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
         WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
-    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9, ProfileTimer = 10;
     private const uint TimeStaysMs = 900;   // a slide's pill, after the fingers lift (or until the pointer moves)
     // no frame for this long: the fingers are gone, though the trackpad never said so
     private const uint GestureLiftMs = 150;
@@ -400,6 +400,11 @@ internal static unsafe class FirmPress
         DesktopLoop.Read();
         Gestures.Read();
         Zones.Read();
+        Profiles.Read(ProfileChanged);
+        if (Profiles.Watching)
+            Native.SetTimer(s_hwnd, ProfileTimer, 250, IntPtr.Zero);
+        else
+            Native.KillTimer(s_hwnd, ProfileTimer);
         if (!s_padAllowed && NumberPad.IsOn)
             SetPad(false);
         Hook();
@@ -411,6 +416,8 @@ internal static unsafe class FirmPress
     {
         bool on = s_firmOn || s_pressDraw || Zones.NeedsHook || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
         bool touches = on || DesktopLoop.On || Gestures.On;
+        if (Profiles.Game)
+            on = touches = false;   // the game gets Windows' own clicks and touches
         if (touches && !s_touching)
             s_touching = TouchReader.Start(s_hwnd);
         if (on && s_hook == IntPtr.Zero)
@@ -430,6 +437,34 @@ internal static unsafe class FirmPress
             TouchReader.Stop();
             s_touching = false;
         }
+    }
+
+    /// <summary>Another profile runs: its zones; in a game everything here lets go, and listens again after.</summary>
+    private static void ProfileChanged()
+    {
+        Zones.Use();
+        if (Profiles.Game)
+        {
+            if (Slide.On)
+                EndSlide();
+            if (NumberPad.IsOn)
+                SetPad(false);
+            // nothing of a press or gesture under way may come out in the game as a late click
+            foreach (nuint timer in new[] { HoldTimer, PadHoldTimer, KeyTimer, RepeatTimer, GestureTimer, DownTimer })
+                Native.KillTimer(s_hwnd, timer);
+            Gestures.Drop();
+            // a press held back: the whole click now, as its release may pass before a replayed press would; one being
+            // sent: let go after it. No button stays down in the game.
+            if (s_state == State.Holding)
+            {
+                s_state = State.Idle;
+                Click(down: true, up: true);
+            }
+            else if (s_replayPending)
+                Send(s_replayRight, down: false, up: true);
+            s_touchingNow = s_button = false;
+        }
+        Hook();
     }
 
     private static bool s_touching;
@@ -503,6 +538,9 @@ internal static unsafe class FirmPress
                     if (!Slide.On)
                         Listen.HideTime();
                     return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)ProfileTimer:
+                    Profiles.Check();
+                    return 0;
                 case Native.WM_TIMER when wParam == (IntPtr)DownTimer:
                     CheckDown();
                     return 0;
@@ -543,7 +581,7 @@ internal static unsafe class FirmPress
                     Click(down: true, up: true);
                     return 0;
                 case WmPadToggle:
-                    if (s_padAllowed || NumberPad.IsOn)
+                    if ((s_padAllowed || NumberPad.IsOn) && !Profiles.Game)
                         SetPad(!NumberPad.IsOn);
                     return 0;
                 case WmHoldLetGo:

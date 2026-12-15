@@ -330,7 +330,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static void Show(FrameworkElement from, string gesture, AppTarget? now, Action<AppTarget> picked) =>
             TapBackPanel.ShowPanel(from, W, 598, f => new OpenAppPanel(f, gesture, now, picked));
 
-        private OpenAppPanel(Flyout flyout, string gesture, AppTarget? now, Action<AppTarget> picked)
+        /// <summary>The same list to pick a profile's app: no arguments, and a pick closes it.</summary>
+        public static void ShowProfile(FrameworkElement from, bool game, Action<AppTarget> picked) =>
+            TapBackPanel.ShowPanel(from, W, 48 + 44 + ListH + 16, f => new OpenAppPanel(f, "", null, t =>
+            {
+                if (!t.IsApp)
+                    return;
+                f.Hide();
+                picked(t);
+            }, profile: game ? "Start the game first: pick the game itself under Open now, not its launcher" : "The profile runs while this app is in front"));
+
+        private OpenAppPanel(Flyout flyout, string gesture, AppTarget? now, Action<AppTarget> picked, string? profile = null)
         {
             Width = W;
             _target = now;
@@ -341,10 +351,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var head = new Grid();
-            var title = Ui.Text("Open app", 15, bold: true);
+            var title = Ui.Text(profile is null ? "Open app" : "Choose an app", 15, bold: true);
             title.VerticalAlignment = VerticalAlignment.Top;
             head.Children.Add(title);
-            var sub = Ui.Text($"What {gesture} opens", 13, "dim");
+            var sub = Ui.Text(profile ?? $"What {gesture} opens", 13, "dim");
             sub.VerticalAlignment = VerticalAlignment.Top;
             sub.Margin = new Thickness(0, 22, 100, 0);
             sub.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -379,7 +389,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Child = _scroll,
             };
             Children.Add(Ui.At(list, 2));
-            Children.Add(Ui.At(_appRows, 3));
+            if (profile is null)
+                Children.Add(Ui.At(_appRows, 3));
             _rows.Children.Add(Header("Loading the apps…"));
             ShowAppRows();
             _ = Load();

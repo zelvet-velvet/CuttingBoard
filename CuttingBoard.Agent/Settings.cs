@@ -28,6 +28,7 @@ internal static class Settings
         NumberPadDone = "NumberPad.Done", NumberPadHoldTaps = "NumberPad.HoldPattern", NumberPadHoldSaved = "NumberPad.HoldSaved",
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
         NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap", ZonesOn = "Zones.On",
+        GameProfiles = "GameProfiles", ProfileList = "Profiles", ProfileTry = "Profiles.Try",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
@@ -37,6 +38,37 @@ internal static class Settings
 
     /// <summary>Loop desktops jumps with Windows' slide (default) or at once.</summary>
     public static bool LoopDesktopsInstant => Get(LoopDesktopsMode, "Slide") == "Instant";
+
+    /// <summary>
+    /// A profile of the Zones page: what the trackpad does while its app is in front (Default, no profile: everywhere
+    /// else). <see cref="Id"/>: a Store app's id, or a program (matched by its file's name). A usual one has zones of its
+    /// own; a <see cref="Game"/> one has none: CuttingBoard rests and the clicks are Windows' own, a press in
+    /// <see cref="RightClick"/> the right button. <see cref="On"/>: a game one can be turned off and kept.
+    /// </summary>
+    public sealed record Profile(string Name, string Id, bool Game, string RightClick, bool On = true)
+    {
+        /// <summary>The right-click area's height in percent of the trackpad (0: as set in Windows).</summary>
+        public int RightClickHeight => RightClick switch { "Bottom half" => 50, "As in Windows" => 0, _ => 40 };
+    }
+
+    public static readonly string[] RightClicks = { "Bottom 40 %", "Bottom half", "As in Windows" };
+
+    /// <summary>The profiles, game ones only while Settings › Features › Game profiles is on.</summary>
+    public static List<Profile> Profiles => AllProfiles.FindAll(p => !p.Game || GetBool(GameProfiles, false));
+
+    public static List<Profile> AllProfiles
+    {
+        get
+        {
+            var list = new List<Profile>();
+            foreach (string one in Get(ProfileList, "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                if (one.Split(',') is { Length: 4 or 5 } p && p[0].Length > 0 && p[1].Length > 0)
+                    list.Add(new Profile(Uri.UnescapeDataString(p[0]), Uri.UnescapeDataString(p[1]), p[2] == "1", Uri.UnescapeDataString(p[3]), p.Length < 5 || p[4] == "1"));
+            return list;
+        }
+        set => Set(ProfileList, string.Join(';', value.ConvertAll(p =>
+            $"{Uri.EscapeDataString(p.Name)},{Uri.EscapeDataString(p.Id)},{(p.Game ? 1 : 0)},{Uri.EscapeDataString(p.RightClick)},{(p.On ? 1 : 0)}")));
+    }
 
     /// <summary>How hard a firm press is (pressure 0-255), set on the Click page's Try it: 130-220, below that hard
     /// normal clicks set it off, above it it's hard to reach (Phase 2: clicks peaked 65-128, hard presses 199-238).</summary>
@@ -358,8 +390,9 @@ internal static class Settings
     public static string NumberPadBetweenNow => Pick(NumberPadBetween, NumberPadBetweens);
 
     /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does, with the
-    /// action's detail (the keys of a custom shortcut, the app, the command) as for a gesture.</summary>
-    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H, string Detail = "");
+    /// action's detail (the keys of a custom shortcut, the app, the command) as for a gesture, and the profile it is of
+    /// ("" Default).</summary>
+    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H, string Detail = "", string Profile = "");
 
     private static readonly object s_lock = new();
     private static Dictionary<string, string> s_values = new(StringComparer.OrdinalIgnoreCase);
@@ -537,18 +570,19 @@ internal static class Settings
         }
     }
 
-    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H|Detail ('|' can't be typed into a name: it's dropped when saving;
+    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H|Detail|Profile, the last only outside Default ('|' can't be typed into a name: it's dropped when saving;
     // the detail is escaped, so it keeps its own; before Phase 6 there was no detail)
     private static Zone? ParseZone(string value)
     {
         string[] p = value.Split('|');
-        if (p.Length is not (8 or 9))
+        if (p.Length is not (8 or 9 or 10))
             return null;
         var n = new double[4];
         for (int i = 0; i < 4; i++)
             if (!double.TryParse(p[4 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]) || n[i] < 0 || n[i] > 1)
                 return null;
-        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3], p.Length == 9 ? Uri.UnescapeDataString(p[8]) : "");
+        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3], p.Length >= 9 ? Uri.UnescapeDataString(p[8]) : "",
+            p.Length == 10 ? Uri.UnescapeDataString(p[9]) : "");
     }
 
     private static string Clean(string s) => s.Replace("|", "").Replace("\r", "").Replace("\n", "");
@@ -559,7 +593,7 @@ internal static class Settings
     private static void Save()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H|Detail (fractions of the surface)");
+        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H|Detail|Profile (fractions of the surface)");
         var keys = new List<string>(s_values.Keys);
         keys.Sort(StringComparer.OrdinalIgnoreCase);
         foreach (string key in keys)
@@ -571,7 +605,8 @@ internal static class Settings
             foreach (Zone z in s_zones)
                 sb.Append(ZoneKey).Append('=').Append(Clean(z.Name)).Append('|').Append(Clean(z.Trigger)).Append('|')
                   .Append(Clean(z.Action)).Append('|').Append(z.Haptic ? '1' : '0').Append('|').Append(Num(z.X)).Append('|')
-                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').Append(Num(z.H)).Append('|').AppendLine(Uri.EscapeDataString(z.Detail));
+                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').Append(Num(z.H)).Append('|').Append(Uri.EscapeDataString(z.Detail))
+                  .AppendLine(z.Profile.Length > 0 ? "|" + Uri.EscapeDataString(z.Profile) : "");
         }
         foreach (Gesture g in s_gestures)
             sb.Append(GestureKey).Append('=').AppendLine(g.Format());

@@ -254,7 +254,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             Feature(2, "Loop desktops", "repeat", loops ? "Last one goes to the first" : "Off: Windows' swipe differs", "gestures-windows", loop,
                 loops ? null : "Needs 4-finger left / right set to Switch desktops in Windows");
-            int zones = Settings.HasZones ? Settings.Zones.Count(z => z.Trigger != "Slide") : 0;
+            int zones = Settings.HasZones ? Settings.Zones.Count(z => z.Trigger != "Slide" && z.Profile.Length == 0) : 0;
             Feature(3, "Zones", "layout-grid", zones == 0 ? "None set yet" : zones == 1 ? "1 zone runs its action" : $"{zones} zones run their actions", "zones", OnOff(Settings.ZonesOn));
             return Ui.Card(g);
 

@@ -19,7 +19,8 @@ internal static class Zones
     private const long TapMs = 250;
     private const float TapMove = 0.035f;
 
-    private static Settings.Zone[] s_zones = Array.Empty<Settings.Zone>();
+    private static Settings.Zone[] s_all = Array.Empty<Settings.Zone>();     // every profile's
+    private static Settings.Zone[] s_zones = Array.Empty<Settings.Zone>();   // the running profile's
     private static bool s_on;
 
     // the tap being watched: where and when its finger landed, the zone it landed in (-1: none, or not a tap any more)
@@ -35,10 +36,17 @@ internal static class Zones
     public static void Read()
     {
         s_on = Enabled && Settings.HasZones;
-        s_zones = s_on
+        s_all = s_on
             ? Settings.Zones.Select(z => Settings.Upgraded(z.Action, z.Detail) is var (a, d) ? z with { Action = a, Detail = d } : z)
                 .Where(z => z.Action.Length > 0 && z.Trigger != Slide).ToArray()
             : Array.Empty<Settings.Zone>();
+        Use();
+    }
+
+    /// <summary>The zones of the profile that runs now (Profiles).</summary>
+    public static void Use()
+    {
+        s_zones = Array.FindAll(s_all, z => z.Profile == Profiles.Now);
         s_tapZone = -1;
     }
 
@@ -46,7 +54,7 @@ internal static class Zones
     public static bool On => s_zones.Length > 0 && !Gestures.Paused && !NumberPad.IsOn;
 
     /// <summary>Some zone is pressed (a click or a firm press): the mouse hook must see the clicks.</summary>
-    public static bool NeedsHook => s_zones.Length > 0;
+    public static bool NeedsHook => s_all.Length > 0;
 
     /// <summary>The zone of that trigger under one finger at (x, y), or -1.</summary>
     public static int At(Touch t, string trigger)

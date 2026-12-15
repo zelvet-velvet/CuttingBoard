@@ -93,6 +93,7 @@ internal static unsafe class Program
             Native.DispatchMessage(&msg);
         }
 
+        Profiles.Leave();   // quit while a game is in front: the right-click zone back
         s_tray.Remove();
         return 0;
     }

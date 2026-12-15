@@ -28,7 +28,7 @@ internal static class Settings
         NumberPadDone = "NumberPad.Done", NumberPadHoldTaps = "NumberPad.HoldPattern", NumberPadHoldSaved = "NumberPad.HoldSaved",
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
         NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap", ZonesOn = "Zones.On",
-        GameProfiles = "GameProfiles", ProfileList = "Profiles", ProfileTry = "Profiles.Try",
+        GameProfiles = "GameProfiles", ProfileList = "Profiles", ProfileTry = "Profiles.Try", ProfileBase = "Profiles.Base", ThumbRightClick = "ThumbRightClick", ThumbRightClickArea = "ThumbRightClick.Area",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
@@ -40,18 +40,102 @@ internal static class Settings
     public static bool LoopDesktopsInstant => Get(LoopDesktopsMode, "Slide") == "Instant";
 
     /// <summary>
-    /// A profile of the Zones page: what the trackpad does while its app is in front (Default, no profile: everywhere
-    /// else). <see cref="Id"/>: a Store app's id, or a program (matched by its file's name). A usual one has zones of its
-    /// own; a <see cref="Game"/> one has none: CuttingBoard rests and the clicks are Windows' own, a press in
-    /// <see cref="RightClick"/> the right button. <see cref="On"/>: a game one can be turned off and kept.
+    /// A profile of the Zones page: what the trackpad does while its app is in front. <see cref="Id"/>: a Store app's id,
+    /// or a program (matched by its file's name); empty: a normal profile, which runs everywhere else once picked
+    /// (<see cref="BaseProfile"/>; Default, no profile, until one is). A usual one has zones of its
+    /// own; in a <see cref="Game"/> one CuttingBoard rests but for its zones (GameZones), and the clicks are Windows' own.
+    /// <see cref="RightClick"/>: from before Right click was a zone's action (<see cref="MoveRightClicks"/>), now "As in
+    /// Windows". <see cref="On"/>: a game one can be turned off and kept.
     /// </summary>
     public sealed record Profile(string Name, string Id, bool Game, string RightClick, bool On = true)
     {
-        /// <summary>The right-click area's height in percent of the trackpad (0: as set in Windows).</summary>
-        public int RightClickHeight => RightClick switch { "Bottom half" => 50, "As in Windows" => 0, _ => 40 };
+        /// <summary>No app turns it on: it runs everywhere else, when picked.</summary>
+        public bool Normal => Id.Length == 0 && !Game;
+
+        public RightArea Area => RightArea.Parse(RightClick);
     }
 
-    public static readonly string[] RightClicks = { "Bottom 40 %", "Bottom half", "As in Windows" };
+    /// <summary>
+    /// The right-click area in percent of the trackpad; <see cref="Own"/> false: as set in Windows. Windows has its area only
+    /// from the bottom right corner, so it gets one that reaches over this (<see cref="BoxW"/>, <see cref="BoxH"/>), and the
+    /// agent makes left clicks of the presses <see cref="Beside"/> it (FirmPress).
+    /// </summary>
+    public readonly record struct RightArea(int X, int Y, int W, int H)
+    {
+        public const int Min = 5;
+        public static readonly RightArea Default = new(0, 60, 100, 40), Windows = new(0, 0, 0, 0);
+
+        public bool Own => W > 0 && H > 0;
+        public int BoxW => 100 - X;
+        public int BoxH => 100 - Y;
+        /// <summary>In Windows' corner: nothing is beside it, every click is Windows' own.</summary>
+        public bool InCorner => X + W >= 100 && Y + H >= 100;
+
+        /// <summary>At this place (0-1) Windows makes a right click, but it isn't in the area.</summary>
+        public bool Beside(double x, double y) =>
+            Own && !InCorner && x * 100 >= X && y * 100 >= Y && (x * 100 > X + W || y * 100 > Y + H);
+
+        public string Format() => $"{X} {Y} {W} {H}";
+
+        public static RightArea Of(int x, int y, int w, int h)
+        {
+            (w, h) = (Math.Clamp(w, Min, 100), Math.Clamp(h, Min, 100));
+            return new(Math.Clamp(x, 0, 100 - w), Math.Clamp(y, 0, 100 - h), w, h);
+        }
+
+        public static RightArea Parse(string text)
+        {
+            int[] n = Array.ConvertAll(text.Split(' '), v => int.TryParse(v, out int i) ? i : -1);
+            if (text == "As in Windows" || (n.Length is 2 or 4 && n[^1] == 0))
+                return Windows;
+            if (Array.IndexOf(n, -1) >= 0 || n.Length is not (2 or 4))
+                return text == "Bottom half" ? new(0, 50, 100, 50) : Default;   // the choices it had at first
+            return n.Length == 4 ? Of(n[0], n[1], n[2], n[3]) : Of(100 - n[0], 100 - n[1], n[0], n[1]);
+        }
+    }
+
+    /// <summary>A zone's action that is no action of CuttingBoard's: Windows' own right-click zone is set to it while its
+    /// profile runs (Profiles), so a press there is the trackpad's right button, in a game too. Pressed, one a profile.</summary>
+    public const string RightClickAction = "Right click";
+
+    /// <summary>A Right click zone as Windows' area, in percent.</summary>
+    public static RightArea AreaOf(Zone z) =>
+        RightArea.Of((int)Math.Round(z.X * 100), (int)Math.Round(z.Y * 100), (int)Math.Round(z.W * 100), (int)Math.Round(z.H * 100));
+
+    /// <summary>
+    /// Before Right click was a zone's action, Default had a Thumb right click switch with its area, and a game profile its
+    /// area: each becomes a Right click zone of its profile (where it has none), once.
+    /// </summary>
+    public static void MoveRightClicks()
+    {
+        var zones = Zones.ToList();
+        bool changed = false;
+        void To(string profile, RightArea a)
+        {
+            if (!a.Own || zones.Any(z => z.Profile == profile && z.Action == RightClickAction))
+                return;
+            zones.Add(new Zone(RightClickAction, "Press", RightClickAction, false, a.X / 100.0, a.Y / 100.0, a.W / 100.0, a.H / 100.0, "", profile));
+            changed = true;
+        }
+        if (GetBool(ThumbRightClick, false))
+            To("", RightArea.Parse(Get(ThumbRightClickArea, "")));
+        var all = AllProfiles;
+        foreach (Profile p in all.Where(p => p.Game && p.Area.Own))
+            To(p.Name, p.Area);
+        if (changed)
+            SetZones(zones);
+        if (GetBool(ThumbRightClick, false))
+            SetBool(ThumbRightClick, false);
+        if (all.Any(p => p.RightClick != "As in Windows"))
+            AllProfiles = all.ConvertAll(p => p with { RightClick = "As in Windows" });
+    }
+
+    /// <summary>The normal profile picked to run everywhere no app's profile does ("" Default; one deleted meanwhile: Default).</summary>
+    public static string BaseProfile =>
+        Get(ProfileBase, "") is var b && AllProfiles.Exists(p => p.Name == b && p.Normal) ? b : "";
+
+    /// <summary>The agent keeps the name of the profile that runs here (empty: Default), for the Zones page to show.</summary>
+    public static readonly string ProfileNowPath = Path.Combine(Folder, "profile-now.txt");
 
     /// <summary>The profiles, game ones only while Settings › Features › Game profiles is on.</summary>
     public static List<Profile> Profiles => AllProfiles.FindAll(p => !p.Game || GetBool(GameProfiles, false));
@@ -62,7 +146,7 @@ internal static class Settings
         {
             var list = new List<Profile>();
             foreach (string one in Get(ProfileList, "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-                if (one.Split(',') is { Length: 4 or 5 } p && p[0].Length > 0 && p[1].Length > 0)
+                if (one.Split(',') is { Length: 4 or 5 } p && p[0].Length > 0)
                     list.Add(new Profile(Uri.UnescapeDataString(p[0]), Uri.UnescapeDataString(p[1]), p[2] == "1", Uri.UnescapeDataString(p[3]), p.Length < 5 || p[4] == "1"));
             return list;
         }

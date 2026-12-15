@@ -145,6 +145,10 @@ internal static unsafe partial class Native
         public INPUTUNION u;
     }
 
+    /// <summary>A virtual key's scan code (type 0): many games read that, not the key.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+    public static partial uint MapVirtualKey(uint code, uint type);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial uint SendInput(uint count, INPUT* inputs, int size);
 

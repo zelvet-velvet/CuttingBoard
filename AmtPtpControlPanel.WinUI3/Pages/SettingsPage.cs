@@ -243,7 +243,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         /// <summary>Game profiles: off, the Zones page's profiles are for apps only (many people don't play on a trackpad).</summary>
         private static Border GameCard() => Ui.SettingsCard(null,
-            ("Game profiles", "Play with the trackpad as your mouse: pick a game under Profile on the Zones page", "play",
+            ("Game profiles", "Play with the trackpad as your mouse: an app's profile on the Zones page can run as a game", "play",
                 Ui.Switch(Settings.GetBool(Settings.GameProfiles, false), on =>
                 {
                     Settings.SetBool(Settings.GameProfiles, on);

@@ -12,12 +12,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// map: drag empty space to draw a zone, drag a zone to move it, drag a corner of the selected one to resize it;
     /// with Snap to edges on, an edge within 12 px of the surface's edge goes onto it. Zones may touch but never
     /// overlap: a moved zone slides along the one it meets, a resized or new one stops where it would overlap.
+    /// The agent runs them (Phase 6): one finger tapping, clicking or pressing firmly in a zone runs its action; Zones in
+    /// the header (and on the Overview) turns them all off. Slide zones don't run yet.
     /// </summary>
     public sealed class ZonesPage : PageBase
     {
         private sealed class Zone
         {
-            public string Name = "", Trigger = "", Action = "";
+            public string Name = "", Trigger = "", Action = "", Detail = "";
             public double X, Y, W, H;   // fractions of the surface
             public bool Haptic = true;
         }
@@ -29,8 +31,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             new() { Name = "Desktop", Trigger = "Tap", Action = "Show desktop", X = 0, Y = 0, W = 0.18, H = 0.25 },
             new() { Name = "Numbers", Trigger = "Press", Action = "Number pad", X = 0.82, Y = 0, W = 0.18, H = 0.25 },
-            new() { Name = "Volume", Trigger = "Slide", Action = "Volume", X = 0.9, Y = 0.32, W = 0.1, H = 0.36 },
-            new() { Name = "Zone 4", Trigger = "Slide", Action = "Switch tabs", X = 0.25, Y = 0.86, W = 0.5, H = 0.14 },
+            new() { Name = "Volume", Trigger = "Slide", Action = Settings.VolumeSlide, X = 0.9, Y = 0.32, W = 0.1, H = 0.36 },
+            new() { Name = "Zone 4", Trigger = "Tap", Action = "Task View", X = 0.25, Y = 0.86, W = 0.5, H = 0.14 },
         };
         private readonly MapCanvas _map = new();
         private readonly StackPanel _rows = new() { Spacing = 4 };
@@ -58,10 +60,27 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 _zones.Clear();
                 foreach (Settings.Zone z in Settings.Zones)
-                    _zones.Add(new Zone { Name = z.Name, Trigger = z.Trigger, Action = z.Action, Haptic = z.Haptic, X = z.X, Y = z.Y, W = z.W, H = z.H });
+                {
+                    var (action, detail) = Settings.Upgraded(z.Action, z.Detail);
+                    if (!ActionsFor(z.Trigger).Contains(action))   // from the page's old list ("Volume", "Switch tabs"): the first it can do
+                        (action, detail) = (ActionsFor(z.Trigger).First(), z.Trigger == "Slide" ? new SlideTarget("Normal", true).Format() : "");
+                    _zones.Add(new Zone { Name = z.Name, Trigger = z.Trigger, Action = action, Detail = detail, Haptic = z.Haptic, X = z.X, Y = z.Y, W = z.W, H = z.H });
+                }
                 _selected = Math.Min(_selected, Math.Max(0, _zones.Count - 1));
             }
             _snap = Settings.GetBool(Settings.ZonesSnap, true);
+            // all zones on or off (the same switch as the Overview's)
+            var all = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Height = 32 };
+            all.Children.Add(Ui.Text("Zones", 13));
+            var allSw = Ui.Switch(Settings.GetBool(Settings.ZonesOn, false), on =>
+            {
+                Settings.SetBool(Settings.ZonesOn, on);
+                SettingsPage.TellAgent();
+            });
+            allSw.VerticalAlignment = VerticalAlignment.Center;
+            ToolTipService.SetToolTip(allSw, "Off: the whole trackpad clicks and taps as usual");
+            all.Children.Add(allSw);
+            HeaderRight.Children.Add(all);
             var how = Ui.Text("Drag to draw a zone, drag a corner to resize", 13, "dim");
             var snap = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Height = 32 };
             snap.Children.Add(Ui.Text("Snap to edges", 13));
@@ -111,12 +130,18 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Persist();
         }
 
-        /// <summary>The zones into the shared settings file (written only when they changed; the agent uses them in Phase 5).</summary>
+        /// <summary>The zones into the shared settings file (written only when they changed), and the agent told.</summary>
         private void Persist()
         {
-            if (_built)
-                Settings.SetZones(_zones.Select(z => new Settings.Zone(z.Name, z.Trigger, z.Action, z.Haptic, z.X, z.Y, z.W, z.H)));
+            if (!_built)
+                return;
+            Settings.SetZones(_zones.Select(z => new Settings.Zone(z.Name, z.Trigger, z.Action, z.Haptic, z.X, z.Y, z.W, z.H, z.Detail)));
+            SettingsPage.TellAgent();
         }
+
+        /// <summary>What a zone of that trigger can do: a slide moves (Slide), the rest run once.</summary>
+        private static IEnumerable<string> ActionsFor(string trigger) =>
+            Settings.GestureActions.Where(a => Settings.IsSlide(a) == (trigger == "Slide"));
 
         /// <summary>Each zone a rounded accent area with its number; the selected one stronger, outlined, with corner handles.</summary>
         private void DrawMap()
@@ -225,8 +250,18 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             };
             var editor = Ui.SettingsCard(s.Name,
                 ("Name", null, null, nameBox),
-                ("Trigger", null, null, Ui.Dropdown(s.Trigger, 150, TriggerChoices, v => { s.Trigger = v; Show(); })),
-                ("Action", null, null, Ui.Dropdown(s.Action, 150, GesturesPage.Actions, v => { s.Action = v; Show(); })),
+                ("Trigger", s.Trigger == "Slide" ? "Doesn't run yet" : null, null, Ui.Dropdown(s.Trigger, 150, TriggerChoices, v =>
+                {
+                    s.Trigger = v;
+                    if (!ActionsFor(v).Contains(s.Action))
+                        (s.Action, s.Detail) = (ActionsFor(v).First(), v == "Slide" ? new SlideTarget("Normal", true).Format() : "");
+                    Show();
+                })),
+                ("Action", null, null, GesturesPage.ActionDropdown(s.Action, s.Detail, $"Zone {s.Name}", ActionsFor(s.Trigger), nothing: false, 150, (a, d) =>
+                {
+                    (s.Action, s.Detail) = (a, d);
+                    Show();
+                })),
                 ("Haptic tap", null, null, Ui.Switch(s.Haptic, v => { s.Haptic = v; Persist(); })));
             // Delete (Vellum zn-delete): a trash button in the head, 12 from the right, 8 down
             var delete = Ui.IconButton("trash-2", "Delete zone");

@@ -16,7 +16,8 @@ internal sealed record TapMoment(string Id, string Name, string Title, bool Firs
         Ready = new("ready", "Ready to draw", "Ready to draw", false, "Tick"),
         No = new("no", "Not recognised", "Not recognised", false, "Buzz"),
         Step = new("step", "Each step", "Each step of a slide", true, "Tick"),
-        End = new("end", "At the end", "A slide reaches its end", false, "Thud");
+        End = new("end", "At the end", "A slide reaches its end", false, "Thud"),
+        Zone = new("zone", "A zone runs", "A zone runs", true, "Single");   // and the zone's own Haptic tap is on
 
     private const string AllKey = "TapBack.On";
 

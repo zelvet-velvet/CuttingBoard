@@ -59,10 +59,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// 16 from the edges (null strip: the pad goes down to 20 from the bottom).
         /// </summary>
         public static Border PadCard(string title, string sub, UIElement pad, FrameworkElement? left, FrameworkElement? right,
-                                     FrameworkElement? headRight = null, bool divider = true)
+                                     FrameworkElement? headRight = null, bool divider = true, bool warn = false)
         {
             var g = Ui.Rows(68, null, left is null && right is null ? 20 : divider ? 65 : 68);
             Ui.CardHead(g, title, sub);
+            if (warn)   // the line under the title says something is wrong
+                ((TextBlock)g.Children[1]).Foreground = Ui.B("warn");
             if (headRight is not null)
             {
                 headRight.HorizontalAlignment = HorizontalAlignment.Right;

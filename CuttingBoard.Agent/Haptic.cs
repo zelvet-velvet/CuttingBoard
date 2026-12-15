@@ -47,19 +47,23 @@ internal static unsafe partial class Haptic
         }
     }
 
-    /// <summary>Plays the pattern when the user wants it, on its own thread (taps are tens of ms apart).</summary>
-    public static void TapIfWanted()
+    /// <summary>Plays a moment's pattern (the Tap back page) when it is on, on its own thread (taps are tens of ms apart).</summary>
+    /// <param name="afterClick">A click came just before: wait until its own tap is over.</param>
+    public static void Moment(TapMoment m, bool afterClick = false)
     {
-        if (!Settings.GetBool(Settings.GesturesTapBack, true))
-            return;
         // read each time: the file is cached until it changes
-        PatternTap[] taps = Settings.TapBackPattern;
-        new Thread(() => Play(taps, AfterClickMs)) { IsBackground = true, Name = "TapBack" }.Start();
+        if (!m.On || !TapMoment.AllOn)
+            return;
+        PatternTap[] taps = m.Taps;
+        new Thread(() => Play(taps, afterClick ? AfterClickMs : 0)) { IsBackground = true, Name = "TapBack" }.Start();
     }
 
     /// <summary>A short pattern now, without waiting for a click's own tap (the number pad's ticks and keys).</summary>
-    public static void Pulse(PatternTap[] taps) =>
-        new Thread(() => Play(taps, 0)) { IsBackground = true, Name = "Pulse" }.Start();
+    public static void Pulse(PatternTap[] taps)
+    {
+        if (TapMoment.AllOn)
+            new Thread(() => Play(taps, 0)) { IsBackground = true, Name = "Pulse" }.Start();
+    }
 
     /// <summary>
     /// Each tap at its time. The timer runs at 1 ms meanwhile (Windows' default 15.6 ms would smear 80 ms apart into
@@ -67,6 +71,8 @@ internal static unsafe partial class Haptic
     /// </summary>
     private static void Play(PatternTap[] taps, int after)
     {
+        if (SilentClicking)
+            taps = PatternTap.Quiet(taps);   // as quiet as the click, whatever plays it (user 2026-12-14)
         timeBeginPeriod(1);
         IntPtr h = Native.CreateFile(@"\\.\AmtPtpHapticDeviceUm", Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE,
             IntPtr.Zero, Native.OPEN_EXISTING, 0, IntPtr.Zero);

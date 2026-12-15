@@ -67,6 +67,22 @@ internal sealed unsafe class TrayIcon
         }
     }
 
+    /// <summary>A notification from the tray icon (Windows shows it as a toast).</summary>
+    public void Notify(string title, string text)
+    {
+        Native.NOTIFYICONDATAW d = Data(Native.NIF_INFO);
+        int n = Math.Min(title.Length, 63);
+        for (int i = 0; i < n; i++)
+            d.szInfoTitle[i] = title[i];
+        d.szInfoTitle[n] = '\0';
+        n = Math.Min(text.Length, 255);
+        for (int i = 0; i < n; i++)
+            d.szInfo[i] = text[i];
+        d.szInfo[n] = '\0';
+        d.dwInfoFlags = 2;   // NIIF_WARNING
+        Native.Shell_NotifyIcon(Native.NIM_MODIFY, &d);
+    }
+
     /// <summary>Taskbar theme or scale changed, or the style setting: redraw if the icon would differ.</summary>
     public void Redraw(BatteryReading last) => Show(last);
 

@@ -59,12 +59,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
-            var features = Ui.Rows(null, 16, Ui.SettingsCardHeight(true, 1));
+            var features = Ui.Rows(new double?[] { null });
             features.Children.Add(PreviewCard());
-            // the Tap back panel's built-in patterns (Double, Rising, Heartbeat) shown or not; Single always is
-            features.Children.Add(Ui.At(Ui.SettingsCard("Tap back",
-                ("Built-in patterns", "Double, Rising and Heartbeat on the Tap back panel, beside your own", "vibrate",
-                 Ui.Switch(Settings.GetBool(Settings.GesturesTapBackBuiltIns, true), on => Settings.SetBool(Settings.GesturesTapBackBuiltIns, on)))), 2));
             void Show(int tab)
             {
                 s_tab = tab;
@@ -149,12 +145,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// Tells the agent a setting it uses changed, so it takes it at once: the tray icon, the firm press (the agent's window class
         /// and message: CuttingBoard.Agent Program.cs, WindowClass and SettingsChangedMessage). No agent running: nothing.
         /// </summary>
-        internal static void TellAgent()
+        internal static void TellAgent() => TellAgent("CuttingBoard.SettingsChanged", IntPtr.Zero);
+
+        /// <summary>The agent's gestures and Loop desktops rest while this window is in front (zero: no longer).</summary>
+        internal static void TellAgentPaused(IntPtr window) => TellAgent("CuttingBoard.GesturesPaused", window);
+
+        /// <summary>A gesture is being recorded (this window) or no longer (zero): while it is in front the agent lets the
+        /// trackpad move, click and scroll nothing, and runs no gesture.</summary>
+        internal static void TellAgentRecording(IntPtr window) => TellAgent("CuttingBoard.Recording", window);
+
+        private static void TellAgent(string message, IntPtr window)
         {
             IntPtr agent = FindWindowW("CuttingBoard.Agent", null);
-            uint msg = Native.RegisterWindowMessage("CuttingBoard.SettingsChanged");
+            uint msg = Native.RegisterWindowMessage(message);
             if (agent != IntPtr.Zero && msg != 0)
-                Native.PostMessage(agent, msg, IntPtr.Zero, IntPtr.Zero);
+                Native.PostMessage(agent, msg, window, IntPtr.Zero);
         }
 
         private static Image Icon(char style, bool lightTaskbar)

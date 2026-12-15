@@ -29,9 +29,10 @@ internal static class Settings
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
         NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
+        GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
         GesturesTapBackPreset = "Gestures.TapBackPreset", GesturesTapBackSnap = "Gestures.TapBackSnap",
-        GesturesTapBackSaved = "Gestures.TapBackSaved", GesturesTapBackBuiltIns = "Gestures.TapBackBuiltIns",
+        GesturesTapBackSaved = "Gestures.TapBackSaved",
         LoopDesktops = "Gestures.LoopDesktops", LoopDesktopsMode = "Gestures.LoopDesktopsMode";
 
     /// <summary>Loop desktops jumps with Windows' slide (default) or at once.</summary>
@@ -51,7 +52,55 @@ internal static class Settings
     /// snap &lt;&lt; 8, thump &lt;&lt; 16).</summary>
     public const int TapBackDefault = 0x08081E;
 
-    private const string ZoneKey = "Zone";
+    private const string ZoneKey = "Zone", GestureKey = "Gesture";
+
+    /// <summary>Open Calculator, from before Open app: Open app with Calculator picked. Its detail (the keys of a custom
+    /// shortcut, the app, the command) otherwise as it was.</summary>
+    public static (string Action, string Detail) Upgraded(string action, string detail) =>
+        action == "Open Calculator" ? ("Open app", AppTarget.Calculator.Format()) : (action, detail);
+
+    /// <summary>Firm Press, then Draw: how long it waits for a gesture once the fingers have lifted, ms (1, 2 or 3 s).</summary>
+    public static int DrawWithinMs => int.TryParse(Get(GesturesDrawWithin, ""), out int v) && v is 1000 or 2000 or 3000 ? v : 2000;
+
+    /// <summary>The action that follows the fingers while they move (Slide), not once they are done: only for a gesture that moves.</summary>
+    public const string VolumeSlide = "Volume slide", PlaybackSlide = "Playback slide",
+        BrightnessSlide = "Brightness slide", UndoRedo = "Undo / redo";
+
+    /// <summary>The Swipes tab's five fingers: what each does, and its detail (keys, app, command); "": nothing.</summary>
+    public static readonly string[] FiveWays = { "Tap", "Up", "Down", "Left", "Right" };
+
+    public static (string Action, string Detail) Five(string way)
+    {
+        string v = Get("Five." + way, "");
+        int bar = v.IndexOf(':');   // the file takes '|' out of every value; the detail is escaped, so ':' only parts them
+        return bar < 0 ? (v, "") : (v[..bar], Uri.UnescapeDataString(v[(bar + 1)..]));
+    }
+
+    public static void SetFive(string way, string action, string detail) =>
+        Set("Five." + way, action.Length == 0 ? "" : action + ":" + Uri.EscapeDataString(detail));
+
+    /// <summary>One speed for every slide (the Swipes tab's Slides card); until set, what a slide gesture had.</summary>
+    public static string SlideSpeed
+    {
+        get
+        {
+            string v = Get("Slides.Speed", "");
+            if (Array.IndexOf(SlideTarget.Speeds, v) >= 0)
+                return v;
+            foreach (Gesture g in Gestures)
+                if (IsSlide(g.Action))
+                    return SlideTarget.Parse(g.Shortcut).Speed;
+            return "Normal";
+        }
+        set => Set("Slides.Speed", value);
+    }
+
+    /// <summary>An action that follows the fingers (the agent's Slide).</summary>
+    public static bool IsSlide(string action) => action is VolumeSlide or BrightnessSlide or PlaybackSlide or UndoRedo;
+
+    /// <summary>What a gesture or a firm press can run (the agent's FirmPress.RunAction; the slides: gestures only, Slide).</summary>
+    public static readonly string[] GestureActions =
+        { "Copy", "Paste", "Open app", "Run command", "Show desktop", "Task View", "Number pad", VolumeSlide, BrightnessSlide, PlaybackSlide, UndoRedo, "Mute", "Play / pause", "Custom shortcut" };
 
     /// <summary>
     /// The tap back's pattern (the Gestures page's Tap back panel): up to <see cref="PatternTap.MaxTaps"/> taps, each at
@@ -67,7 +116,7 @@ internal static class Settings
                 return taps;
             if (int.TryParse(Get(GesturesTapBackFeel, ""), out int v) && v > 0 && v <= 0xFFFFFF)
                 return new[] { PatternTap.Of(0, v) };
-            return PatternTap.Presets[0].Taps;
+            return PatternTap.Preset("Single");
         }
     }
 
@@ -314,6 +363,7 @@ internal static class Settings
     private static readonly object s_lock = new();
     private static Dictionary<string, string> s_values = new(StringComparer.OrdinalIgnoreCase);
     private static List<Zone> s_zones = new();
+    private static List<Gesture> s_gestures = new();
     private static DateTime s_readTime = DateTime.MinValue;
 
     public static string Get(string key, string fallback)
@@ -363,6 +413,29 @@ internal static class Settings
                 Refresh();
                 return s_values.ContainsKey("Zones");
             }
+        }
+    }
+
+    /// <summary>The recorded gestures (Gestures page), in the order they were added.</summary>
+    public static IReadOnlyList<Gesture> Gestures
+    {
+        get
+        {
+            lock (s_lock)
+            {
+                Refresh();
+                return s_gestures.ToArray();
+            }
+        }
+    }
+
+    public static void SetGestures(IEnumerable<Gesture> gestures)
+    {
+        lock (s_lock)
+        {
+            Refresh();
+            s_gestures = new List<Gesture>(gestures);
+            Save();
         }
     }
 
@@ -419,6 +492,7 @@ internal static class Settings
         }
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var zones = new List<Zone>();
+        var gestures = new List<Gesture>();
         foreach (string raw in lines)
         {
             string line = raw.Trim();
@@ -433,11 +507,17 @@ internal static class Settings
                 if (ParseZone(value) is Zone z)
                     zones.Add(z);
             }
+            else if (key.Equals(GestureKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (Gesture.Parse(value) is Gesture g)
+                    gestures.Add(g);
+            }
             else
                 values[key] = value;
         }
         s_values = values;
         s_zones = zones;
+        s_gestures = gestures;
         s_readTime = time;
     }
 
@@ -491,6 +571,8 @@ internal static class Settings
                   .Append(Clean(z.Action)).Append('|').Append(z.Haptic ? '1' : '0').Append('|').Append(Num(z.X)).Append('|')
                   .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').AppendLine(Num(z.H));
         }
+        foreach (Gesture g in s_gestures)
+            sb.Append(GestureKey).Append('=').AppendLine(g.Format());
         try
         {
             Directory.CreateDirectory(Folder);
@@ -509,23 +591,42 @@ internal static class Settings
 /// <summary>One tap of the tap back's pattern: when (ms after the first) and how it feels (the driver's three bytes).</summary>
 internal readonly record struct PatternTap(int At, int Strength, int Snap, int Thump)
 {
-    public const int MaxTaps = 6, SpanMs = 300, MaxSnap = 0x20, MaxThump = 0x40;
+    public const int MaxTaps = 6, SpanMs = 800, MaxSnap = 0x20, MaxThump = 0x40;
+
+    /// <summary>
+    /// How long a pattern's bar can be, ms; <see cref="SpanMs"/> is the longest. Not any number: 300 fits a gesture, as a tap
+    /// is only felt with a finger on the trackpad and they are off soon after one; longer is for a finger that stays.
+    /// </summary>
+    public static readonly int[] Lengths = { 300, 500, 800 };
 
     /// <summary>The driver's 24-bit value: strength, snap, thump from the low byte up, each in its safe range.</summary>
     public int Value => Math.Clamp(Strength, 0, 255) | Math.Clamp(Snap, 0, MaxSnap) << 8 | Math.Clamp(Thump, 0, MaxThump) << 16;
 
     public static PatternTap Of(int at, int value) => new(at, value & 0xFF, Math.Min((value >> 8) & 0xFF, MaxSnap), Math.Min((value >> 16) & 0xFF, MaxThump));
 
-    /// <summary>The built-in patterns (then the user's own, <see cref="Settings.TapBackSaved"/>): Single always shows
-    /// (Reset goes back to it), the rest only while Settings › Tap back › Built-in patterns is on. Strengths near the
-    /// click's own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
+    /// <summary>The built-in patterns (then the user's own, <see cref="Settings.TapBackSaved"/>). Strengths near the click's
+    /// own (macOS's Light / Medium / Firm press 21 / 23 / 30), a little stronger so the tap back is felt apart.</summary>
     public static readonly (string Name, string Desc, PatternTap[] Taps)[] Presets =
     {
-        ("Single", "Built in, one tap", new PatternTap[] { new(0, 30, 8, 8) }),
-        ("Double", "Built in, two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
-        ("Rising", "Built in, each stronger", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
-        ("Heartbeat", "Built in, strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Tick", "A light touch", new PatternTap[] { new(0, 16, 4, 0) }),
+        ("Single", "One tap", new PatternTap[] { new(0, 30, 8, 8) }),
+        ("Thud", "One deep tap", new PatternTap[] { new(0, 38, 2, 40) }),
+        ("Double", "Two quick taps", new PatternTap[] { new(0, 30, 8, 8), new(80, 30, 8, 8) }),
+        ("Knock", "Two, further apart", new PatternTap[] { new(0, 34, 12, 14), new(180, 34, 12, 14) }),
+        ("Triple", "Three quick taps", new PatternTap[] { new(0, 26, 8, 6), new(70, 26, 8, 6), new(140, 26, 8, 6) }),
+        ("Rising", "Softer, then firm", new PatternTap[] { new(0, 18, 4, 4), new(90, 26, 6, 8), new(150, 36, 10, 12) }),
+        ("Falling", "Firm, then softer", new PatternTap[] { new(0, 36, 10, 12), new(90, 26, 6, 8), new(150, 18, 4, 4) }),
+        ("Heartbeat", "Strong, then soft", new PatternTap[] { new(0, 36, 8, 20), new(110, 20, 4, 8) }),
+        ("Gallop", "Two pairs", new PatternTap[] { new(0, 30, 8, 8), new(60, 18, 4, 4), new(160, 30, 8, 8), new(220, 18, 4, 4) }),
+        ("Roll", "Six, building up", new PatternTap[] { new(0, 12, 4, 0), new(50, 16, 4, 2), new(100, 20, 6, 4), new(150, 24, 6, 6), new(200, 28, 8, 8), new(250, 34, 10, 10) }),
+        ("Buzz", "Blunt, for a no", new PatternTap[] { new(0, 22, 0, 12), new(35, 22, 0, 12), new(70, 22, 0, 12), new(105, 22, 0, 12) }),
     };
+
+    /// <summary>A built-in pattern's taps by its name.</summary>
+    public static PatternTap[] Preset(string name) => Array.Find(Presets, p => p.Name == name).Taps;
+
+    /// <summary>As felt with silent clicking: no snap, no thump, every tap as soft as the click is then.</summary>
+    public static PatternTap[] Quiet(PatternTap[] taps) => Array.ConvertAll(taps, t => t with { Snap = 0, Thump = 0 });
 
     public static PatternTap[] Parse(string text) => Parse(text, SpanMs, MaxTaps);
 

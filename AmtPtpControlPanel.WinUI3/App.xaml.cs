@@ -40,9 +40,12 @@ namespace AmtPtpControlPanel.WinUI3
                 IntPtr open = CuttingBoard.Agent.Native.FindWindow("WinUIDesktopWin32WindowClass", "CuttingBoard");
                 if (open != IntPtr.Zero)
                 {
+                    // on another monitor than the mouse: to the middle of the mouse's (user 2026-12-14), before it is restored
+                    CuttingBoard.Agent.Launcher.ToCursorMonitor(open);
                     if (CuttingBoard.Agent.Native.IsIconic(open))
                         CuttingBoard.Agent.Native.ShowWindow(open, CuttingBoard.Agent.Native.SW_RESTORE);
                     CuttingBoard.Agent.Native.SetForegroundWindow(open);
+                    System.Threading.Thread.Sleep(CuttingBoard.Agent.Launcher.SettleMs);
                 }
                 Environment.Exit(0);
                 return;

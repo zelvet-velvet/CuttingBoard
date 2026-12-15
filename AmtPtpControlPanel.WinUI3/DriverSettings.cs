@@ -392,14 +392,14 @@ namespace AmtPtpControlPanel.WinUI3
         /// when a gesture runs). The timer runs at 1 ms meanwhile, so 80 ms apart is 80, not 78-94. False when no tap
         /// reached the trackpad (no driver took it: driver access off, or the trackpad not connected).
         /// </summary>
-        internal static bool Play(IReadOnlyList<CuttingBoard.Agent.PatternTap> taps)
+        internal static bool Play(IReadOnlyList<CuttingBoard.Agent.PatternTap> taps, int from = -1)
         {
             bool any = false;
             timeBeginPeriod(1);
             try
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                int first = taps.Count > 0 ? taps[0].At : 0;
+                int first = from >= 0 ? from : taps.Count > 0 ? taps[0].At : 0;   // from: the bar's line starts there, the first tap may be later
                 foreach (var t in taps)
                 {
                     long wait = t.At - first - clock.ElapsedMilliseconds;

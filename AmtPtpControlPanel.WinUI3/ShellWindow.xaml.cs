@@ -29,6 +29,7 @@ namespace AmtPtpControlPanel.WinUI3
             new("gestures", "Gestures", "hand", "Taps, swipes, presses and shapes"),
             new("zones", "Zones", "layout-grid", "Give parts of the surface their own action"),
             new("numpad", "Number pad", "calculator", "Type numbers on the trackpad"),
+            new("tapback", "Tap back", "vibrate", "What you feel, and when"),
         };
         private static readonly NavItem Settings = new("app", "Settings", "settings", "CuttingBoard itself");
 
@@ -107,6 +108,7 @@ namespace AmtPtpControlPanel.WinUI3
             };
 
             Navigate("home");
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AmtPtpControlPanel.WinUI3.Pages.AppList.Preload);
             ShowDevice();
         }
 
@@ -280,12 +282,12 @@ namespace AmtPtpControlPanel.WinUI3
             return host;
         }
 
-        /// <summary>Shows a page by its key; Record gesture ("gesture-record") sits under Gestures in the sidebar.</summary>
+        /// <summary>Shows a page by its key; the Gestures page opens on Swipes, its Your gestures tab has a key of its own ("gestures-yours").</summary>
         private void Navigate(string key) => Navigate(key, force: false);
 
         private void Navigate(string key, bool force)
         {
-            string entry = key == "gesture-record" ? "gestures" : key;
+            string entry = key is "gestures-windows" or "gestures-yours" ? "gestures" : key;
             NavItem item = entry == Settings.Key ? Settings : Pages.First(p => p.Key == entry);
             _page?.Leave();
             _current = key;
@@ -317,10 +319,12 @@ namespace AmtPtpControlPanel.WinUI3
             "home" => new OverviewPage(),
             "click" => new ClickPage(),
             "touch" => new PointerPage(),
-            "gestures" => new GesturesPage(),
-            "gesture-record" => new RecordGesturePage(),
+            "gestures" => new GesturesPage(),   // Swipes first (user 2026-12-15)
+            "gestures-yours" => new GesturesPage(windows: false),
+            "gestures-windows" => new GesturesPage(windows: true),
             "zones" => new ZonesPage(),
             "numpad" => new NumberPadPage(),
+            "tapback" => new TapBackPage(),
             "app" => new SettingsPage(),
             _ => new PlaceholderPage(item.Label, item.Subtitle),
         };

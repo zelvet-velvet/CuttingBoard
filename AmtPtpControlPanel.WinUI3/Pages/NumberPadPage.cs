@@ -631,7 +631,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>
         /// Hold (Vellum np-holdcard): the hold on one time axis, 0 to On. The top lane is the pill filling (what you see),
         /// the bottom one the taps (what you feel): the countdown's ticks, then the done taps at On. Play runs a whole hold
-        /// on the trackpad and moves a line across both. On at (how long), Countdown and When done under it; picking one
+        /// on the trackpad and moves a line across both. the hold's length typed at the axis' end, Countdown and When done under it; picking one
         /// plays it. Turned on without a hold, only When done stays.
         /// </summary>
         private Border HoldCard()
@@ -672,19 +672,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _feel.Tapped += (_, _) => Customize();
             Place(_head, AxisX, 56);
             lanes.Children.Add(_head);
+            // the axis, on one line under the lanes: 0 at their left edge, the hold's length ending at their right edge
+            // (user 2026-12-16); the length is the number you type (0.5 to 3 s), so the card needs no row of words for it
+            var axis = new Grid { Width = LaneW, Height = 32, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(LaneX, 100, 0, 0) };
             var zero = Ui.Text("0", 11, "dim", font: "CbMonoFont");
-            Place(zero, LaneX, 110);
-            lanes.Children.Add(zero);
-            g.Children.Add(lanes);
-
-            // On at: how long the hold lasts, where the axis ends
-            var onAt = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 106, 20, 0) };
-            var onWords = Ui.Text("On at", 11, "accent");
-            onWords.VerticalAlignment = VerticalAlignment.Center;
-            onAt.Children.Add(onWords);
-            // a number you type (design rule: as the Click page's numbers), 0.5 to 3 s
+            zero.HorizontalAlignment = HorizontalAlignment.Left;
+            zero.VerticalAlignment = VerticalAlignment.Center;
+            axis.Children.Add(zero);
             string Secs() => (Settings.NumberPadHoldMs / 1000.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            onAt.Children.Add(Ui.NumberEdit(Secs(), "s", 34, 13, typed =>
+            var len = Ui.NumberEdit(Secs(), "s", EndFieldW, 11, typed =>
             {
                 if (double.TryParse(typed.Replace(",", "."), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double s))
                 {
@@ -693,9 +689,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     SettingsPage.TellAgent();
                 }
                 return Secs();
-            }, tip: "How long the hold lasts: 0.5 to 3 s, then Enter"));
-            _holdOnly.Add(onAt);
-            g.Children.Add(onAt);
+            }, tip: "How long the hold lasts: 0.5 to 3 s, then Enter");
+            len.HorizontalAlignment = HorizontalAlignment.Right;
+            axis.Children.Add(len);
+            lanes.Children.Add(axis);
+            g.Children.Add(lanes);
 
             _countdownBox = HoldDropdown(Settings.NumberPadCountdowns, v =>
             {
@@ -725,6 +723,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             RefreshHold();
             return Ui.Card(g);
         }
+
+        private const double EndFieldW = 22;   // the hold's length field, under the lanes' right edge
 
         private static void Place(FrameworkElement e, double x, double y)
         {
@@ -827,7 +827,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
         }
 
-        /// <summary>Off and turned on without a hold: the lanes, On at and Countdown dim (only When done is felt).</summary>
+        /// <summary>Off and turned on without a hold: the lanes, the hold's length and Countdown dim (only When done is felt).</summary>
         private void ShowHoldCard()
         {
             bool hold = UsesHold;
@@ -842,6 +842,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private static void PlayTaps(PatternTap[] taps)
         {
+            taps = PatternPlay.AsPlayed(taps);   // as the agent plays it
             if (taps.Length > 0)
                 _ = System.Threading.Tasks.Task.Run(() => Haptics.Play(taps));
         }

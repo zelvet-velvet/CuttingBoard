@@ -391,7 +391,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 // allowed, yet refused: the trackpad was connected before access was turned on and keeps its old
                 // rule until it restarts. Apply access again (the helper restarts it), then try while it reconnects.
-                said("Restarting the trackpad so driver access applies…");
+                said("Restarting the trackpad so driver access applies");
                 string? error = await DriverSettings.AllowAccess();
                 for (int i = 0; error is null && !played && i < 10; i++)
                 {

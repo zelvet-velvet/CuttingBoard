@@ -142,7 +142,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var picker = new ProfilePicker(_profile, Open, Now, Makers());
             var (runs, box) = RunsRow(normal, off);
             runs.Margin = new Thickness(4, 0, 0, 0);
-            var says = Ui.Text(Says(normal, off), 13, "dim");
+            var says = SaysLine(normal, off, picker);
             picker.Opened = open => says.Opacity = open ? 0 : 1;   // a sliver of it showed above the list
             var left = PadCard(picker, says, Pad(map), runs, side, MoreButton());
             // Runs' box gives way where the strip is short (the sidebar open)
@@ -255,29 +255,80 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// The line under the profile's name: what it does that nothing else on the page says (user 2026-12-16; it was a hint
-        /// on drawing zones, which a profile without any has in its editor).
+        /// The line under the profile's name: what it does that nothing else on the page says, as dim words and chips (option
+        /// C, user 2026-12-16; a sentence before, a hint on drawing zones before that). A chip with a profile opens it, +N the
+        /// list; Off and As a game only say so.
         /// </summary>
-        private string Says(bool normal, bool off)
+        private FrameworkElement SaysLine(bool normal, bool off, ProfilePicker picker)
         {
-            string everywhere = Settings.BaseProfile is { Length: > 0 } b ? b : "Default";
-            if (off)
-                return $"Off: {everywhere} runs instead";
-            if (Game)
-                return "Windows' own clicks, no gestures or number pad";
-            if (!normal)
-                return $"In {AppName(_profile!)}, instead of {everywhere}";
-            var own = Settings.Profiles.Where(p => !p.Normal && p.On).Select(p => p.Name).ToList();
-            return own.Count switch
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            void Words(string t) => line.Children.Add(Ui.Text(t, 13, "dim"));
+            void Chip(string text, FrameworkElement? icon, Action? click, string tip = "")
             {
-                0 => "Every app",
-                1 => $"Every app except {own[0]}",
-                2 => $"Every app except {own[0]} and {own[1]}",
-                _ => $"Every app except {own[0]} and {own.Count - 1} more",
-            };
+                var inner = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+                if (icon is not null)
+                    inner.Children.Add(icon);
+                var t = Ui.Text(text, 12);
+                (t.MaxWidth, t.TextTrimming) = (140, TextTrimming.CharacterEllipsis);
+                inner.Children.Add(t);
+                FrameworkElement chip;
+                if (click is null)
+                    chip = new Border { Child = inner, Background = Ui.B("paper"), BorderBrush = Ui.B("line") };
+                else
+                {
+                    var b = new Button { Content = inner, MinWidth = 0, MinHeight = 0 };
+                    // each colour set once: one set again (after Ui.Paint) failed in the second chip (0x800F0902)
+                    (b.Background, b.BorderBrush) = (Ui.B("paper"), Ui.B("line"));
+                    foreach (var (key, token) in new[] { ("ButtonBackground", "paper"), ("ButtonBackgroundPointerOver", "selection"), ("ButtonBackgroundPressed", "selection"),
+                                                         ("ButtonBorderBrush", "line"), ("ButtonBorderBrushPointerOver", "line"), ("ButtonBorderBrushPressed", "line") })
+                        b.Resources[key] = Ui.B(token);
+                    b.Click += (_, _) => click();
+                    ToolTipService.SetToolTip(b, tip);
+                    chip = b;
+                }
+                (chip.Height, chip.VerticalAlignment) = (22, VerticalAlignment.Center);
+                if (chip is Border bd)
+                    (bd.CornerRadius, bd.BorderThickness, bd.Padding) = (new CornerRadius(11), new Thickness(1), new Thickness(8, 0, 8, 0));
+                else if (chip is Button bt)
+                    (bt.CornerRadius, bt.BorderThickness, bt.Padding) = (new CornerRadius(11), new Thickness(1), new Thickness(8, 0, 8, 0));
+                line.Children.Add(chip);
+            }
+            string baseName = Settings.BaseProfile;   // "" Default
+            var everywhere = Settings.Profiles.Find(p => p.Name == baseName);
+            string everywhereName = everywhere?.Name ?? "Default";
+            if (off)
+            {
+                Chip("Off", null, null);
+                Words($"{everywhereName} runs instead");
+            }
+            else if (Game)
+            {
+                Chip("As a game", Lucide.Icon("gamepad-2", 12, "text"), null);
+                Words("Windows' own clicks, no gestures or number pad");
+            }
+            else if (!normal)
+            {
+                Words("Runs in");   // its app, as the app shows itself (user 2026-12-16: what it takes over from was too much)
+                Chip(AppName(_profile!), ProfilePicker.IconOf(_profile, 12, "text", tight: true), null);
+            }
+            else
+            {
+                var own = Settings.Profiles.Where(p => !p.Normal && p.On).ToList();
+                if (own.Count == 0)
+                    Words("Every app");
+                else
+                {
+                    Words("Not in");
+                    foreach (var p in own.Take(own.Count > 2 ? 2 : own.Count))
+                        Chip(p.Name, ProfilePicker.IconOf(p, 12, "text", tight: true), () => Open(p.Name), $"Show {p.Name}'s zones");
+                    if (own.Count > 2)
+                        Chip($"+{own.Count - 2}", null, () => picker.Flyout.ShowAt(picker), "Every profile");
+                }
+            }
+            return line;
         }
 
-        private const double RunsWide = 220, RunsLabel = 40;   // Runs' box and its menu, one width; the word before it
+        private const double RunsWide = 264, RunsLabel = 40;   // Runs' box and its menu, one width; the word before it
 
         /// <summary>
         /// The strip's left: Runs, the one place that says when the profile runs (it was Use, Game mode, Turn off and Change
@@ -290,7 +341,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var word = Ui.Text("Runs", 13);
             word.Width = RunsLabel;
             row.Children.Add(word);
-            var b = Ui.Dropdown(off ? "Off" : normal ? "Everywhere" : Game ? "As a game" : $"With {AppName(_profile!)}", RunsWide, Array.Empty<string>());
+            var b = Ui.Dropdown(off ? "Off" : normal ? "Everywhere" : Game ? "As a game" : $"{AppName(_profile!)} in front", RunsWide, Array.Empty<string>());
             ToolTipService.SetToolTip(b, off ? "It doesn't run" : normal ? "In every app without its own profile"
                 : Game ? "CuttingBoard steps aside in it: Windows' own clicks, no gestures or number pad; zones are tapped or held" : $"While {AppName(_profile!)} is in front");
             var menu = (MenuFlyout)b.Flyout;
@@ -340,7 +391,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     Open(p.Name);
                 });
                 if (normal)
-                    Row(menu, "With an app…", null, Pick);
+                    Row(menu, "An app in front", null, Pick);
                 else
                 {
                     void To(bool game)
@@ -348,10 +399,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         SetRuns(p with { Game = game, On = true });
                         Open(p.Name);
                     }
-                    Row(menu, $"With {AppName(p)}", Check(!off && !p.Game), () => To(false));
+                    Row(menu, $"{AppName(p)} in front", Check(!off && !p.Game), () => To(false));
                     if (p.Game || Settings.GetBool(Settings.GameProfiles, false))
                         Row(menu, "As a game", Check(!off && p.Game), () => To(true));
-                    Row(menu, "With another app…", null, Pick);
+                    Row(menu, "Another app in front", null, Pick);
                 }
                 Row(menu, "Off", Check(off), () =>
                 {
@@ -378,13 +429,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_profile is { } own)
             {
                 var m = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
-                Row(m, "Rename…", "pencil", () => TapBackPanel.ShowPanel(more, 220, 40, f => NameField(own.Name, f, n =>
+                Row(m, "Rename", "pencil", () => TapBackPanel.ShowPanel(more, 220, 40, f => NameField(own.Name, f, n =>
                 {
                     Change(own, own with { Name = n });
                     Open(n);
                 })));
                 m.Items.Add(new MenuFlyoutSeparator());
-                Row(m, "Delete profile…", "trash-2", () => TapBackPanel.ShowPanel(more, 260, 96, f => DeleteBox(own, f)), color: "loud");
+                Row(m, "Delete profile", "trash-2", () => TapBackPanel.ShowPanel(more, 260, 96, f => DeleteBox(own, f)), color: "loud");
                 more.Flyout = m;
             }
             else

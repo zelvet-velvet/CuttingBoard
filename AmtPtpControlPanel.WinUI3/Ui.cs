@@ -315,6 +315,96 @@ namespace AmtPtpControlPanel.WinUI3
 
         public static double SettingsCardHeight(bool titled, int rows) => (titled ? 48 : 0) + rows * 56 + 4;
 
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DependencyObject, object> s_stops = new();
+
+        /// <summary>
+        /// Scrolls to the ends and no further: left to itself a ScrollViewer lets two fingers pull its content past them and
+        /// springs back (user 2026-12-16: everything that scrolls stops dead, as the Zones tabs). Its own finger scrolling is
+        /// off, the wheel and two fingers are followed here; the bar and ChangeView work as before. One that only scrolls
+        /// sideways takes an upright wheel too. Call it once the content is set.
+        /// </summary>
+        public static ScrollViewer StopAtEnds(ScrollViewer v)
+        {
+            if (v.Content is not UIElement content || !s_stops.TryAdd(v, v))
+                return v;
+            bool sideways = v.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled;
+            v.HorizontalScrollMode = v.VerticalScrollMode = ScrollMode.Disabled;
+            if (content is Panel { Background: null } p)
+                p.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);   // heard between the rows too
+            double to = 0;
+            long last = 0;
+            // on the content, so it comes before the ScrollViewer's own answer to a wheel
+            content.PointerWheelChanged += (_, e) =>
+            {
+                var w = e.GetCurrentPoint(v).Properties;
+                double end = sideways ? v.ScrollableWidth : v.ScrollableHeight;
+                if (end <= 0 || (w.IsHorizontalMouseWheel && !sideways))
+                    return;
+                // the offset lags a frame behind ChangeView: steps that follow each other add up from where the last one goes
+                long now = Environment.TickCount64;
+                if (now - last > 250)
+                    to = sideways ? v.HorizontalOffset : v.VerticalOffset;
+                last = now;
+                to = Math.Clamp(to + (w.IsHorizontalMouseWheel ? w.MouseWheelDelta : -w.MouseWheelDelta), 0, end);
+                // a wheel's whole notch glides; two fingers come in small steps and are followed as they are
+                v.ChangeView(sideways ? to : null, sideways ? null : to, null, disableAnimation: Math.Abs(w.MouseWheelDelta) < 120);
+                e.Handled = true;
+            };
+            void Bars()
+            {
+                foreach (var bar in Inside<Microsoft.UI.Xaml.Controls.Primitives.ScrollBar>(v))
+                    if (s_stops.TryAdd(bar, bar))
+                    {
+                        FullLength(bar);
+                        bar.SizeChanged += (_, _) => FullLength(bar);   // one not needed yet has no parts until it shows
+                    }
+            }
+            v.Loaded += (_, _) => Bars();
+            Bars();
+            return v;
+        }
+
+        /// <summary>A scroll bar from edge to edge of what it scrolls (user 2026-12-16): its arrow buttons, hidden until it is
+        /// pointed at, kept their room at both ends.</summary>
+        private static void FullLength(Microsoft.UI.Xaml.Controls.Primitives.ScrollBar bar)
+        {
+            // 1 around the bar, and 3 clear around the line drawn in it, thin or pointed at. Upright those 3 stay: the lists are
+            // in round-cornered boxes, where the line would touch the corner
+            bar.Margin = bar.Orientation == Orientation.Horizontal ? new Thickness(-4, 0, -4, 0) : new Thickness(0, -1, 0, -1);
+            foreach (var b in Inside<Microsoft.UI.Xaml.Controls.Primitives.RepeatButton>(bar))
+                if (b.Name.Contains("Small"))
+                {
+                    (b.MinWidth, b.MinHeight, b.Margin, b.Padding) = (0, 0, new Thickness(0), new Thickness(0));
+                    if (b.Name.StartsWith("Horizontal"))
+                        b.Width = 0;
+                    else
+                        b.Height = 0;
+                }
+        }
+
+        private static IEnumerable<T> Inside<T>(DependencyObject d) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                DependencyObject c = VisualTreeHelper.GetChild(d, i);
+                if (c is T t)
+                    yield return t;
+                else if (c is not ContentPresenter)   // the bars are the template's, not the content's
+                    foreach (T x in Inside<T>(c))
+                        yield return x;
+            }
+        }
+
+        /// <summary>The same for a menu too long for the screen, once it is open.</summary>
+        public static void StopAtEnds(MenuFlyout menu) => menu.Opened += (_, _) =>
+        {
+            DependencyObject? d = menu.Items.Count > 0 ? menu.Items[0] : null;
+            while (d is not null and not ScrollViewer)
+                d = VisualTreeHelper.GetParent(d);
+            if (d is ScrollViewer v)
+                StopAtEnds(v);
+        };
+
         /// <summary>
         /// A dropdown (Vellum dropdown): paper with an edge outline, 32 high, 8 px corners, the value 13 at 12 in and a
         /// chevron 16 at the right; a click lists the choices.
@@ -355,6 +445,7 @@ namespace AmtPtpControlPanel.WinUI3
                 };
                 menu.Items.Add(item);
             }
+            StopAtEnds(menu);
             b.Flyout = menu;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, value);
             return b;
@@ -376,7 +467,7 @@ namespace AmtPtpControlPanel.WinUI3
                 MinHeight = 32,
                 FontSize = 13,
                 FontFamily = F("CbUiFont"),
-                Padding = new Thickness(12, 6, 12, 0),
+                Padding = new Thickness(12, 5, 12, 0),   // typed text level with the hint and with a dropdown's (6: 1 px low)
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(1),
             };
@@ -390,12 +481,14 @@ namespace AmtPtpControlPanel.WinUI3
             t.Resources["TextControlSelectionHighlightColor"] = B("selection");
             t.Resources["TextOnAccentFillColorSelectedText"] = ((SolidColorBrush)B("text")).Color;
             t.SelectionHighlightColor = (SolidColorBrush)B("selection");
-            // WinUI puts the hint at the top of its room, above where typed text sits: centred like every other text
+            t.PlaceholderForeground = B("dim");
+            // WinUI puts the hint at the top of its room, above where typed text sits: centred like every other text; and
+            // right at the cursor, which touched its first letter (user 2026-12-16): 2 clear of it
             t.Loaded += (_, _) =>
             {
                 if (Part(t, "PlaceholderTextContentPresenter") is TextBlock hint)
                 {
-                    hint.Padding = new Thickness(t.Padding.Left, 0, t.Padding.Right, 0);
+                    hint.Padding = new Thickness(t.Padding.Left + 2, 0, t.Padding.Right, 0);
                     hint.VerticalAlignment = VerticalAlignment.Center;
                 }
             };
@@ -403,7 +496,7 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>A named part of a control's template; null when it isn't there.</summary>
-        private static FrameworkElement? Part(DependencyObject of, string name)
+        public static FrameworkElement? Part(DependencyObject of, string name)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(of); i++)
             {

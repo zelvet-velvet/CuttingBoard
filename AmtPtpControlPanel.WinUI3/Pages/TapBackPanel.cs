@@ -321,16 +321,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Content = cards, Height = 84, Width = W, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                 VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 0, 12),
             };
-            scroll.PointerWheelChanged += (_, e) =>
-            {
-                // a mouse wheel turns sideways here: the cards only scroll that way
-                int delta = e.GetCurrentPoint(scroll).Properties.MouseWheelDelta;
-                if (scroll.ScrollableWidth > 0 && delta != 0)
-                {
-                    scroll.ChangeView(Math.Clamp(scroll.HorizontalOffset - delta, 0, scroll.ScrollableWidth), null, null);
-                    e.Handled = true;
-                }
-            };
+            Ui.StopAtEnds(scroll);   // a mouse wheel turns sideways here: the cards only scroll that way
             if (_scrollX > 0)
                 scroll.Loaded += (_, _) => scroll.ChangeView(_scrollX, null, null, disableAnimation: true);
             scroll.ViewChanged += (_, _) => _scrollX = scroll.HorizontalOffset;

@@ -34,6 +34,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             sw.VerticalAlignment = VerticalAlignment.Center;
             ToolTipService.SetToolTip(sw, "Off: the trackpad only clicks, on the number pad too");
             all.Children.Add(sw);
+            // with silent clicking, patterns lose their Snap and Thump (the sound); this keeps them as drawn
+            all.Children.Insert(0, Ui.Text("Quiet with silent clicks", 13));
+            var quiet = Ui.Switch(TapMoment.QuietWithSilent, on => TapMoment.QuietWithSilent = on);
+            quiet.VerticalAlignment = VerticalAlignment.Center;
+            quiet.Margin = new Thickness(0, 0, 12, 0);
+            ToolTipService.SetToolTip(quiet, "On: while clicks are silent, every pattern plays without Snap and Thump, so the trackpad makes no sound. Off: patterns play as drawn");
+            all.Children.Insert(1, quiet);
             HeaderRight.Children.Add(all);
 
             Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
@@ -363,6 +370,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// <summary>Plays a pattern on the trackpad with its bar's line running along, asking for driver access when it needs it.</summary>
     internal static class PatternPlay
     {
+        /// <summary>Snap and Thump are dropped as patterns play (silent clicking, and Quiet with silent clicks on).</summary>
+        public static bool Quiet => DriverSettings.Saved.Silent && TapMoment.QuietWithSilent;
+
+        /// <summary>A pattern as the agent plays it.</summary>
+        public static PatternTap[] AsPlayed(PatternTap[] taps) => Quiet ? PatternTap.Quiet(taps) : taps;
+
         /// <param name="from">From here to <paramref name="to"/>, ms: the taps in between are felt as the line passes them.</param>
         /// <param name="said">Why nothing played; null: it did.</param>
         public static async void Run(PatternTap[] taps, int from, int to, TapTimeline? bar, Action<string?> said)
@@ -378,8 +391,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
             }
             PatternTap[] part = taps.Where(t => t.At >= from && t.At <= to).ToArray();
-            if (DriverSettings.Saved.Silent)
-                part = PatternTap.Quiet(part);   // as the agent plays it
+            part = AsPlayed(part);
             bar?.RunLine(from, to);
             if (part.Length == 0)
             {

@@ -796,6 +796,8 @@ internal static unsafe class FirmPress
             return;
         }
         DesktopLoop.OnFrame(t);
+        if (s_wheelRests && t.Touching && (!s_touchingNow || Environment.TickCount64 - s_lastTouchMs > GestureLiftMs))
+            EndWheelRest();   // a new touch: its scrolling is meant
         s_touchingNow = t.Touching;
         WatchDown(t);
         if (s_state == State.Holding)
@@ -978,6 +980,8 @@ internal static unsafe class FirmPress
         if (Listen.On || Gestures.Recording)
             return;
         Gestures.Listening = true;
+        s_wheels = 0;
+        s_wheelRests = false;
         Listen.Start(s_hwnd);
         Native.SetTimer(s_hwnd, ListenTimer, 15, IntPtr.Zero);
         Gestures.Log("after the press: listening");
@@ -1048,6 +1052,19 @@ internal static unsafe class FirmPress
             EndListen(null, true, drawing: now - s_lastTouchMs <= 60);
     }
 
+    // Windows goes on scrolling after the fingers lift (a flick's momentum), and lifting is what ends listening: the scroll
+    // messages that follow a shape belong to it, until the next touch or this long after the last
+    private const long WheelRestMs = 1500;
+    private static bool s_wheelRests;
+    private static int s_wheels, s_wheelsAfter;   // scroll messages dropped while listening, and after it (for the log)
+
+    private static void EndWheelRest()
+    {
+        s_wheelRests = false;
+        if (s_wheelsAfter > 0)
+            Gestures.Log($"after the press: {s_wheelsAfter} scrolls dropped after it ended");
+    }
+
     /// <summary>Listening ends: the front back, then what runs (the gesture, or the firm press's own action when nothing was drawn in time).</summary>
     private static void EndListen(Gesture? g, bool timedOut, bool drawing = false, Gesture? slide = null)
     {
@@ -1065,6 +1082,10 @@ internal static unsafe class FirmPress
         IntPtr before = Listen.Before;
         Listen.Stop();   // the front back first: the action (Copy, a shortcut) goes to that app
         Gestures.Log($"after the press: {((g ?? slide) is Gesture ran ? ran.Name : drawing ? "time out while drawing" : timedOut ? "nothing drawn" + (s_firmOn ? $", {s_action}" : "") : drew ? "no match" : "cancelled")}");
+        if (s_wheels + Listen.Shielded > 0)
+            Gestures.Log($"after the press: scrolls dropped: {s_wheels} by the hook, {Listen.Shielded} by the shield");
+        s_wheelsAfter = 0;
+        s_wheelRests = (drew || drawing) && slide is null;
         if (g is not null)
             RunAction(g.Action, g.Shortcut, g.Name, before);
         else if (timedOut && s_firmOn && !s_right)
@@ -1330,6 +1351,8 @@ internal static unsafe class FirmPress
                         case Native.WM_MOUSEHWHEEL:
                             if (!pad)
                                 Native.PostMessage(s_hwnd, WmListenEnd, IntPtr.Zero, IntPtr.Zero);
+                            else if (msg != Native.WM_MOUSEMOVE)
+                                s_wheels++;
                             return 1;
                     }
                 }
@@ -1485,6 +1508,11 @@ internal static unsafe class FirmPress
                     case Native.WM_MOUSEHWHEEL:
                         if ((NumberPad.IsOn || s_drawing) && TouchFresh)
                             return 1;   // no scrolling under the number pad or a gesture
+                        if (s_wheelRests && Environment.TickCount64 - s_lastTouchMs <= WheelRestMs)
+                        {
+                            s_wheelsAfter++;
+                            return 1;   // the rest of a shape drawn after a firm press
+                        }
                         break;
                     case Native.WM_LBUTTONUP:
                     case Native.WM_RBUTTONUP:

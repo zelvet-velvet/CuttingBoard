@@ -51,6 +51,7 @@ internal static unsafe partial class Listen
         Draw(1);
         Launcher.ToFront(s_pill);
         Claim(true);
+        Shield(true);
     }
 
     /// <summary>Done: Windows' gestures back, the pill gone, the front back where it was.</summary>
@@ -61,6 +62,7 @@ internal static unsafe partial class Listen
         On = false;
         bool shown = Shown;
         Shown = false;
+        Shield(false);
         if (!shown)
             return;   // ended before the press was let go: the front never moved
         Claim(false);
@@ -77,6 +79,60 @@ internal static unsafe partial class Listen
         if (Shown)
             Draw(left);
     }
+
+    // ---------------------------------------------------------------- scrolling
+
+    // Windows gives some apps the trackpad's scrolling directly, past the mouse hook (user 2026-12-16: the page still
+    // scrolled while listening). It goes to the window under the pointer, and the pill lets input through, so an all but
+    // clear window lies under the pointer meanwhile (it stays still) and takes it.
+    private const string ShieldClass = "CuttingBoard.Agent.Shield";
+    private const int ShieldHalf = 40;
+    private static IntPtr s_shield;
+
+    /// <summary>Scroll messages the shield took since listening began (for the log).</summary>
+    public static int Shielded { get; private set; }
+
+    private static void Shield(bool on)
+    {
+        if (!on)
+        {
+            if (s_shield != IntPtr.Zero)
+                Native.ShowWindow(s_shield, Native.SW_HIDE);
+            return;
+        }
+        Shielded = 0;
+        if (s_shield == IntPtr.Zero)
+        {
+            IntPtr instance = Native.GetModuleHandle(null);
+            fixed (char* cls = ShieldClass)
+            {
+                Native.WNDCLASSEXW wc = new() { cbSize = (uint)sizeof(Native.WNDCLASSEXW), lpfnWndProc = &ShieldProc, hInstance = instance, lpszClassName = cls };
+                Native.RegisterClassEx(&wc);
+                s_shield = Native.CreateWindowEx(Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_LAYERED | 0x08000000 /* WS_EX_NOACTIVATE */,
+                    cls, cls, Native.WS_POPUP, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+            }
+            if (s_shield == IntPtr.Zero)
+                return;
+            SetLayeredWindowAttributes(s_shield, 0, 1, 2);   // LWA_ALPHA, 1 of 255: not seen, but input lands on it (0 would let it through)
+        }
+        Native.PT at;
+        Native.GetCursorPos(&at);
+        Native.SetWindowPos(s_shield, Native.HWND_TOPMOST, at.X - ShieldHalf, at.Y - ShieldHalf, 2 * ShieldHalf, 2 * ShieldHalf, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+    }
+
+    [UnmanagedCallersOnly]
+    private static IntPtr ShieldProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg is 0x020A or 0x020E or 0x024E or 0x024F)   // WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_POINTERWHEEL, WM_POINTERHWHEEL
+        {
+            Shielded++;
+            return IntPtr.Zero;
+        }
+        return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetLayeredWindowAttributes(IntPtr w, uint key, byte alpha, uint flags);
 
     // ---------------------------------------------------------------- Windows' gestures
 

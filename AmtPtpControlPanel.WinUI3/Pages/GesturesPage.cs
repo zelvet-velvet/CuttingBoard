@@ -498,7 +498,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_draft is not null)
                 head.IsHitTestVisible = headOn.IsHitTestVisible = false;
             var rows = new StackPanel { Spacing = 4 };
-            var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) };
+            var scroll = Ui.StopAtEnds(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) });
             bool pressDraw = PressDraw;
             FrameworkElement? picked = null;
             FrameworkElement Row(int i, UIElement art, string name, string fingers, bool on, Action<bool> switched)
@@ -640,7 +640,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 var make = new List<(string, string?, string?, FrameworkElement)>
                 {
                     ("Name", null, null, NameBox(d.Name, NextName(), v => d.Name = v)),
-                    ("Action", null, null, Ui.Dropdown(d.Action.Length > 0 ? d.Action : "Choose…", 170, ActionsFor(d.Takes), v =>
+                    ("Action", null, null, Ui.Dropdown(d.Action.Length > 0 ? d.Action : "Choose", 170, ActionsFor(d.Takes), v =>
                     {
                         if (v != d.Action)
                             d.Shortcut = "";
@@ -794,7 +794,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 case "Open app":
                 {
                     AppTarget? t = AppTarget.Parse(detail);
-                    Button b = DetailButton(t is null ? null : AppList.Icon(t), t?.Name ?? "Choose…", false);
+                    Button b = DetailButton(t is null ? null : AppList.Icon(t), t?.Name ?? "Choose", false);
                     b.Click += (_, _) => OpenAppPanel.Show(b, gesture, t, v =>
                     {
                         t = v;
@@ -806,12 +806,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 case "Run command":
                 {
                     CommandTarget c = CommandTarget.Parse(detail);
-                    Button b = DetailButton(null, c.Command.Length > 0 ? c.Command : "Type it…", c.Command.Length > 0);
+                    Button b = DetailButton(null, c.Command.Length > 0 ? c.Command : "Type it", c.Command.Length > 0);
                     b.Click += (_, _) => CommandPanel.Show(b, gesture, c, v =>
                     {
                         c = v;
                         changed(v.Format());
-                        b.Content = DetailContent(null, v.Command.Length > 0 ? v.Command : "Type it…", v.Command.Length > 0);
+                        b.Content = DetailContent(null, v.Command.Length > 0 ? v.Command : "Type it", v.Command.Length > 0);
                     });
                     return ("Command", null, null, b);
                 }
@@ -936,7 +936,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 if (KeyRecorder.Recording)
                     return;
-                Show("", "Press keys…");
+                Show("", "Press keys");
                 if (box.XamlRoot?.Content is UIElement root)
                 {
                     outside = (_, e) =>
@@ -1135,7 +1135,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _ => action,
             };
             bool needs = action is "Open app" or "Run command" or "Custom shortcut";
-            var choices = (needs ? new[] { "Change…" } : Array.Empty<string>()).Concat(nothing ? new[] { "Nothing" } : Array.Empty<string>())
+            var choices = (needs ? new[] { "Change" } : Array.Empty<string>()).Concat(nothing ? new[] { "Nothing" } : Array.Empty<string>())
                 .Concat(actions).ToArray();
             Button? b = null;
             void Ask(string a)
@@ -1155,7 +1155,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             b = Ui.Dropdown(shown, width, choices, v =>
             {
-                if (v == "Change…")
+                if (v == "Change")
                     Ask(action);
                 else if (v is "Open app" or "Run command" or "Custom shortcut")
                     Ask(v);

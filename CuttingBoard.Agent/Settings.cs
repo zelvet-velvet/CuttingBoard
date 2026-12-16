@@ -28,6 +28,7 @@ internal static class Settings
         NumberPadDone = "NumberPad.Done", NumberPadHoldTaps = "NumberPad.HoldPattern", NumberPadHoldSaved = "NumberPad.HoldSaved",
         NumberPadTypeWith = "NumberPad.TypeWith", NumberPadResting = "NumberPad.Resting", NumberPadFeel = "NumberPad.Feel",
         NumberPadRepeat = "NumberPad.Repeat", NumberPadBetween = "NumberPad.Between", ZonesSnap = "Zones.Snap", ZonesOn = "Zones.On",
+        GameProfiles = "GameProfiles", ProfileList = "Profiles", ProfileTry = "Profiles.Try", ProfileBase = "Profiles.Base", ThumbRightClick = "ThumbRightClick", ThumbRightClickArea = "ThumbRightClick.Area",
         FirmPressOn = "FirmPress.On", GesturesTapBack = "Gestures.TapBack", GesturesTapBackFeel = "Gestures.TapBackFeel", FirmPressAction = "FirmPress.Action", FirmPressShortcut = "FirmPress.Shortcut",
         GesturesPressDraw = "Gestures.PressThenDraw", GesturesPillPlace = "Gestures.PillPlace", GesturesDrawWithin = "Gestures.DrawWithinMs",
         FirmPressThreshold = "FirmPress.Threshold", GesturesTapBackPattern = "Gestures.TapBackPattern",
@@ -37,6 +38,121 @@ internal static class Settings
 
     /// <summary>Loop desktops jumps with Windows' slide (default) or at once.</summary>
     public static bool LoopDesktopsInstant => Get(LoopDesktopsMode, "Slide") == "Instant";
+
+    /// <summary>
+    /// A profile of the Zones page: what the trackpad does while its app is in front. <see cref="Id"/>: a Store app's id,
+    /// or a program (matched by its file's name); empty: a normal profile, which runs everywhere else once picked
+    /// (<see cref="BaseProfile"/>; Default, no profile, until one is). A usual one has zones of its
+    /// own; in a <see cref="Game"/> one CuttingBoard rests but for its zones (GameZones), and the clicks are Windows' own.
+    /// <see cref="RightClick"/>: from before Right click was a zone's action (<see cref="MoveRightClicks"/>), now "As in
+    /// Windows". <see cref="On"/>: a game one can be turned off and kept.
+    /// </summary>
+    public sealed record Profile(string Name, string Id, bool Game, string RightClick, bool On = true)
+    {
+        /// <summary>No app turns it on: it runs everywhere else, when picked.</summary>
+        public bool Normal => Id.Length == 0 && !Game;
+
+        public RightArea Area => RightArea.Parse(RightClick);
+    }
+
+    /// <summary>
+    /// The right-click area in percent of the trackpad; <see cref="Own"/> false: as set in Windows. Windows has its area only
+    /// from the bottom right corner, so it gets one that reaches over this (<see cref="BoxW"/>, <see cref="BoxH"/>), and the
+    /// agent makes left clicks of the presses <see cref="Beside"/> it (FirmPress).
+    /// </summary>
+    public readonly record struct RightArea(int X, int Y, int W, int H)
+    {
+        public const int Min = 5;
+        public static readonly RightArea Default = new(0, 60, 100, 40), Windows = new(0, 0, 0, 0);
+
+        public bool Own => W > 0 && H > 0;
+        public int BoxW => 100 - X;
+        public int BoxH => 100 - Y;
+        /// <summary>In Windows' corner: nothing is beside it, every click is Windows' own.</summary>
+        public bool InCorner => X + W >= 100 && Y + H >= 100;
+
+        /// <summary>At this place (0-1) Windows makes a right click, but it isn't in the area.</summary>
+        public bool Beside(double x, double y) =>
+            Own && !InCorner && x * 100 >= X && y * 100 >= Y && (x * 100 > X + W || y * 100 > Y + H);
+
+        public string Format() => $"{X} {Y} {W} {H}";
+
+        public static RightArea Of(int x, int y, int w, int h)
+        {
+            (w, h) = (Math.Clamp(w, Min, 100), Math.Clamp(h, Min, 100));
+            return new(Math.Clamp(x, 0, 100 - w), Math.Clamp(y, 0, 100 - h), w, h);
+        }
+
+        public static RightArea Parse(string text)
+        {
+            int[] n = Array.ConvertAll(text.Split(' '), v => int.TryParse(v, out int i) ? i : -1);
+            if (text == "As in Windows" || (n.Length is 2 or 4 && n[^1] == 0))
+                return Windows;
+            if (Array.IndexOf(n, -1) >= 0 || n.Length is not (2 or 4))
+                return text == "Bottom half" ? new(0, 50, 100, 50) : Default;   // the choices it had at first
+            return n.Length == 4 ? Of(n[0], n[1], n[2], n[3]) : Of(100 - n[0], 100 - n[1], n[0], n[1]);
+        }
+    }
+
+    /// <summary>A zone's action that is no action of CuttingBoard's: Windows' own right-click zone is set to it while its
+    /// profile runs (Profiles), so a press there is the trackpad's right button, in a game too. Pressed, one a profile.</summary>
+    public const string RightClickAction = "Right click";
+
+    /// <summary>A Right click zone as Windows' area, in percent.</summary>
+    public static RightArea AreaOf(Zone z) =>
+        RightArea.Of((int)Math.Round(z.X * 100), (int)Math.Round(z.Y * 100), (int)Math.Round(z.W * 100), (int)Math.Round(z.H * 100));
+
+    /// <summary>
+    /// Before Right click was a zone's action, Default had a Thumb right click switch with its area, and a game profile its
+    /// area: each becomes a Right click zone of its profile (where it has none), once.
+    /// </summary>
+    public static void MoveRightClicks()
+    {
+        var zones = Zones.ToList();
+        bool changed = false;
+        void To(string profile, RightArea a)
+        {
+            if (!a.Own || zones.Any(z => z.Profile == profile && z.Action == RightClickAction))
+                return;
+            zones.Add(new Zone(RightClickAction, "Press", RightClickAction, false, a.X / 100.0, a.Y / 100.0, a.W / 100.0, a.H / 100.0, "", profile));
+            changed = true;
+        }
+        if (GetBool(ThumbRightClick, false))
+            To("", RightArea.Parse(Get(ThumbRightClickArea, "")));
+        var all = AllProfiles;
+        foreach (Profile p in all.Where(p => p.Game && p.Area.Own))
+            To(p.Name, p.Area);
+        if (changed)
+            SetZones(zones);
+        if (GetBool(ThumbRightClick, false))
+            SetBool(ThumbRightClick, false);
+        if (all.Any(p => p.RightClick != "As in Windows"))
+            AllProfiles = all.ConvertAll(p => p with { RightClick = "As in Windows" });
+    }
+
+    /// <summary>The normal profile picked to run everywhere no app's profile does ("" Default; one deleted meanwhile: Default).</summary>
+    public static string BaseProfile =>
+        Get(ProfileBase, "") is var b && AllProfiles.Exists(p => p.Name == b && p.Normal) ? b : "";
+
+    /// <summary>The agent keeps the name of the profile that runs here (empty: Default), for the Zones page to show.</summary>
+    public static readonly string ProfileNowPath = Path.Combine(Folder, "profile-now.txt");
+
+    /// <summary>The profiles, game ones only while Settings › Features › Game profiles is on.</summary>
+    public static List<Profile> Profiles => AllProfiles.FindAll(p => !p.Game || GetBool(GameProfiles, false));
+
+    public static List<Profile> AllProfiles
+    {
+        get
+        {
+            var list = new List<Profile>();
+            foreach (string one in Get(ProfileList, "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                if (one.Split(',') is { Length: 4 or 5 } p && p[0].Length > 0)
+                    list.Add(new Profile(Uri.UnescapeDataString(p[0]), Uri.UnescapeDataString(p[1]), p[2] == "1", Uri.UnescapeDataString(p[3]), p.Length < 5 || p[4] == "1"));
+            return list;
+        }
+        set => Set(ProfileList, string.Join(';', value.ConvertAll(p =>
+            $"{Uri.EscapeDataString(p.Name)},{Uri.EscapeDataString(p.Id)},{(p.Game ? 1 : 0)},{Uri.EscapeDataString(p.RightClick)},{(p.On ? 1 : 0)}")));
+    }
 
     /// <summary>How hard a firm press is (pressure 0-255), set on the Click page's Try it: 130-220, below that hard
     /// normal clicks set it off, above it it's hard to reach (Phase 2: clicks peaked 65-128, hard presses 199-238).</summary>
@@ -358,8 +474,9 @@ internal static class Settings
     public static string NumberPadBetweenNow => Pick(NumberPadBetween, NumberPadBetweens);
 
     /// <summary>One zone: a rectangle in fractions of the surface (0-1), what starts it and what it does, with the
-    /// action's detail (the keys of a custom shortcut, the app, the command) as for a gesture.</summary>
-    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H, string Detail = "");
+    /// action's detail (the keys of a custom shortcut, the app, the command) as for a gesture, and the profile it is of
+    /// ("" Default).</summary>
+    public sealed record Zone(string Name, string Trigger, string Action, bool Haptic, double X, double Y, double W, double H, string Detail = "", string Profile = "");
 
     private static readonly object s_lock = new();
     private static Dictionary<string, string> s_values = new(StringComparer.OrdinalIgnoreCase);
@@ -537,18 +654,19 @@ internal static class Settings
         }
     }
 
-    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H|Detail ('|' can't be typed into a name: it's dropped when saving;
+    // a zone line: Name|Trigger|Action|Haptic|X|Y|W|H|Detail|Profile, the last only outside Default ('|' can't be typed into a name: it's dropped when saving;
     // the detail is escaped, so it keeps its own; before Phase 6 there was no detail)
     private static Zone? ParseZone(string value)
     {
         string[] p = value.Split('|');
-        if (p.Length is not (8 or 9))
+        if (p.Length is not (8 or 9 or 10))
             return null;
         var n = new double[4];
         for (int i = 0; i < 4; i++)
             if (!double.TryParse(p[4 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out n[i]) || n[i] < 0 || n[i] > 1)
                 return null;
-        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3], p.Length == 9 ? Uri.UnescapeDataString(p[8]) : "");
+        return new Zone(p[0], p[1], p[2], p[3] == "1", n[0], n[1], n[2], n[3], p.Length >= 9 ? Uri.UnescapeDataString(p[8]) : "",
+            p.Length == 10 ? Uri.UnescapeDataString(p[9]) : "");
     }
 
     private static string Clean(string s) => s.Replace("|", "").Replace("\r", "").Replace("\n", "");
@@ -559,7 +677,7 @@ internal static class Settings
     private static void Save()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H|Detail (fractions of the surface)");
+        sb.AppendLine("# CuttingBoard settings, shared by the settings app and the agent. Zone=Name|Trigger|Action|Haptic|X|Y|W|H|Detail|Profile (fractions of the surface)");
         var keys = new List<string>(s_values.Keys);
         keys.Sort(StringComparer.OrdinalIgnoreCase);
         foreach (string key in keys)
@@ -571,7 +689,8 @@ internal static class Settings
             foreach (Zone z in s_zones)
                 sb.Append(ZoneKey).Append('=').Append(Clean(z.Name)).Append('|').Append(Clean(z.Trigger)).Append('|')
                   .Append(Clean(z.Action)).Append('|').Append(z.Haptic ? '1' : '0').Append('|').Append(Num(z.X)).Append('|')
-                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').Append(Num(z.H)).Append('|').AppendLine(Uri.EscapeDataString(z.Detail));
+                  .Append(Num(z.Y)).Append('|').Append(Num(z.W)).Append('|').Append(Num(z.H)).Append('|').Append(Uri.EscapeDataString(z.Detail))
+                  .AppendLine(z.Profile.Length > 0 ? "|" + Uri.EscapeDataString(z.Profile) : "");
         }
         foreach (Gesture g in s_gestures)
             sb.Append(GestureKey).Append('=').AppendLine(g.Format());

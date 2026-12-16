@@ -246,7 +246,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
                 var badge = Ui.Badge((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 badge.Width = 20;
-                badge.Padding = new Thickness(0);
                 var words = Ui.Text(steps[i], 12);
                 words.Margin = new Thickness(8, 0, 0, 0);
                 words.VerticalAlignment = VerticalAlignment.Center;
@@ -772,7 +771,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (b.Flyout is MenuFlyout menu)
             {
                 menu.Items.Add(new MenuFlyoutSeparator());
-                var custom = new MenuFlyoutItem { Text = "Customize…", MinWidth = 142 };
+                var custom = new MenuFlyoutItem { Text = "Customize", MinWidth = 142 };
                 custom.Click += (_, _) => Customize();
                 menu.Items.Add(custom);
             }

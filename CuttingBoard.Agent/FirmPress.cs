@@ -42,8 +42,8 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
-    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmHand = Native.WM_APP + 17, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+    private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9, ProfileTimer = 10;
     private const uint TimeStaysMs = 900;   // a slide's pill, after the fingers lift (or until the pointer moves)
     // no frame for this long: the fingers are gone, though the trackpad never said so
     private const uint GestureLiftMs = 150;
@@ -400,6 +400,11 @@ internal static unsafe class FirmPress
         DesktopLoop.Read();
         Gestures.Read();
         Zones.Read();
+        Profiles.Read(ProfileChanged);
+        if (Profiles.Watching)
+            Native.SetTimer(s_hwnd, ProfileTimer, 250, IntPtr.Zero);
+        else
+            Native.KillTimer(s_hwnd, ProfileTimer);
         if (!s_padAllowed && NumberPad.IsOn)
             SetPad(false);
         Hook();
@@ -409,8 +414,10 @@ internal static unsafe class FirmPress
     /// on touch need only the touches, never the mouse hook.</summary>
     private static void Hook()
     {
-        bool on = s_firmOn || s_pressDraw || Zones.NeedsHook || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
+        bool on = s_firmOn || s_pressDraw || Zones.NeedsHook || Profiles.AreaMoved || Gestures.FirmOne || Gestures.FirmMany || Gestures.RecorderOpen || NumberPad.IsOn || (s_padAllowed && s_padTurnOn != "From the tray");
         bool touches = on || DesktopLoop.On || Gestures.On;
+        if (Profiles.Game)
+            on = touches = GameZones.On || Profiles.AreaMoved;   // the game gets Windows' own clicks; touches only for its zones and a moved right-click area
         if (touches && !s_touching)
             s_touching = TouchReader.Start(s_hwnd);
         if (on && s_hook == IntPtr.Zero)
@@ -430,6 +437,40 @@ internal static unsafe class FirmPress
             TouchReader.Stop();
             s_touching = false;
         }
+    }
+
+    /// <summary>Another profile runs: its zones; in a game everything here lets go, and listens again after.</summary>
+    private static void ProfileChanged()
+    {
+        GameZones.Release();
+        if (s_gameLeft)
+        {
+            s_gameLeft = false;
+            Send(right: false, down: false, up: true);
+        }
+        Zones.Use();
+        if (Profiles.Game)
+        {
+            if (Slide.On)
+                EndSlide();
+            if (NumberPad.IsOn)
+                SetPad(false);
+            // nothing of a press or gesture under way may come out in the game as a late click
+            foreach (nuint timer in new[] { HoldTimer, PadHoldTimer, KeyTimer, RepeatTimer, GestureTimer, DownTimer })
+                Native.KillTimer(s_hwnd, timer);
+            Gestures.Drop();
+            // a press held back: the whole click now, as its release may pass before a replayed press would; one being
+            // sent: let go after it. No button stays down in the game.
+            if (s_state == State.Holding)
+            {
+                s_state = State.Idle;
+                Click(down: true, up: true);
+            }
+            else if (s_replayPending)
+                Send(s_replayRight, down: false, up: true);
+            s_touchingNow = s_button = false;
+        }
+        Hook();
     }
 
     private static bool s_touching;
@@ -492,6 +533,10 @@ internal static unsafe class FirmPress
                 case WmZone:
                     RunZone((int)wParam, afterClick: lParam != IntPtr.Zero);
                     return 0;
+                case WmHand:
+                    Gestures.Log(wParam == 2 ? $"beside the right-click area: made a left click ({lParam} finger{(lParam == 1 ? "" : "s")} down)"
+                        : $"hand: {(wParam != IntPtr.Zero ? "right" : "left")} click, Windows' own ({lParam} fingers down)");
+                    return 0;
                 case WmTapDrag:
                     Gestures.Log($"click: Windows' tap and drag, {wParam} ms");
                     return 0;
@@ -502,6 +547,9 @@ internal static unsafe class FirmPress
                     Native.KillTimer(s_hwnd, TimeTimer);
                     if (!Slide.On)
                         Listen.HideTime();
+                    return 0;
+                case Native.WM_TIMER when wParam == (IntPtr)ProfileTimer:
+                    Profiles.Check();
                     return 0;
                 case Native.WM_TIMER when wParam == (IntPtr)DownTimer:
                     CheckDown();
@@ -543,7 +591,7 @@ internal static unsafe class FirmPress
                     Click(down: true, up: true);
                     return 0;
                 case WmPadToggle:
-                    if (s_padAllowed || NumberPad.IsOn)
+                    if ((s_padAllowed || NumberPad.IsOn) && !Profiles.Game)
                         SetPad(!NumberPad.IsOn);
                     return 0;
                 case WmHoldLetGo:
@@ -736,7 +784,20 @@ internal static unsafe class FirmPress
 
     private static void OnFrame(Touch t)
     {
+        if (Profiles.Game)
+        {
+            s_touchingNow = t.Touching;
+            s_button = t.Button;
+            if (t.Touching)
+                s_touch = t;
+            Track();
+            WatchHand();
+            GameZones.Frame(t, i => RunZone(i, afterClick: false));
+            return;
+        }
         DesktopLoop.OnFrame(t);
+        if (s_wheelRests && t.Touching && (!s_touchingNow || Environment.TickCount64 - s_lastTouchMs > GestureLiftMs))
+            EndWheelRest();   // a new touch: its scrolling is meant
         s_touchingNow = t.Touching;
         WatchDown(t);
         if (s_state == State.Holding)
@@ -793,6 +854,7 @@ internal static unsafe class FirmPress
         if (s_hook == IntPtr.Zero)
             return;   // touches on for the desktop loop or gestures on touch only
         Track();
+        WatchHand();
         bool wasDown = s_button;
         s_button = t.Button;
         if (TouchReader.ButtonKnown && t.Button != wasDown)
@@ -830,8 +892,9 @@ internal static unsafe class FirmPress
         // it, if they stayed where they were). No firm press needed: nothing else starts with a two-finger click and a
         // move, and asking for one within the hold-back missed most goes (user 2026-12-14). A two-finger tap has no button
         // down and stays the click it was.
-        if (s_state == State.Holding && !s_padPlace && t.Button && t.Fingers == 2 && Gestures.StartsFirm(2))
+        if (s_state == State.Holding && !s_padPlace && t.Button && t.Fingers == 2 && !s_handFrame && Gestures.StartsFirm(2))
         {
+            Gestures.Log($"two-finger press, the pointer waits for a gesture: {s_handWhy}");
             s_state = State.Firm;
             Native.KillTimer(s_hwnd, HoldTimer);
             s_drawing = true;
@@ -840,7 +903,7 @@ internal static unsafe class FirmPress
         if (t.Pressure < s_threshold)
             return;
         // three fingers and more pressed firmly: Windows sends no click for it, or one of its own gestures
-        if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !NumberPad.IsOn && (PressDraws || Gestures.StartsFirm(t.Fingers)))
+        if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !s_handFrame && !NumberPad.IsOn && (PressDraws || Gestures.StartsFirm(t.Fingers)))
         {
             if (PressDraws)
                 StartListen();
@@ -917,6 +980,8 @@ internal static unsafe class FirmPress
         if (Listen.On || Gestures.Recording)
             return;
         Gestures.Listening = true;
+        s_wheels = 0;
+        s_wheelRests = false;
         Listen.Start(s_hwnd);
         Native.SetTimer(s_hwnd, ListenTimer, 15, IntPtr.Zero);
         Gestures.Log("after the press: listening");
@@ -987,6 +1052,19 @@ internal static unsafe class FirmPress
             EndListen(null, true, drawing: now - s_lastTouchMs <= 60);
     }
 
+    // Windows goes on scrolling after the fingers lift (a flick's momentum), and lifting is what ends listening: the scroll
+    // messages that follow a shape belong to it, until the next touch or this long after the last
+    private const long WheelRestMs = 1500;
+    private static bool s_wheelRests;
+    private static int s_wheels, s_wheelsAfter;   // scroll messages dropped while listening, and after it (for the log)
+
+    private static void EndWheelRest()
+    {
+        s_wheelRests = false;
+        if (s_wheelsAfter > 0)
+            Gestures.Log($"after the press: {s_wheelsAfter} scrolls dropped after it ended");
+    }
+
     /// <summary>Listening ends: the front back, then what runs (the gesture, or the firm press's own action when nothing was drawn in time).</summary>
     private static void EndListen(Gesture? g, bool timedOut, bool drawing = false, Gesture? slide = null)
     {
@@ -1004,6 +1082,10 @@ internal static unsafe class FirmPress
         IntPtr before = Listen.Before;
         Listen.Stop();   // the front back first: the action (Copy, a shortcut) goes to that app
         Gestures.Log($"after the press: {((g ?? slide) is Gesture ran ? ran.Name : drawing ? "time out while drawing" : timedOut ? "nothing drawn" + (s_firmOn ? $", {s_action}" : "") : drew ? "no match" : "cancelled")}");
+        if (s_wheels + Listen.Shielded > 0)
+            Gestures.Log($"after the press: scrolls dropped: {s_wheels} by the hook, {Listen.Shielded} by the shield");
+        s_wheelsAfter = 0;
+        s_wheelRests = (drew || drawing) && slide is null;
         if (g is not null)
             RunAction(g.Action, g.Shortcut, g.Name, before);
         else if (timedOut && s_firmOn && !s_right)
@@ -1132,6 +1214,71 @@ internal static unsafe class FirmPress
             NumberPad.Tick(s_ticks[s_padTicks++].Tap);
     }
 
+    // the hand: a finger has moved this far since it landed (mm), or the last one came this much later than the first,
+    // or two are this far apart (mm)
+    private const int HandLaterMs = 200;
+    private const double HandMovedMm = 4, HandApartMm = 35, PadWmm = 160, PadHmm = 114.9;
+    private static bool s_handFrame;   // the fingers are down as the hand has them, in the last frame
+    private static string s_handWhy = "";
+
+    /// <summary>
+    /// Each frame: are the fingers down as a hand that points and clicks has them, one moving the pointer, another come to
+    /// press? Then one has already moved, or they landed one after the other, or (the thumb) far apart. Fingers that land
+    /// together, side by side, and press where they are start a recorded gesture, or are Windows' right click.
+    /// </summary>
+    private static void WatchHand()
+    {
+        s_handFrame = false;
+        if (s_fingerCount is < 2 or > 3)
+            return;
+        long first = long.MaxValue, last = 0;
+        double moved = 0;
+        for (int i = 0; i < s_fingerCount; i++)
+        {
+            Finger f = s_fingers[i];
+            (first, last) = (Math.Min(first, f.LandedMs), Math.Max(last, f.LandedMs));
+            moved = Math.Max(moved, Mm(f.X - f.FirstX, f.Y - f.FirstY));
+        }
+        double apart = s_fingerCount == 2 ? Mm(s_fingers[0].X - s_fingers[1].X, s_fingers[0].Y - s_fingers[1].Y) : 0;
+        s_handFrame = moved >= HandMovedMm || last - first >= HandLaterMs || apart >= HandApartMm;
+        if (!s_handFrame)
+            s_handWhy = $"landed {last - first} ms apart, {apart:0} mm between them, moved {moved:0.0} mm";
+    }
+
+    private static double Mm(double x, double y) => Math.Sqrt(x * PadWmm * x * PadWmm + y * PadHmm * y * PadHmm);
+
+    /// <summary>
+    /// This press is the hand's: Windows' own click, never held back, and the pointer moves on. Whatever the settings are
+    /// (it hung on two switches at first, and froze the pointer with both off, user 2026-12-15).
+    /// </summary>
+    private static bool HandPress() =>
+        !NumberPad.IsOn && s_touchingNow && !s_drawing && !Gestures.Recording && s_handFrame;
+
+    // a press beside the right-click area is being made a left one (its release too)
+    private static bool s_turned;
+
+    /// <summary>The finger that presses (the one whose pressure just rose the most: another may rest harder) is where Windows
+    /// makes a right click, but beside the area. Two fingers that press together are Windows' right click wherever they are.</summary>
+    private static bool BesideArea()
+    {
+        if (!Profiles.AreaMoved || !s_touchingNow || s_fingerCount == 0 || (s_fingerCount > 1 && !s_handFrame))
+            return false;
+        Finger f = s_fingers[0];
+        for (int i = 1; i < s_fingerCount; i++)
+            if (s_fingers[i].Rise > f.Rise)
+                f = s_fingers[i];
+        return Profiles.Area.Beside(f.X, f.Y);
+    }
+
+    /// <summary>The left press goes out at once; the right one is dropped (1).</summary>
+    private static IntPtr TurnedDown(uint msg)
+    {
+        (s_state, s_turned, s_right, s_upMsg) = (State.Replayed, true, false, msg + 1);
+        ReplayDown();
+        Native.PostMessage(s_hwnd, WmHand, 2, s_fingerCount);
+        return 1;
+    }
+
     private static bool TouchFresh => Environment.TickCount64 - s_lastTouchMs <= (NumberPad.IsOn && s_typeTouch ? TapClickMs : TouchFreshMs);
 
     /// <summary>The number pad is on and reads the presses itself (the trackpad's button, or fingers landing): Windows' clicks are dropped.</summary>
@@ -1144,6 +1291,39 @@ internal static unsafe class FirmPress
         try
         {
             var m = (Native.MSLLHOOKSTRUCT*)lParam;
+            if (Profiles.Game)
+            {
+                // a game: everything passes, but Windows' tap-to-click for a tap that a zone took (no finger is down then,
+                // so a press never counts)
+                uint g = (uint)wParam;
+                if (code >= 0 && (m->flags & Native.LLMHF_INJECTED) == 0)
+                {
+                    if (g is Native.WM_LBUTTONDOWN or Native.WM_RBUTTONDOWN && !s_touchingNow && GameZones.TakeTapClick())
+                    {
+                        s_gameUp = g + 1;
+                        return 1;
+                    }
+                    if (g == Native.WM_RBUTTONDOWN && BesideArea())
+                    {
+                        s_gameLeft = true;   // beside the right-click area: a left click, sent
+                        Send(right: false, down: true, up: false);
+                        Native.PostMessage(s_hwnd, WmHand, 2, s_fingerCount);
+                        return 1;
+                    }
+                    if (s_gameLeft && g == Native.WM_RBUTTONUP)
+                    {
+                        s_gameLeft = false;
+                        Send(right: false, down: false, up: true);
+                        return 1;
+                    }
+                    if (s_gameUp != 0 && g == s_gameUp)
+                    {
+                        s_gameUp = 0;
+                        return 1;
+                    }
+                }
+                return Native.CallNextHookEx(s_hook, code, wParam, lParam);
+            }
             // By the pointer: the pill follows a mouse, not a finger on the trackpad (user 2026-12-15: typing slides the
             // finger, the pill stayed under it no more)
             if (code >= 0 && (uint)wParam == Native.WM_MOUSEMOVE && NumberPad.IsOn
@@ -1171,6 +1351,8 @@ internal static unsafe class FirmPress
                         case Native.WM_MOUSEHWHEEL:
                             if (!pad)
                                 Native.PostMessage(s_hwnd, WmListenEnd, IntPtr.Zero, IntPtr.Zero);
+                            else if (msg != Native.WM_MOUSEMOVE)
+                                s_wheels++;
                             return 1;
                     }
                 }
@@ -1210,6 +1392,23 @@ internal static unsafe class FirmPress
                             s_upMsg = msg + 1;
                             return 1;
                         }
+                        // the hand: a thumb or index press while another finger moves the pointer is
+                        // Windows' own click, never held back
+                        // beside the right-click area (moved from Windows' corner): Windows' right press is a left one from
+                        // here on; its own never reaches the app, a left one is sent
+                        s_turned = false;
+                        bool turn = right && !NumberPad.IsOn && BesideArea();
+                        if (HandPress())
+                        {
+                            s_state = State.Idle;
+                            Native.KillTimer(s_hwnd, HoldTimer);
+                            if (turn)
+                                return TurnedDown(msg);
+                            if (msg != Native.WM_MBUTTONDOWN)
+                                Out(right, replayed: false);
+                            Native.PostMessage(s_hwnd, WmHand, right ? 1 : IntPtr.Zero, s_fingerCount);   // written off the hook
+                            break;
+                        }
                         if (s_state != State.Idle)
                         {
                             Native.KillTimer(s_hwnd, PadHoldTimer);
@@ -1238,6 +1437,8 @@ internal static unsafe class FirmPress
                         // a middle click (three fingers clicking) only types, while the number pad is on
                         if (!TouchFresh || (msg == Native.WM_MBUTTONDOWN && !NumberPad.IsOn))
                             break;
+                        if (turn)
+                            (right, s_turned) = (false, true);
                         s_right = right;
                         s_upMsg = msg + 1;   // each button's up follows its down
                         s_downTouch = s_touch;
@@ -1274,6 +1475,8 @@ internal static unsafe class FirmPress
                             Native.SetTimer(s_hwnd, HoldTimer, pad ? PadWaitMs : HoldMs, IntPtr.Zero);
                             return 1;   // held back for now
                         }
+                        if (turn)
+                            return TurnedDown(msg);
                         if (msg != Native.WM_MBUTTONDOWN)
                             Out(right, replayed: false);
                         break;
@@ -1305,6 +1508,11 @@ internal static unsafe class FirmPress
                     case Native.WM_MOUSEHWHEEL:
                         if ((NumberPad.IsOn || s_drawing) && TouchFresh)
                             return 1;   // no scrolling under the number pad or a gesture
+                        if (s_wheelRests && Environment.TickCount64 - s_lastTouchMs <= WheelRestMs)
+                        {
+                            s_wheelsAfter++;
+                            return 1;   // the rest of a shape drawn after a firm press
+                        }
                         break;
                     case Native.WM_LBUTTONUP:
                     case Native.WM_RBUTTONUP:
@@ -1328,6 +1536,8 @@ internal static unsafe class FirmPress
                             break;
                         }
                         s_state = State.Idle;
+                        bool turned = s_turned;
+                        s_turned = false;
                         if (was == State.Replayed && s_replayPending)
                         {
                             // the drag's replayed press hasn't been sent yet: this up would come before it, and its press
@@ -1337,6 +1547,12 @@ internal static unsafe class FirmPress
                         }
                         switch (was)
                         {
+                            case State.Replayed when turned:
+                                // its sent left press is let go the same way
+                                if (s_out)
+                                    In();
+                                Send(right: false, down: false, up: true);
+                                return 1;
                             case State.Holding:
                                 Native.KillTimer(s_hwnd, HoldTimer);
                                 Native.PostMessage(s_hwnd, WmReplayClick, IntPtr.Zero, IntPtr.Zero);
@@ -1491,6 +1707,8 @@ internal static unsafe class FirmPress
         }
     }
 
+    private static bool s_gameLeft;   // in a game a press beside the right-click area is a left one, down now
+    private static uint s_gameUp;      // the release of a tap's click dropped in a game
     private static long s_zoneTapMs;   // a zone's tap ran its action then: Windows' click for it is dropped
 
     /// <summary>A zone's action, and its tap back (the zone's Haptic tap and the Tap back page's "A zone runs").</summary>
@@ -1570,12 +1788,23 @@ internal static unsafe class Keys
         Native.SendInput(n, inputs, sizeof(Native.INPUT));
     }
 
+    /// <summary>Presses the keys in order, or lets them go in reverse: a key held in a game (GameZones).</summary>
+    public static void Hold(ushort[] keys, bool up)
+    {
+        if (keys.Length == 0 || keys.Length > KeyNames.Max)
+            return;
+        Native.INPUT* inputs = stackalloc Native.INPUT[KeyNames.Max];
+        for (int i = 0; i < keys.Length; i++)
+            inputs[i] = KeyInput(keys[up ? keys.Length - 1 - i : i], up);
+        Native.SendInput((uint)keys.Length, inputs, sizeof(Native.INPUT));
+    }
+
     private static Native.INPUT KeyInput(ushort vk, bool up)
     {
         // arrows, Home / End, Page Up / Down, Insert / Delete, Win, the menu key and Num/ are extended keys
         bool extended = vk is >= 0x21 and <= 0x2E or VK_LWIN or 0x5D or 0x6F;
         uint flags = (up ? Native.KEYEVENTF_KEYUP : 0) | (extended ? Native.KEYEVENTF_EXTENDEDKEY : 0);
-        return new Native.INPUT { type = Native.INPUT_KEYBOARD, u = { ki = new Native.KEYBDINPUT { wVk = vk, dwFlags = flags } } };
+        return new Native.INPUT { type = Native.INPUT_KEYBOARD, u = { ki = new Native.KEYBDINPUT { wVk = vk, wScan = (ushort)Native.MapVirtualKey(vk, 0), dwFlags = flags } } };
     }
 }
 

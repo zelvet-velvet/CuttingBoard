@@ -66,7 +66,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var filter = Ui.SettingsCard("Touch filtering",
                 ("Palm rejection", "Ignore a resting palm", "hand", Ui.Switch(c.Palm, on => DriverSettings.Change(p => p with { Palm = on }))),
                 ("Ignore hovering fingers", "Near the surface but not touching", "scan", Ui.Switch(c.Hover, on => DriverSettings.Change(p => p with { Hover = on }))),
-                ("Ignore the clicking finger", "Click with the thumb, move with a finger", "pointer-off", Ui.Switch(c.ClickFinger, on => DriverSettings.Change(p => p with { ClickFinger = on }))),
+                // IgnoreButtonFinger: despite its name the driver locks every finger where it is from the press until it lifts
+                // (AmtPtpHidFilter Input.c, "lock the pointer", read 2026-12-15), so no moving with another finger
+                ("Hold the pointer still on a click", "From the press until your fingers lift. Off: another finger can keep moving it", "pointer-off", Ui.Switch(c.ClickFinger, on => DriverSettings.Change(p => p with { ClickFinger = on }))),
                 ("Invert movement", null, "arrow-left-right", Ui.Switch(c.Invert, on => DriverSettings.Change(p => p with { Invert = on }))),
                 ("Windows touchpad settings", "Speed, tap to click, scrolling, 3- and 4-finger gestures", "monitor-cog", win));
 

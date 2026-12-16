@@ -134,6 +134,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return img;
         }
 
+        /// <summary>A profile's app's icon (its id: a Store app's, or a program), or null: no app, or no icon to be had.</summary>
+        public static Task<ImageSource?> IconOf(string id) => id.Length == 0 ? Task.FromResult<ImageSource?>(null)
+            : Kept(id.ToLowerInvariant(), async () =>
+            {
+                if (id.Contains('!'))
+                    return await LoadFor(new AppTarget(AppTarget.AppsFolder + id, "", "", "", ""));
+                string? exe = await Task.Run(() => Find(id));
+                return exe is null ? null : await Load(null, exe);
+            });
+
+        /// <summary>A program by its path; by its file's name alone (League: its folder isn't kept) where Riot puts it.</summary>
+        private static string? Find(string exe)
+        {
+            if (Path.IsPathRooted(exe))
+                return File.Exists(exe) ? exe : null;
+            return DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+                .SelectMany(d => new[] { "", "Games", "Program Files", "Program Files (x86)" }.Select(f => Path.Combine(d.Name, f, "Riot Games", "League of Legends", "Game", exe)))
+                .FirstOrDefault(File.Exists);
+        }
+
         private static string KeyOf(AppTarget t) => (t.Aumid ?? t.Exe).ToLowerInvariant();
 
         // each app's icon is read once, then kept: shown again it is there at once, not after an empty moment (user
@@ -330,7 +350,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static void Show(FrameworkElement from, string gesture, AppTarget? now, Action<AppTarget> picked) =>
             TapBackPanel.ShowPanel(from, W, 598, f => new OpenAppPanel(f, gesture, now, picked));
 
-        private OpenAppPanel(Flyout flyout, string gesture, AppTarget? now, Action<AppTarget> picked)
+        /// <summary>The same list to pick a profile's app: no arguments, and a pick closes it.</summary>
+        public static void ShowProfile(FrameworkElement from, bool game, Action<AppTarget> picked) =>
+            TapBackPanel.ShowPanel(from, W, 48 + 44 + ListH + 16, f => new OpenAppPanel(f, "", null, t =>
+            {
+                if (!t.IsApp)
+                    return;
+                f.Hide();
+                picked(t);
+            }, profile: game ? "Start the game first: pick the game itself under Open now, not its launcher" : "The profile runs while this app is in front"));
+
+        private OpenAppPanel(Flyout flyout, string gesture, AppTarget? now, Action<AppTarget> picked, string? profile = null)
         {
             Width = W;
             _target = now;
@@ -341,10 +371,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             var head = new Grid();
-            var title = Ui.Text("Open app", 15, bold: true);
+            var title = Ui.Text(profile is null ? "Open app" : "Choose an app", 15, bold: true);
             title.VerticalAlignment = VerticalAlignment.Top;
             head.Children.Add(title);
-            var sub = Ui.Text($"What {gesture} opens", 13, "dim");
+            var sub = Ui.Text(profile ?? $"What {gesture} opens", 13, "dim");
             sub.VerticalAlignment = VerticalAlignment.Top;
             sub.Margin = new Thickness(0, 22, 100, 0);
             sub.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -363,7 +393,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _search.PlaceholderText = "Search apps, or paste a web address";
             _search.TextChanged += (_, _) => Fill();
             find.Children.Add(_search);
-            var browse = Ui.Button("Browse…", width: 100);
+            var browse = Ui.Button("Browse", width: 100);
             browse.HorizontalAlignment = HorizontalAlignment.Right;
             browse.Click += async (_, _) => await Browse();
             Grid.SetColumn(browse, 1);
@@ -371,7 +401,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             find.VerticalAlignment = VerticalAlignment.Top;
             Children.Add(Ui.At(find, 1));
 
-            _scroll = new ScrollViewer { Content = _rows, Padding = new Thickness(0, 4, 0, 6) };
+            _scroll = Ui.StopAtEnds(new ScrollViewer { Content = _rows, Padding = new Thickness(0, 4, 0, 6) });
             var list = new Border
             {
                 Height = ListH, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(10),
@@ -379,8 +409,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Child = _scroll,
             };
             Children.Add(Ui.At(list, 2));
-            Children.Add(Ui.At(_appRows, 3));
-            _rows.Children.Add(Header("Loading the apps…"));
+            if (profile is null)
+                Children.Add(Ui.At(_appRows, 3));
+            _rows.Children.Add(Header("Loading the apps"));
             ShowAppRows();
             _ = Load();
         }
@@ -441,7 +472,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             if (_rows.Children.Count == 0)
             {
-                var none = Ui.Text(_all.Count == 0 ? "Loading the apps…" : "Nothing found. Browse… opens any program or file", 13, "dim");
+                var none = Ui.Text(_all.Count == 0 ? "Loading the apps" : "Nothing found. Browse opens any program or file", 13, "dim");
                 none.Margin = new Thickness(14, 14, 14, 0);
                 _rows.Children.Add(none);
             }
@@ -509,7 +540,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             args.FontFamily = (FontFamily)Application.Current.Resources["CbMonoFont"];
             args.FontSize = 12;
             args.PlaceholderText = "None: it just opens";
-            ToolTipService.SetToolTip(args, "What the app starts with, as in PowerToys Workspaces: a folder, a file, --new-window…");
+            ToolTipService.SetToolTip(args, "What the app starts with, as in PowerToys Workspaces: a folder, a file or --new-window");
             void Keep()
             {
                 if (_target is { } now && now.Args != args.Text.Trim())
@@ -637,7 +668,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             run.Click += async (_, _) =>
             {
                 run.IsEnabled = false;
-                said.Text = "Running…";
+                said.Text = "Running";
                 said.Foreground = Ui.B("dim");
                 var (ok, text) = await TryIt(_c);
                 said.Text = text;

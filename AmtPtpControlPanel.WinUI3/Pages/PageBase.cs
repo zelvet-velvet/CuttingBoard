@@ -88,16 +88,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         /// <summary>
         /// The same card with a control for its title (Vellum Zones): the title where the text of one is (24 high, its own
-        /// padding 8), the line under it, and <paramref name="corner"/> (36) on the right at the middle of the two, 24 from
+        /// padding 8), the line under it (22 high, under the name: the icon hangs left of it), and <paramref name="corner"/> (36) on the right at the middle of the two, 24 from
         /// the edge: clear of the pad's round corner below it.
         /// </summary>
-        public static Border PadCard(FrameworkElement title, TextBlock line, UIElement pad, FrameworkElement left, FrameworkElement right, FrameworkElement corner)
+        public static Border PadCard(FrameworkElement title, FrameworkElement line, UIElement pad, FrameworkElement left, FrameworkElement right, FrameworkElement corner)
         {
             var g = PadRows(left, right, true);
-            line.TextTrimming = TextTrimming.CharacterEllipsis;
-            line.IsHitTestVisible = true;   // for the whole line on hover
-            ToolTipService.SetToolTip(line, line.Text);
-            foreach (var (e, x, y, h, beside) in new[] { (title, 12.0, 14.0, HorizontalAlignment.Left, 72.0), (line, 20, 38, HorizontalAlignment.Left, 72), (corner, 0, 18, HorizontalAlignment.Right, 24) })
+            line.Height = 22;
+            foreach (var (e, x, y, h, beside) in new[] { (title, 12.0, 14.0, HorizontalAlignment.Left, 72.0), (line, 44, 38, HorizontalAlignment.Left, 72), (corner, 0, 18, HorizontalAlignment.Right, 24) })
             {
                 (e.HorizontalAlignment, e.VerticalAlignment, e.Margin) = (h, VerticalAlignment.Top, new Thickness(x, y, beside, 0));
                 g.Children.Add(e);

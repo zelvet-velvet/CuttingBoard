@@ -393,7 +393,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _search.PlaceholderText = "Search apps, or paste a web address";
             _search.TextChanged += (_, _) => Fill();
             find.Children.Add(_search);
-            var browse = Ui.Button("Browse…", width: 100);
+            var browse = Ui.Button("Browse", width: 100);
             browse.HorizontalAlignment = HorizontalAlignment.Right;
             browse.Click += async (_, _) => await Browse();
             Grid.SetColumn(browse, 1);
@@ -411,7 +411,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Children.Add(Ui.At(list, 2));
             if (profile is null)
                 Children.Add(Ui.At(_appRows, 3));
-            _rows.Children.Add(Header("Loading the apps…"));
+            _rows.Children.Add(Header("Loading the apps"));
             ShowAppRows();
             _ = Load();
         }
@@ -472,7 +472,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             if (_rows.Children.Count == 0)
             {
-                var none = Ui.Text(_all.Count == 0 ? "Loading the apps…" : "Nothing found. Browse… opens any program or file", 13, "dim");
+                var none = Ui.Text(_all.Count == 0 ? "Loading the apps" : "Nothing found. Browse opens any program or file", 13, "dim");
                 none.Margin = new Thickness(14, 14, 14, 0);
                 _rows.Children.Add(none);
             }
@@ -540,7 +540,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             args.FontFamily = (FontFamily)Application.Current.Resources["CbMonoFont"];
             args.FontSize = 12;
             args.PlaceholderText = "None: it just opens";
-            ToolTipService.SetToolTip(args, "What the app starts with, as in PowerToys Workspaces: a folder, a file, --new-window…");
+            ToolTipService.SetToolTip(args, "What the app starts with, as in PowerToys Workspaces: a folder, a file or --new-window");
             void Keep()
             {
                 if (_target is { } now && now.Args != args.Text.Trim())
@@ -668,7 +668,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             run.Click += async (_, _) =>
             {
                 run.IsEnabled = false;
-                said.Text = "Running…";
+                said.Text = "Running";
                 said.Foreground = Ui.B("dim");
                 var (ok, text) = await TryIt(_c);
                 said.Text = text;

@@ -214,7 +214,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static Ellipse Dot() => new() { Width = 8, Height = 8, Fill = Ui.B("good"), VerticalAlignment = VerticalAlignment.Center };
 
         /// <summary>The app's own icon as soon as it is read, until then (and for a profile without one) a drawn one.</summary>
-        private static Grid IconOf(Settings.Profile? p, double size, string color)
+        /// <param name="tight">Its sides at the drawn part of the app's picture, not at the picture's edge (a chip: a narrow logo,
+        /// Obsidian's, left the padding beside it looking wider than beside the text, user 2026-12-16).</param>
+        internal static Grid IconOf(Settings.Profile? p, double size, string color, bool tight = false)
         {
             var g = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
             g.Children.Add(Lucide.Icon(p is null ? "layout-grid" : p.Normal ? "brush" : p.Game ? "gamepad-2" : "app-window", size, color));
@@ -227,7 +229,43 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 if (await AppList.IconOf(id) is not { } src)
                     return;
                 g.Children.Clear();
-                g.Children.Add(new Image { Source = src, Width = size, Height = size, Stretch = Stretch.Uniform, Opacity = color == "dim" ? 0.55 : 1 });
+                var img = new Image { Source = src, Width = size, Height = size, Stretch = Stretch.Uniform, Opacity = color == "dim" ? 0.55 : 1 };
+                g.Children.Add(img);
+                if (tight)
+                    _ = Trim(img);   // not on Loaded: in place already, it never came
+            }
+
+            async System.Threading.Tasks.Task Trim(Image img)
+            {
+                try
+                {
+                    // the picture is drawn a moment after it is placed: until then it reads as empty
+                    for (int tries = 0; tries < 20; tries++)
+                    {
+                        await System.Threading.Tasks.Task.Delay(50);
+                        var rt = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+                        await rt.RenderAsync(img);
+                        byte[] px = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(await rt.GetPixelsAsync());
+                        int w = rt.PixelWidth, h = rt.PixelHeight, first = w, last = -1;
+                        for (int x = 0; x < w; x++)
+                            for (int y = 0; y < h; y++)
+                                if (px[(y * w + x) * 4 + 3] > 40)
+                                {
+                                    first = Math.Min(first, x);
+                                    last = Math.Max(last, x);
+                                    break;
+                                }
+                        if (last < first || w == 0)
+                            continue;
+                        double k = img.ActualWidth / w;   // pixels to the page's units
+                        g.Margin = new Thickness(-first * k, 0, -(w - 1 - last) * k, 0);
+                        return;
+                    }
+                }
+                catch
+                {
+                    // as it is: a picture that can't be read keeps its edges
+                }
             }
         }
 

@@ -138,7 +138,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 var sw = Ui.Switch(DriverSettings.Saved.Silent, async on =>
                 {
                     host.IsHitTestVisible = false;
-                    desc!.Text = "Applying…";
+                    desc!.Text = "Applying";
                     desc.Foreground = Ui.B("dim");
                     string? error = await DriverSettings.ApplySilent(on);
                     desc.Text = error ?? words;

@@ -224,13 +224,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             var all = new List<ProfilePicker.Maker>
             {
-                new("plus", "New profile…", () => TapBackPanel.ShowPanel(this, 220, 40, f => NameField("", f, name => Add(name, "", false)))),
-                new("app-window", "New for an app…", () => OpenAppPanel.ShowProfile(this, false, t => Add(t.Name, t.Aumid ?? t.Exe, false))),
+                new("plus", "New profile", () => TapBackPanel.ShowPanel(this, 220, 40, f => NameField("", f, name => Add(name, "", false)))),
+                new("app-window", "New profile for an app", () => OpenAppPanel.ShowProfile(this, false, t => Add(t.Name, t.Aumid ?? t.Exe, false))),
             };
             // the game itself, not its client: the Start menu knows only the client
             const string League = "League of Legends.exe";
             if (Settings.GetBool(Settings.GameProfiles, false) && !Settings.AllProfiles.Any(p => System.IO.Path.GetFileName(p.Id).Equals(League, StringComparison.OrdinalIgnoreCase)))
-                all.Add(new("gamepad-2", "New for League of Legends", () => Add("League of Legends", League, true)));
+                all.Add(new("gamepad-2", "New profile for League of Legends", () => Add("League of Legends", League, true)));
             return all.ToArray();
         }
 

@@ -27,6 +27,7 @@ namespace AmtPtpControlPanel.WinUI3
             ["volume-x"] = 0xe1ac, ["weight"] = 0xe530, ["zap"] = 0xe1b4,
             ["biceps-flexed"] = 0xe5eb, ["feather"] = 0xe0be, ["chevron-up"] = 0xe070, ["chevron-right"] = 0xe06f, ["chevron-left"] = 0xe06e,
             ["sliders-horizontal"] = 0xe29a, ["globe"] = 0xe0e8, ["app-window"] = 0xe426, ["gamepad-2"] = 0xe0df, ["search"] = 0xe151, ["brush"] = 0xe1d3, ["chevrons-up-down"] = 0xe211,
+            ["keyboard"] = 0xe284, ["clipboard-paste"] = 0xe3e8, ["undo-2"] = 0xe2a1, ["monitor"] = 0xe11d, ["terminal"] = 0xe181, ["sun"] = 0xe178, ["fast-forward"] = 0xe0bd,
         };
 
         public static string Glyph(string name) => char.ConvertFromUtf32(CodePoints[name]);

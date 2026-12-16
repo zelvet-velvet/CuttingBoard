@@ -72,12 +72,17 @@ internal static class Gestures
         s_freeSlides = new List<Gesture>();
         (s_touch, FirmOne, FirmMany) = (false, false, false);
         bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
+        // a gesture that starts with a firm press runs only while Firm press is on: off, a firm press is a click and the
+        // pointer never waits (user 2026-12-16)
+        bool firm = Settings.GetBool(Settings.FirmPressOn, false);
         foreach (Gesture g in Settings.Gestures.Concat(Gesture.FiveFingers()))
             if (g.On && (g.Slides || !Settings.IsSlide(g.Action)) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
                 (g.Slides ? s_slides : s_on).Add(g);
                 if (g.Fingers == 3 && three || g.Fingers == 4 && four)
                     continue;   // Windows would take it: only after a firm press (Firm Press, then Draw)
+                if (g.Firm && !firm)
+                    continue;   // Firm press is off
                 (g.Slides ? s_freeSlides : s_free).Add(g);
                 s_touch |= !g.Firm;
                 FirmOne |= g.Firm && g.Fingers == 1;

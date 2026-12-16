@@ -59,8 +59,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
                 ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
-            var features = Ui.Rows(new double?[] { null });
-            features.Children.Add(PreviewCard());
+            var features = Ui.Rows(Ui.SettingsCardHeight(titled: false, 1), 16, null);
+            features.Children.Add(GameCard());
+            features.Children.Add(Ui.At(PreviewCard(), 2));
             void Show(int tab)
             {
                 s_tab = tab;
@@ -239,6 +240,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Add(tiles);
             return Ui.Card(g);
         }
+
+        /// <summary>Game profiles: off, the Zones page's profiles are for apps only (many people don't play on a trackpad).</summary>
+        private static Border GameCard() => Ui.SettingsCard(null,
+            ("Game profiles", "Play with the trackpad as your mouse: an app's profile on the Zones page can run as a game", "play",
+                Ui.Switch(Settings.GetBool(Settings.GameProfiles, false), on =>
+                {
+                    Settings.SetBool(Settings.GameProfiles, on);
+                    TellAgent();
+                })));
 
         /// <summary>
         /// Number pad preview (Vellum ap-np): two pictures of a trackpad turned left, sharing the card's width 16 apart and

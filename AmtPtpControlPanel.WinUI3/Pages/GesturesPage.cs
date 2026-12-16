@@ -498,7 +498,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_draft is not null)
                 head.IsHitTestVisible = headOn.IsHitTestVisible = false;
             var rows = new StackPanel { Spacing = 4 };
-            var scroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) };
+            var scroll = Ui.StopAtEnds(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) });
             bool pressDraw = PressDraw;
             FrameworkElement? picked = null;
             FrameworkElement Row(int i, UIElement art, string name, string fingers, bool on, Action<bool> switched)

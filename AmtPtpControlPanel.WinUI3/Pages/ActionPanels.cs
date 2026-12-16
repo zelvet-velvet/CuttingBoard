@@ -134,6 +134,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return img;
         }
 
+        /// <summary>A profile's app's icon (its id: a Store app's, or a program), or null: no app, or no icon to be had.</summary>
+        public static Task<ImageSource?> IconOf(string id) => id.Length == 0 ? Task.FromResult<ImageSource?>(null)
+            : Kept(id.ToLowerInvariant(), async () =>
+            {
+                if (id.Contains('!'))
+                    return await LoadFor(new AppTarget(AppTarget.AppsFolder + id, "", "", "", ""));
+                string? exe = await Task.Run(() => Find(id));
+                return exe is null ? null : await Load(null, exe);
+            });
+
+        /// <summary>A program by its path; by its file's name alone (League: its folder isn't kept) where Riot puts it.</summary>
+        private static string? Find(string exe)
+        {
+            if (Path.IsPathRooted(exe))
+                return File.Exists(exe) ? exe : null;
+            return DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+                .SelectMany(d => new[] { "", "Games", "Program Files", "Program Files (x86)" }.Select(f => Path.Combine(d.Name, f, "Riot Games", "League of Legends", "Game", exe)))
+                .FirstOrDefault(File.Exists);
+        }
+
         private static string KeyOf(AppTarget t) => (t.Aumid ?? t.Exe).ToLowerInvariant();
 
         // each app's icon is read once, then kept: shown again it is there at once, not after an empty moment (user
@@ -381,7 +401,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             find.VerticalAlignment = VerticalAlignment.Top;
             Children.Add(Ui.At(find, 1));
 
-            _scroll = new ScrollViewer { Content = _rows, Padding = new Thickness(0, 4, 0, 6) };
+            _scroll = Ui.StopAtEnds(new ScrollViewer { Content = _rows, Padding = new Thickness(0, 4, 0, 6) });
             var list = new Border
             {
                 Height = ListH, VerticalAlignment = VerticalAlignment.Top, CornerRadius = new CornerRadius(10),

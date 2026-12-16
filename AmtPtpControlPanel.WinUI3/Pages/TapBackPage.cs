@@ -153,7 +153,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Away("Hold, on and off", Settings.NumberPadCustomHold.Length > 0 ? "Your own" : $"{Settings.NumberPadCountdownNow}, then {Settings.NumberPadDoneNow}", "On the Number pad page: Hold");
             Head("Zones", "layout-grid");
             Moment(TapMoment.Zone, tip: "A zone's tap, click or firm press ran its action, for zones with Haptic tap on. A tap is felt only if a finger is still on the trackpad");
-            Put(_list, Ui.Card(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
+            Put(_list, Ui.Card(Ui.StopAtEnds(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto })));
         }
 
         private static string Seconds(int n) => n == 60 ? "1 min" : $"{n} s";
@@ -252,7 +252,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Card(p.Name, p.Desc, p.Taps, -1);
             for (int i = 0; i < saved.Count; i++)
                 Card(saved[i].Name, saved[i].Taps.Length == 1 ? "Yours, 1 tap" : $"Yours, {saved[i].Taps.Length} taps", saved[i].Taps, i);
-            var scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var scroll = Ui.StopAtEnds(new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             double at = _scrolled;
             if (at > 0)
                 scroll.Loaded += (_, _) => scroll.ChangeView(null, at, null, disableAnimation: true);

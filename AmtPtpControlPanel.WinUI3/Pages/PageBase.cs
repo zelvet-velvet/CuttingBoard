@@ -61,16 +61,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         public static Border PadCard(string title, string sub, UIElement pad, FrameworkElement? left, FrameworkElement? right,
                                      FrameworkElement? headRight = null, bool divider = true, bool warn = false)
         {
-            var g = Ui.Rows(68, null, left is null && right is null ? 20 : divider ? 65 : 68);
+            var g = PadRows(left, right, divider);
             Ui.CardHead(g, title, sub);
             if (warn)   // the line under the title says something is wrong
                 ((TextBlock)g.Children[1]).Foreground = Ui.B("warn");
             if (headRight is not null)
             {
-                headRight.HorizontalAlignment = HorizontalAlignment.Right;
-                headRight.VerticalAlignment = VerticalAlignment.Top;
-                headRight.Margin = new Thickness(0, 20, 20, 0);
-                g.Children.Add(headRight);
+                HeadRight(g, headRight);
                 // the title and line under it stay clear of what's on the right (a narrow page: the sidebar open), ending
                 // in … with the whole line on hover
                 var heads = g.Children.OfType<TextBlock>().ToList();
@@ -86,6 +83,41 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         t.Margin = new Thickness(t.Margin.Left, t.Margin.Top, headRight.ActualWidth + 20 + 16, 0);
                 };
             }
+            return PadBelow(g, pad, left, right, divider);
+        }
+
+        /// <summary>
+        /// The same card with a control for its title (Vellum Zones): the title where the text of one is (24 high, its own
+        /// padding 8), the line under it, and <paramref name="corner"/> (36) on the right at the middle of the two, 24 from
+        /// the edge: clear of the pad's round corner below it.
+        /// </summary>
+        public static Border PadCard(FrameworkElement title, TextBlock line, UIElement pad, FrameworkElement left, FrameworkElement right, FrameworkElement corner)
+        {
+            var g = PadRows(left, right, true);
+            line.TextTrimming = TextTrimming.CharacterEllipsis;
+            line.IsHitTestVisible = true;   // for the whole line on hover
+            ToolTipService.SetToolTip(line, line.Text);
+            foreach (var (e, x, y, h, beside) in new[] { (title, 12.0, 14.0, HorizontalAlignment.Left, 72.0), (line, 20, 38, HorizontalAlignment.Left, 72), (corner, 0, 18, HorizontalAlignment.Right, 24) })
+            {
+                (e.HorizontalAlignment, e.VerticalAlignment, e.Margin) = (h, VerticalAlignment.Top, new Thickness(x, y, beside, 0));
+                g.Children.Add(e);
+            }
+            return PadBelow(g, pad, left, right, true);
+        }
+
+        private static Grid PadRows(FrameworkElement? left, FrameworkElement? right, bool divider) =>
+            Ui.Rows(68, null, left is null && right is null ? 20 : divider ? 65 : 68);
+
+        private static void HeadRight(Grid g, FrameworkElement e)
+        {
+            e.HorizontalAlignment = HorizontalAlignment.Right;
+            e.VerticalAlignment = VerticalAlignment.Top;
+            e.Margin = new Thickness(0, 20, 20, 0);
+            g.Children.Add(e);
+        }
+
+        private static Border PadBelow(Grid g, UIElement pad, FrameworkElement? left, FrameworkElement? right, bool divider)
+        {
             var padHost = new Grid { Margin = new Thickness(20, 0, 20, 16) };
             padHost.Children.Add(pad);
             g.Children.Add(Ui.At(padHost, 1));

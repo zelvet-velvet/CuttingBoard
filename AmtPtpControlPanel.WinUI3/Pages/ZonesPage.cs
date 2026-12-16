@@ -14,9 +14,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// overlap: a moved zone slides along the one it meets, a resized or new one stops where it would overlap.
     /// The agent runs them (Phase 6): one finger tapping, clicking or pressing firmly in a zone runs its action; Zones in
     /// the header (and on the Overview) turns them all off. Slide zones don't run yet.
-    /// The tabs in the header pick whose zones are shown (ProfileTabs); Runs, in the map's head, when that profile runs. One
-    /// that runs as a game is the same page, with
-    /// the fingers live on the map and its own switch; its zones answer a tap or a hold, as a press there is a click.
+    /// The map's title picks whose zones are shown (ProfilePicker); Runs, at its bottom, when that profile runs.
+    /// One that runs as a game is the same page, with the fingers live on the map; its zones answer a tap or a hold, as a press there is a click.
     /// Right click is a zone's action like any other, one a profile, pressed: CuttingBoard doesn't send it, Windows' own
     /// right-click zone is set to it while the profile runs (Profiles), so it works in a game too.
     /// </summary>
@@ -75,13 +74,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static string s_profile = "";   // the one shown ("" Default), kept while the app runs
         private readonly Settings.Profile? _profile = Settings.Profiles.Find(p => p.Name == s_profile);
 
-        public ZonesPage() : base("Zones", "")
+        public ZonesPage() : base("Zones", "Give parts of the surface their own action")
         {
             HeaderRight.Margin = new Thickness(0, 38, 24, 0);   // as the Gestures tabs: a page's own switch at one height
-            // the profiles as tabs, then the one Zones switch: the same row whichever is picked (user 2026-12-15)
+            // the profile that runs now, then the one Zones switch: the same row whichever is picked (user 2026-12-15)
             var headRow = new StackPanel { Orientation = Orientation.Horizontal, Height = 32 };
-            _tabs = new ProfileTabs(_profile?.Name ?? "", Open, NewMenu);
-            headRow.Children.Add(_tabs);
+            _nowRuns = new ProfilePicker.NowRuns(Open);
+            headRow.Children.Add(_nowRuns);
             HeaderRight.Children.Add(headRow);
             Settings.MoveRightClicks();   // Thumb right click and a game's area, from before: Right click zones
             if (Settings.HasZones || _profile is not null)
@@ -117,12 +116,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 allSw.VerticalAlignment = VerticalAlignment.Center;
                 ToolTipService.SetToolTip(allSw, "Off: no profile runs, the whole trackpad clicks and taps as usual");
                 headRow.Children.Add(allSw);
-                // the tabs up to the title (24 in, 64 wide, 24 clear of it); the Zones switch takes its own
-                SizeChanged += (_, e) =>
-                {
-                    zonesText.Measure(new Windows.Foundation.Size(1000, 100));
-                    _tabs.Fit(e.NewSize.Width - 112 - 24 - zonesText.DesiredSize.Width - 36);
-                };
             }
             _running = DispatcherQueue.CreateTimer();
             _running.Interval = TimeSpan.FromMilliseconds(500);
@@ -139,18 +132,23 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             sw.VerticalAlignment = VerticalAlignment.Center;
             snap.Children.Add(sw);
             snap.Margin = new Thickness(0, 0, 4, 0);
-            FrameworkElement below = Ui.Text("Drag to draw a zone, drag a corner to resize", 13, "dim"), side = snap;
+            FrameworkElement side = snap;
             UIElement map = _map;
             if (Game)
-                (map, below, side) = Live(_profile!);
-            below.Margin = new Thickness(4, 0, 0, 0);    // under the line's ends
-            side.Margin = new Thickness(0, 0, 4, 0);
-            // when it runs, in words; picked in Runs
+                (map, side) = Live(_profile!);
+            side.Margin = new Thickness(0, 0, 4, 0);    // under the line's end
             bool normal = _profile is null or { Normal: true };
             bool off = normal ? (_profile?.Name ?? "") != Settings.BaseProfile : !_profile!.On;
-            var left = PadCard(_profile?.Name ?? "Default", off ? "Off: kept, but it doesn't run"
-                : normal ? "In every app without its own profile" : $"While {AppName(_profile!)} is in front",
-                Pad(map), below, side, RunsRow(normal, off));
+            var picker = new ProfilePicker(_profile, Open, Now, Makers());
+            var (runs, box) = RunsRow(normal, off);
+            runs.Margin = new Thickness(4, 0, 0, 0);
+            var says = Ui.Text(Says(normal, off), 13, "dim");
+            picker.Opened = open => says.Opacity = open ? 0 : 1;   // a sliver of it showed above the list
+            var left = PadCard(picker, says, Pad(map), runs, side, MoreButton());
+            // Runs' box gives way where the strip is short (the sidebar open)
+            void Fit() => box.Width = Math.Clamp(left.ActualWidth - 2 - 40 - RunsLabel - side.ActualWidth - 16, 110, RunsWide);
+            left.SizeChanged += (_, _) => Fit();
+            side.SizeChanged += (_, _) => Fit();
 
             var right = Ui.Rows(46 + 5 * 40 + 6, 16, null);
             right.Children.Add(Ui.Card(_list));
@@ -173,6 +171,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
             };
             _scroll.Content = _rows;
+            Ui.StopAtEnds(_scroll);
             // the map takes keyboard focus when clicked (no ring), so Delete removes the selected zone
             _map.IsTabStop = true;
             _map.UseSystemFocusVisuals = false;
@@ -220,17 +219,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             menu.Items.Add(item);
         }
 
-        /// <summary>+ New's menu: a normal profile (a name), or an app's (the app). When it runs is changed in Runs.</summary>
-        private void NewMenu(Button b)
+        /// <summary>What the list's New rows make: a normal profile (a name), or an app's (the app). When it runs is changed in Runs.</summary>
+        private ProfilePicker.Maker[] Makers()
         {
-            var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
-            Row(menu, "New profile…", "layout-grid", () => TapBackPanel.ShowPanel(b, 220, 40, f => NameField("", f, name => Add(name, "", false))));
-            Row(menu, "For an app…", "app-window", () => OpenAppPanel.ShowProfile(b, false, t => Add(t.Name, t.Aumid ?? t.Exe, false)));
+            var all = new List<ProfilePicker.Maker>
+            {
+                new("plus", "New profile…", () => TapBackPanel.ShowPanel(this, 220, 40, f => NameField("", f, name => Add(name, "", false)))),
+                new("app-window", "New for an app…", () => OpenAppPanel.ShowProfile(this, false, t => Add(t.Name, t.Aumid ?? t.Exe, false))),
+            };
             // the game itself, not its client: the Start menu knows only the client
             const string League = "League of Legends.exe";
             if (Settings.GetBool(Settings.GameProfiles, false) && !Settings.AllProfiles.Any(p => System.IO.Path.GetFileName(p.Id).Equals(League, StringComparison.OrdinalIgnoreCase)))
-                Row(menu, "For League of Legends", "gamepad-2", () => Add("League of Legends", League, true));
-            b.Flyout = menu;
+                all.Add(new("gamepad-2", "New for League of Legends", () => Add("League of Legends", League, true)));
+            return all.ToArray();
         }
 
         /// <summary>An app profile's app, as people call it: the program's own description (Google Chrome), or its file's
@@ -254,18 +255,63 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// The map's head: Runs, the one place that says when the profile runs (it was Use, Game mode, Turn off and Change
-        /// app), then ⋯ with Rename and Delete, greyed for Default so nothing moves.
+        /// The line under the profile's name: what it does that nothing else on the page says (user 2026-12-16; it was a hint
+        /// on drawing zones, which a profile without any has in its editor).
         /// </summary>
-        private FrameworkElement RunsRow(bool normal, bool off)
+        private string Says(bool normal, bool off)
+        {
+            string everywhere = Settings.BaseProfile is { Length: > 0 } b ? b : "Default";
+            if (off)
+                return $"Off: {everywhere} runs instead";
+            if (Game)
+                return "Windows' own clicks, no gestures or number pad";
+            if (!normal)
+                return $"In {AppName(_profile!)}, instead of {everywhere}";
+            var own = Settings.Profiles.Where(p => !p.Normal && p.On).Select(p => p.Name).ToList();
+            return own.Count switch
+            {
+                0 => "Every app",
+                1 => $"Every app except {own[0]}",
+                2 => $"Every app except {own[0]} and {own[1]}",
+                _ => $"Every app except {own[0]} and {own.Count - 1} more",
+            };
+        }
+
+        private const double RunsWide = 220, RunsLabel = 40;   // Runs' box and its menu, one width; the word before it
+
+        /// <summary>
+        /// The strip's left: Runs, the one place that says when the profile runs (it was Use, Game mode, Turn off and Change
+        /// app). Its menu opens upwards, as wide as its box.
+        /// </summary>
+        private (FrameworkElement Row, Button Box) RunsRow(bool normal, bool off)
         {
             string name = _profile?.Name ?? "";
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 32 };
-            row.Children.Add(Ui.Text("Runs", 13, "dim"));
-            var b = Ui.Dropdown(off ? "Off" : normal ? "Everywhere" : Game ? "As a game" : $"With {AppName(_profile!)}", 170, Array.Empty<string>());
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 32 };
+            var word = Ui.Text("Runs", 13);
+            word.Width = RunsLabel;
+            row.Children.Add(word);
+            var b = Ui.Dropdown(off ? "Off" : normal ? "Everywhere" : Game ? "As a game" : $"With {AppName(_profile!)}", RunsWide, Array.Empty<string>());
             ToolTipService.SetToolTip(b, off ? "It doesn't run" : normal ? "In every app without its own profile"
                 : Game ? "CuttingBoard steps aside in it: Windows' own clicks, no gestures or number pad; zones are tapped or held" : $"While {AppName(_profile!)} is in front");
             var menu = (MenuFlyout)b.Flyout;
+            menu.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.TopEdgeAlignedLeft;
+            menu.Opening += (_, _) =>
+            {
+                double wide = Math.Max(b.ActualWidth, 200);
+                var look = new Style(typeof(MenuFlyoutPresenter)) { BasedOn = (Style)Application.Current.Resources["DefaultMenuFlyoutPresenterStyle"] };
+                look.Setters.Add(new Setter(MinWidthProperty, wide));
+                look.Setters.Add(new Setter(MaxWidthProperty, wide));
+                menu.MenuFlyoutPresenterStyle = look;
+                foreach (var item in menu.Items.OfType<MenuFlyoutItem>())
+                {
+                    item.MinWidth = 0;
+                    item.Loaded += (_, _) =>
+                    {
+                        if (Ui.Part(item, "TextBlock") is TextBlock t)
+                            t.TextTrimming = TextTrimming.CharacterEllipsis;   // an app's long name
+                    };
+                }
+            };
             string? Check(bool now) => now ? "check" : null;
 
             // Everywhere is one profile's at a time: what it takes it from is named beside it
@@ -322,7 +368,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }, normal && !off ? "Default runs" : "");
             }
             row.Children.Add(b);
+            return (row, b);
+        }
 
+        /// <summary>⋯ at the map's top right: Rename and Delete, greyed for Default so nothing moves.</summary>
+        private Button MoreButton()
+        {
             var more = Ui.IconButton("ellipsis", _profile is null ? "Default can't be renamed or deleted" : "Rename or delete");
             if (_profile is { } own)
             {
@@ -341,8 +392,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 more.IsEnabled = false;
                 more.Opacity = 0.4;
             }
-            row.Children.Add(more);
-            return row;
+            (more.Width, more.Height) = (36, 36);
+            more.Content = Lucide.Icon("ellipsis", 20, "dim");
+            more.Resources["ButtonBackgroundDisabled"] = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            return more;
         }
 
         /// <summary>When the profile runs, changed: its zones go into or out of a game's kind with it, and one that gets an
@@ -357,7 +410,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Change(was, now);
         }
 
-        private readonly ProfileTabs _tabs;
+        private readonly ProfilePicker.NowRuns _nowRuns;
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _running;
 
         /// <summary>The profile the agent says runs now ("" Default); null: zones are off, or no agent.</summary>
@@ -374,7 +427,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
         }
 
-        private void ShowRunning() => _tabs.Running(Now());
+        private void ShowRunning() => _nowRuns.Show(Now());
 
         /// <summary>A zone as Game mode turns on (a press is Windows' click: Press, Firm press and Slide become Tap, a slide's
         /// action a shortcut still to set) or off (Hold becomes Tap: only a game's zones hold keys). Right click stays.</summary>
@@ -478,10 +531,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// A game profile's map: the fingers live over it, and under it what Windows made of the last press and whether the
-        /// profile runs (it does on this page too, to try the clicks; its zones only in the game).
+        /// A game profile's map: the fingers live over it, and under it whether the profile runs, then what Windows made of the
+        /// last press (it runs on this page too, to try the clicks; its zones only in the game).
         /// </summary>
-        private (UIElement Map, FrameworkElement Below, FrameworkElement Side) Live(Settings.Profile p)
+        private (UIElement Map, FrameworkElement Side) Live(Settings.Profile p)
         {
             var c = new Canvas { IsHitTestVisible = false };
             // the fingers on the trackpad now, plain: no names on them (user 2026-12-15)
@@ -512,12 +565,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Loaded += (_, _) => _reader?.Start(ShellWindow.Hwnd);
 
             // what Windows made of the last press, anywhere in the page
-            var last = Ui.Text("Press the trackpad to try the clicks", 13, "dim");
+            string? last = null;
             AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
             {
                 var b = e.GetCurrentPoint(this).Properties;
-                last.Text = $"Last press: {(b.IsRightButtonPressed ? "right click" : b.IsLeftButtonPressed ? "left click" : "another button")}";
-                last.Foreground = Ui.B("text");
+                last = $"Last press: {(b.IsRightButtonPressed ? "right click" : b.IsLeftButtonPressed ? "left click" : "another button")}";
             }), handledEventsToo: true);
 
             // the profile runs on this page too, by itself while it is open (a switch for it was missed and flipped off again,
@@ -527,7 +579,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 bool zones = Settings.GetBool(Settings.ZonesOn, false);
                 bool running = p.On && Now() == p.Name;
-                runs.Text = !p.On ? "Off" : !zones ? "Zones off" : running ? "Running on this page" : "Not running yet";
+                runs.Text = !p.On ? "Off" : !zones ? "Zones off" : running ? last ?? "Running here, press to try" : "Not running yet";
                 runs.Foreground = Ui.B(running ? "good" : "dim");
                 ToolTipService.SetToolTip(runs, !p.On ? "Pick when it runs in Runs" : !zones ? "Turn Zones on at the top" : running ? "The clicks as in the game; the zones run only there" : "Click this window so it is in front. Still not: CuttingBoard's tray program isn't running");
             }
@@ -541,7 +593,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var both = new Grid();
             both.Children.Add(_map);
             both.Children.Add(c);
-            return (both, last, runs);
+            return (both, runs);
         }
 
         private TouchpadReader? _reader;   // a game profile's live fingers
@@ -686,15 +738,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // four; Add zone fixed under them
             _list.Children.Clear();
             Ui.CardHead(_list, "Zones");
-            if (_zones.Count > 0)
-            {
-                // how many: past four the list scrolls, and this says there are more
-                var count = Ui.Text(_zones.Count.ToString(), 13, "dim");
-                count.HorizontalAlignment = HorizontalAlignment.Right;
-                count.VerticalAlignment = VerticalAlignment.Top;
-                count.Margin = new Thickness(0, 18, 20, 0);
-                _list.Children.Add(count);
-            }
             _rows.Children.Clear();
             for (int i = 0; i < _zones.Count; i++)
             {

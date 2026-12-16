@@ -34,6 +34,7 @@ internal static unsafe class FirmPress
     // a click where the number pad's press is waits longer: a press built up slowly passes the firm line later than one
     // made hard in one go (Phase 2: 23-44 ms), and a corner hold that misses the wait can't start at all
     private const uint PadWaitMs = 350;
+    private const uint TwoWaitMs = 1500;   // two fingers clicking: how long the right click waits for a firm press
     private const int MoveSlopPx = 4, HoldSlopPx = 12;   // a firm hold may roll the finger a little
     private const long TouchFreshMs = 100;   // a frame with a finger this recent: the click comes from the trackpad
     // the bottom-right corner, Enter's key (two rows tall), as on the Number pad page (it was the top right, ⌫, until ⌫
@@ -376,15 +377,19 @@ internal static unsafe class FirmPress
     /// <summary>Reads the settings; hook and touch input on while the firm press or the number pad needs them.</summary>
     private static void Apply()
     {
+        Settings.UpgradeFirmPress();
         s_action = Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault);
         s_shortcut = Settings.Get(Settings.FirmPressShortcut, "");
         (s_action, s_shortcut) = Settings.Upgraded(s_action, s_shortcut);
         s_threshold = Settings.FirmThreshold;
-        s_pressDraw = Settings.GetBool(Settings.GesturesPressDraw, false);
+        // Firm Press, then Draw starts with a firm press too: off with Firm press (user 2026-12-16)
+        s_pressDraw = Settings.GetBool(Settings.GesturesPressDraw, false) && Settings.GetBool(Settings.FirmPressOn, false);
         s_drawWithin = Settings.DrawWithinMs;
         Listen.Colors(Settings.Get(Settings.Theme, "ink"));
         Listen.Place = Settings.Get(Settings.GesturesPillPlace, "By the pointer");
-        s_firmOn = Settings.GetBool(Settings.FirmPressOn, false) && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
+        // the firm press's own action: on, with one (Nothing: the press only starts gestures)
+        s_firmOn = Settings.GetBool(Settings.FirmPressOn, false) && s_action != Settings.FirmPressNothing
+            && (s_action != "Custom shortcut" || Keys.Parse(s_shortcut).Length > 0);
         s_padAllowed = PadAllowed;
         s_padTurnOn = Settings.NumberPadTurnOnNow;
         s_padHoldMs = Settings.NumberPadHoldMs;
@@ -431,6 +436,7 @@ internal static unsafe class FirmPress
             s_out = s_replayPending = s_replayLetGo = false;   // its release can't be seen any more
             s_state = State.Idle;
             s_drawing = false;
+            HideDrawPill();
         }
         if (!touches && s_touching)
         {
@@ -526,6 +532,7 @@ internal static unsafe class FirmPress
                 case WmRecord:
                     Gestures.Record(wParam);
                     s_drawing = false;
+                    HideDrawPill();
                     if (wParam != IntPtr.Zero && NumberPad.IsOn)
                         SetPad(false);   // its presses would type
                     Hook();
@@ -888,19 +895,9 @@ internal static unsafe class FirmPress
         }
         if (s_state == State.Holding)
             s_downPeak = Math.Max(s_downPeak, t.Pressure);
-        // two fingers clicking: a recorded gesture may follow, so the right click waits until they lift (GestureLifted makes
-        // it, if they stayed where they were). No firm press needed: nothing else starts with a two-finger click and a
-        // move, and asking for one within the hold-back missed most goes (user 2026-12-14). A two-finger tap has no button
-        // down and stays the click it was.
-        if (s_state == State.Holding && !s_padPlace && t.Button && t.Fingers == 2 && !s_handFrame && Gestures.StartsFirm(2))
-        {
-            Gestures.Log($"two-finger press, the pointer waits for a gesture: {s_handWhy}");
-            s_state = State.Firm;
-            Native.KillTimer(s_hwnd, HoldTimer);
-            s_drawing = true;
-            return;
-        }
-        if (t.Pressure < s_threshold)
+        // every recorded gesture starts the same way: a firm press, the fingers set down together (user 2026-12-16; two
+        // fingers started on a plain click before, which depended on how they landed and couldn't be told apart)
+        if (PressNow(t) < s_threshold)
             return;
         // three fingers and more pressed firmly: Windows sends no click for it, or one of its own gestures
         if (s_state == State.Idle && !s_drawing && t.Button && t.Fingers >= 3 && !s_handFrame && !NumberPad.IsOn && (PressDraws || Gestures.StartsFirm(t.Fingers)))
@@ -908,7 +905,7 @@ internal static unsafe class FirmPress
             if (PressDraws)
                 StartListen();
             else
-                s_drawing = true;
+                WaitForGesture(t.Fingers);
             return;
         }
         if (s_state == State.Holding)
@@ -940,13 +937,13 @@ internal static unsafe class FirmPress
                 Native.KillTimer(s_hwnd, HoldTimer);
                 StartListen();
             }
-            else if (Gestures.StartsFirm(t.Fingers))
+            else if (Gestures.StartsFirm(t.Fingers) && (t.Fingers == 1 || !s_handFrame))
             {
                 // a recorded gesture may follow: the pointer stays still and the fingers are followed until they lift
                 // (GestureLifted); a firm press that stays where it is runs the firm press's own action then
                 s_state = State.Firm;
                 Native.KillTimer(s_hwnd, HoldTimer);
-                s_drawing = true;
+                WaitForGesture(t.Fingers);
             }
             else if (s_firmOn && !s_right)
             {
@@ -970,7 +967,7 @@ internal static unsafe class FirmPress
     private static bool s_pressDraw;
 
     /// <summary>On, and gestures aren't resting (recording, the Overview in front): there a click is only a click.</summary>
-    private static bool PressDraws => s_pressDraw && !Gestures.Paused;
+    private static bool PressDraws => s_pressDraw && !Gestures.Paused;   // s_pressDraw: only while Firm press is on
     private static int s_drawWithin = 2000;
     private static long s_shownAt;      // when the pill came up: the time runs from then, fingers down or not (user 2026-12-14)
 
@@ -1097,6 +1094,7 @@ internal static unsafe class FirmPress
     /// <summary>The fingers started a slide: it has the touches until they lift, the pointer still meanwhile.</summary>
     private static void StartSlide(Gesture g)
     {
+        s_drawPill = false;   // the slide's own pill takes its place
         Gestures.Drop();
         s_drawing = true;
         Native.SetTimer(s_hwnd, GestureTimer, GestureLiftMs, IntPtr.Zero);
@@ -1118,6 +1116,42 @@ internal static unsafe class FirmPress
 
     // a gesture is being drawn: it started with a firm press, the fingers haven't lifted yet
     private static bool s_drawing;
+    private static bool s_drawPill;   // the "Draw a gesture" pill is up for it
+
+    /// <summary>
+    /// A firm press may start a recorded gesture: the pointer stays still until the fingers lift, and it shows: the pill
+    /// says so and Ready to draw taps (user 2026-12-16: the pointer stopped with nothing to say why).
+    /// </summary>
+    /// <summary>How hard the fingers press: one finger's own pressure; more fingers share the force, so theirs is added
+    /// up (asked of the strongest alone, two-finger firm presses were mostly missed, 2026-12-14 and 2026-12-16).</summary>
+    private static int PressNow(Touch t)
+    {
+        if (t.Fingers < 2 || s_fingerCount < 2)
+            return t.Pressure;
+        int sum = 0;
+        for (int i = 0; i < s_fingerCount; i++)
+            if (!s_fingers[i].Palm)
+                sum += s_fingers[i].P;
+        return Math.Max(sum, t.Pressure);
+    }
+
+    private static void WaitForGesture(int fingers)
+    {
+        s_drawing = true;
+        Gestures.Log($"firm press, {fingers} finger{(fingers == 1 ? "" : "s")}: the pointer waits for a gesture{(fingers > 1 ? $" ({s_handWhy})" : "")}");
+        Listen.ShowWords("Draw a gesture", 'f');
+        s_drawPill = true;
+        Haptic.Moment(TapMoment.Ready, afterClick: true);
+    }
+
+    private static void HideDrawPill()
+    {
+        if (!s_drawPill)
+            return;
+        s_drawPill = false;
+        if (!Slide.On)
+            Listen.HideTime();
+    }
 
     /// <summary>The fingers have lifted: runs the gesture they did, or the firm press (off: a click) if they only pressed.</summary>
     private static void GestureLifted()
@@ -1134,6 +1168,7 @@ internal static unsafe class FirmPress
         }
         Native.KillTimer(s_hwnd, GestureTimer);
         s_drawing = false;
+        HideDrawPill();
         if (Gestures.Recording || NumberPad.IsOn)
         {
             Gestures.Drop();
@@ -1472,7 +1507,10 @@ internal static unsafe class FirmPress
                             s_state = State.Holding;
                             s_downButton = s_button;
                             s_padPlace = pad;
-                            Native.SetTimer(s_hwnd, HoldTimer, pad ? PadWaitMs : HoldMs, IntPtr.Zero);
+                            // two fingers set down together may still turn firm: the right click waits for them to lift,
+                            // move, or TwoWaitMs (asked within HoldMs, most two-finger firm presses were missed, 2026-12-14)
+                            bool two = s_touch.Fingers == 2 && !s_handFrame && Gestures.StartsFirm(2);
+                            Native.SetTimer(s_hwnd, HoldTimer, pad ? PadWaitMs : two ? TwoWaitMs : HoldMs, IntPtr.Zero);
                             return 1;   // held back for now
                         }
                         if (turn)

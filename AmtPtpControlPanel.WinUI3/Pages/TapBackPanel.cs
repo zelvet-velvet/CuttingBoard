@@ -172,6 +172,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _kind = kind;
             _taps = kind.Load().ToList();
             _own = kind.Own;
+            // the pattern in use is one of your cards: edits go on to it, as if it had just been picked (opened again,
+            // a change made a new card each time, user 2026-12-16)
+            if (_own < 0)
+                _own = kind.GetSaved().FindIndex(p => p.Taps.SequenceEqual(_taps));
             if (kind.Naming && kind.Own >= 0)
             {
                 _renaming = kind.Own;
@@ -375,8 +379,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Felt();
             };
             pad.Released += () => Save();
+            bool quiet = PatternPlay.Quiet;
+            pad.SnapOff = quiet;
             Add(pad, 0, top);
+            if (quiet)
+            {
+                // silent clicking drops Snap and Thump as it plays: said where they're set (user 2026-12-16)
+                var note = Ui.Text("Silent clicks: Snap and Thump don't play", 11, "dim");
+                ToolTipService.SetToolTip(note, "Turn Quiet with silent clicks off on the Tap back page to hear them");
+                Add(note, 8, top + 6);
+            }
             var thump = new VSlider("waves", "Thump", Sel.Thump, PatternTap.MaxThump) { Height = padH };
+            if (quiet)
+            {
+                thump.Opacity = 0.35;
+                ToolTipService.SetToolTip(thump, "Not played with silent clicks (Tap back page: Quiet with silent clicks)");
+            }
             thump.Changed += v =>
             {
                 _taps[_sel] = Sel with { Thump = v };
@@ -389,7 +407,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var ic = Lucide.Icon("vibrate", 18, "dim");
             ic.HorizontalAlignment = HorizontalAlignment.Left;
             row.Children.Add(ic);
-            _word = Ui.Text(FeelPad.Words(Sel.Strength, Sel.Snap, Sel.Thump), 14, "accent", semibold: true);
+            _word = Ui.Text(FeelWords(), 14, "accent", semibold: true);
             _word.VerticalAlignment = VerticalAlignment.Center;
             _word.TextTrimming = TextTrimming.CharacterEllipsis;
             _word.Margin = new Thickness(32, 0, 264, 0);   // clear of the numbers (as on the Click page)
@@ -669,10 +687,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>A feel changed while dragging: the words and the time bar's pulse follow (saved on release).</summary>
+        /// <summary>The picked tap in words, as it plays (with silent clicks, without Snap and Thump).</summary>
+        private string FeelWords() => PatternPlay.Quiet ? FeelPad.Words(Sel.Strength, 0, 0) : FeelPad.Words(Sel.Strength, Sel.Snap, Sel.Thump);
+
         private void Felt()
         {
             if (_word is not null)
-                _word.Text = FeelPad.Words(Sel.Strength, Sel.Snap, Sel.Thump);
+                _word.Text = FeelWords();
             _numbers?.Show(Sel.Strength, Sel.Snap, Sel.Thump);
             _timeline?.Show(_taps, _sel);
         }

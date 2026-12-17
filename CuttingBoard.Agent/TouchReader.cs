@@ -15,7 +15,11 @@ internal static unsafe class TouchReader
     private const ushort PageGenericDesktop = 0x01, PageDigitizer = 0x0D;
     private const ushort UsageY = 0x31;
     private const ushort UsageX = 0x30, UsageTouchPad = 0x05, UsagePressure = 0x30, UsageTipSwitch = 0x42, UsageContactCount = 0x54, UsageContactId = 0x51, UsageConfidence = 0x47;
-    private const ushort PageVendor = 0xFF00, VendorFingerType = 0x06;   // the trackpad's own guess of the finger: 6 = palm
+    private const ushort PageVendor = 0xFF00, VendorTouchMajor = 0x03, VendorTouchMinor = 0x04, VendorFingerType = 0x06;
+    private const ushort UsageWidth = 0x48;
+    // a touch this long or longer is a palm, mm (as the settings app's TouchContact.PalmMm): by its size, not by how many
+    // touch (user 2026-12-17; 15 took the thumb, 18 mm, for a palm)
+    private const float PalmMm = 20;   // the trackpad's own guess of the finger: 6 = palm
     private const ushort PageButton = 0x09;
     public const int MaxContacts = 16;
 
@@ -23,6 +27,7 @@ internal static unsafe class TouchReader
     {
         public IntPtr Preparsed;
         public ushort[] Fingers = Array.Empty<ushort>();   // the link collections holding one finger each
+        public float ContactMm;   // mm per unit of a touch's size, as the settings app reads it (the Width usage, or X)
         public int MinX, MaxX = 1, MinY, MaxY = 1;          // the surface in the report's units
     }
 
@@ -84,13 +89,26 @@ internal static unsafe class TouchReader
         if (header->dwType != Native.RIM_TYPEHID || GetDevice(header->hDevice) is not Device device)
             return;
 
+        // a finger was down and no report came for a while: the trackpad or Bluetooth went quiet (or this thread was held
+        // up, which FirmPress logs as "input: held up"); logged to match a frozen pointer to it (user 2026-12-17)
+        long now = Environment.TickCount64;
+        if (s_lastTouching && now - s_lastReportMs >= GapMs)
+            Gestures.Log($"trackpad: no report for {now - s_lastReportMs} ms while a finger was down; the pointer moved {FirmPress.Moves - s_movesAt} times meanwhile{(FirmPress.Moves == s_movesAt ? " (frozen: the trackpad or Bluetooth)" : " (not frozen: a report went missing)")}");
+        s_lastReportMs = now;
+        s_movesAt = FirmPress.Moves;
+
         // RAWHID after the header: dwSizeHid, dwCount, then dwCount reports
         uint sizeHid = *(uint*)(s_buffer + headerSize);
         uint count = *(uint*)(s_buffer + headerSize + 4);
         byte* reports = s_buffer + headerSize + 8;
         for (uint i = 0; i < count; i++)
             ParseReport(device, reports + i * sizeHid, sizeHid);
+        s_lastTouching = s_frameTouch;
     }
+
+    private const int GapMs = 150;
+    private static long s_lastReportMs, s_movesAt;
+    private static bool s_lastTouching;
 
     private static void ParseReport(Device d, byte* report, uint length)
     {
@@ -141,9 +159,13 @@ internal static unsafe class TouchReader
             float fy = Math.Clamp((float)((int)y - d.MinY) / Math.Max(1, d.MaxY - d.MinY), 0, 1);
             if (s_buildingCount < MaxContacts)
             {
-                uint kind = 0;
+                uint kind = 0, major = 0, minor = 0;
                 Native.HidP_GetUsageValue(Native.HidP_Input, PageVendor, link, VendorFingerType, &kind, d.Preparsed, report, length);
-                s_building[s_buildingCount++] = new Contact((int)id, (int)pressure, fx, fy, !sure || kind == 6);
+                bool sized = Native.HidP_GetUsageValue(Native.HidP_Input, PageVendor, link, VendorTouchMajor, &major, d.Preparsed, report, length) == Native.HIDP_STATUS_SUCCESS && major > 0;
+                Native.HidP_GetUsageValue(Native.HidP_Input, PageVendor, link, VendorTouchMinor, &minor, d.Preparsed, report, length);
+                // the touch's length and width (raw << 2, as the Width usage), in mm as the settings app has them
+                float mm = sized ? (major << 2) * d.ContactMm : 0, wide = (minor << 2) * d.ContactMm;
+                s_building[s_buildingCount++] = new Contact((int)id, (int)pressure, fx, fy, sized ? mm >= PalmMm : !sure || kind == 6) { Mm = mm, WideMm = wide };
             }
             if ((int)pressure > s_framePressure)
             {
@@ -207,6 +229,25 @@ internal static unsafe class TouchReader
             return null;
         }
         fingers.Sort();
+        // a touch's size in mm: by the Width usage's physical size when it has one, else the X axis' (as the settings app)
+        static float MmPer(Native.HIDP_VALUE_CAPS c)
+        {
+            float unit = (c.Units & 0xFF) switch { 0x11 => 10f, 0x13 => 25.4f, _ => 0 };
+            int exp = (int)(c.UnitsExp & 0xF);
+            if (exp > 7)
+                exp -= 16;
+            int physical = c.PhysicalMax - c.PhysicalMin, logical = Math.Max(1, c.LogicalMax - c.LogicalMin);
+            return unit > 0 && physical > 0 ? physical * MathF.Pow(10, exp) * unit / logical : 0;
+        }
+        n = 32;
+        Native.HIDP_VALUE_CAPS* ws = stackalloc Native.HIDP_VALUE_CAPS[32];
+        float per = 0;
+        if (Native.HidP_GetSpecificValueCaps(Native.HidP_Input, PageDigitizer, 0, UsageWidth, ws, &n, preparsed) == Native.HIDP_STATUS_SUCCESS && n > 0)
+            per = MmPer(ws[0]);
+        n = 32;
+        if (per <= 0 && Native.HidP_GetSpecificValueCaps(Native.HidP_Input, PageGenericDesktop, 0, UsageX, xs, &n, preparsed) == Native.HIDP_STATUS_SUCCESS && n > 0)
+            per = MmPer(xs[0]);
+        d.ContactMm = per > 0 ? per : GestureTake.PadW / Math.Max(1, d.MaxX - d.MinX);
         d.Preparsed = preparsed;
         d.Fingers = fingers.ToArray();
         return d;
@@ -219,4 +260,10 @@ internal readonly record struct Touch(bool Touching, int Pressure, int Fingers, 
 
 /// <summary>One finger in a frame: the trackpad's id for it (kept while it stays down), how hard, where (0-1),
 /// a palm (the driver's or the trackpad's own word for it).</summary>
-internal readonly record struct Contact(int Id, int Pressure, float X, float Y, bool Palm = false);
+internal readonly record struct Contact(int Id, int Pressure, float X, float Y, bool Palm = false)
+{
+    /// <summary>The touch's length, mm; 0 when not reported.</summary>
+    public float Mm { get; init; }
+    /// <summary>The touch's width, mm; 0 when not reported.</summary>
+    public float WideMm { get; init; }
+}

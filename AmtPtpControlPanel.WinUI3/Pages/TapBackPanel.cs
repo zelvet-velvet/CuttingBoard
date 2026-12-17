@@ -40,6 +40,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>A card just made (New pattern): its name is typed first.</summary>
         public bool Naming;
 
+        /// <summary>Tabs in the head in place of the title (the gesture taps, user 2026-12-17): their names, the one open,
+        /// which can be opened (one turned off is dimmed and says why), and how another is opened.</summary>
+        public string[]? Tabs;
+        public int Tab;
+        public bool[]? TabOn;
+        public string? TabOffTip;
+        public Action<int>? PickTab;
+
         /// <summary>The lengths the bar can have (none: it has one of its own, the hold's), and the one picked.</summary>
         public int[] Lengths = Array.Empty<int>();
         public Action<int>? SetLength;
@@ -165,6 +173,77 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>The pattern window in the middle of the app window.</summary>
         public static void ShowCentered(FrameworkElement from, PatternKind kind) => ShowPanel(from, W, H, _ => new TapBackPanel(kind), kind.Closed);
 
+        /// <summary>
+        /// The pattern window for several moments at once, each a tab in its head (the gesture taps, from Firm press,
+        /// Vellum Gestures · Tap back editor): opens on the first that is on; one that is off can't be opened.
+        /// </summary>
+        /// <param name="start">The tab it opens on (-1: the first that is on).</param>
+        /// <param name="closed">When it closes (the Tap back page draws itself again).</param>
+        /// <param name="tab">Each tab opened, the first included (the Tap back page picks that moment too).</param>
+        /// <param name="own">Your card the first tab opens on (-1: none); <paramref name="naming"/>: its name typed first.</param>
+        public static void ShowMoments(FrameworkElement from, TapMoment[] moments, int start = -1, Action? closed = null,
+                                       Action<TapMoment>? tab = null, int own = -1, bool naming = false)
+        {
+            int first = start >= 0 ? start : Math.Max(0, Array.FindIndex(moments, m => m.On));
+            ShowPanel(from, W, H, fly => Tabbed(fly, moments, first, tab, own, naming), closed);
+        }
+
+        /// <summary>The gesture taps, a tab each: the same window from Firm press and from the Tap back page (user 2026-12-17).</summary>
+        public static readonly TapMoment[] GestureMoments = { TapMoment.Ready, TapMoment.Run, TapMoment.No };   // in the order they come; the Tap back page lists them so too (user 2026-12-17)
+
+        private static TapBackPanel Tabbed(Flyout fly, TapMoment[] moments, int open, Action<TapMoment>? tab = null, int own = -1, bool naming = false)
+        {
+            tab?.Invoke(moments[open]);
+            var kind = PatternKind.For(moments[open], () => { });
+            kind.Own = own;
+            kind.Naming = naming;
+            kind.Tabs = moments.Select(m => m.Name).ToArray();
+            kind.Tab = open;
+            kind.TabOn = moments.Select(m => m.On).ToArray();
+            kind.TabOffTip = "Off: turn it on on the Tap back page";
+            kind.Total = taps => taps.Count == 1 ? "1 tap" : $"{taps.Count} taps, {taps[^1].At - taps[0].At} ms in all";   // the tab names it
+            kind.PickTab = i => fly.Content = Tabbed(fly, moments, i, tab);
+            return new TapBackPanel(kind);
+        }
+
+        /// <summary>The head's tabs, drawn as Ui.Segmented's; one that can't be opened is dimmed, its tip says why.</summary>
+        private Border TabBar(string[] tabs)
+        {
+            double segW = 0;
+            foreach (var o in tabs)
+            {
+                var probe = Ui.Text(o, 13, semibold: true);
+                probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                segW = Math.Max(segW, probe.DesiredSize.Width);
+            }
+            segW = Math.Ceiling(segW) + 20;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool open = i == _kind.Tab, can = open || (_kind.TabOn?[i] ?? true);   // the open one shows as open, off or not (the Tap back page edits one that's off)
+                var t = Ui.Text(tabs[i], 13, open ? "onaccent" : "dim", semibold: open);
+                t.HorizontalAlignment = HorizontalAlignment.Center;
+                t.VerticalAlignment = VerticalAlignment.Center;
+                var p = new Pressable(tabs[i]) { Width = segW, Height = 28, CornerRadius = new CornerRadius(6), Child = t, Fill = open ? "accent" : null, Hover = open || !can ? null : "selection" };
+                if (!can)
+                {
+                    p.Opacity = 0.35;
+                    ToolTipService.SetToolTip(p, _kind.TabOffTip);
+                }
+                else if (!open)
+                {
+                    int k = i;
+                    p.Pressed += () => _kind.PickTab?.Invoke(k);
+                }
+                row.Children.Add(p);
+            }
+            return new Border
+            {
+                Height = 32, Padding = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
+                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
+            };
+        }
+
         private TapBackPanel(PatternKind kind)
         {
             Width = W;
@@ -232,7 +311,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             if (_sub is null)
                 return;
-            _sub.Text = problem ?? Total();
+            _sub.Text = problem ?? (_kind.Tabs is null ? Total() : "");
             ToolTipService.SetToolTip(_sub, problem);
             _sub.Foreground = Ui.B(problem is null ? "dim" : "warn");
         }
@@ -252,13 +331,27 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Ui.B("paper"), BorderBrush = Ui.B("line"),
                 BorderThickness = new Thickness(1), Child = Lucide.Icon(_kind.Icon, 16, "accent"),
             }, 0, 2);
-            Add(Ui.Text(_kind.Title, 15, bold: true), 44, 0);
+            Border? tabBar = _kind.Tabs is { } tabs ? TabBar(tabs) : null;
+            if (tabBar is not null)
+                Add(tabBar, 44, 0);
+            else
+                Add(Ui.Text(_kind.Title, 15, bold: true), 44, 0);
             _sub = Ui.Text(Total(), 13, "dim");
             _sub.TextWrapping = TextWrapping.Wrap;
             _sub.MaxLines = 2;
             _sub.LineHeight = 15;
             _sub.TextTrimming = TextTrimming.CharacterEllipsis;
-            Add(_sub, 44, 22, _kind.Lengths.Length > 0 ? 296 - 44 - 12 : 400);   // left of Length (user 2026-12-15: ran under it)
+            if (tabBar is not null)
+            {
+                // under the tabs, only when something is wrong (why nothing played): the head has no room for the length,
+                // and the tab says which tap it is (user 2026-12-17: the Length control ran over the tabs)
+                _sub.FontSize = 11;
+                _sub.MaxLines = 1;
+                _sub.Text = "";
+                Add(_sub, 44, 34, 600);
+            }
+            else
+                Add(_sub, 44, 22, _kind.Lengths.Length > 0 ? 296 - 44 - 12 : 400);   // left of Length (user 2026-12-15: ran under it)
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
             var snapLabel = Ui.Text("10 ms steps", 13, "dim");
             const string snapTip = "On: dragging or adding a tap lands on 10, 20, 30 ms… so gaps are round numbers. Off: any millisecond. A time you type is kept as typed.";
@@ -309,7 +402,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     DispatcherQueue.TryEnqueue(Build);
                 }));
                 ToolTipService.SetToolTip(length, "300 ms fits a gesture: a tap is only felt with a finger on the trackpad, and they are off soon after. Longer is for a finger that stays");
-                Add(length, 296, 2);
+                if (tabBar is not null)
+                {
+                    // with tabs, at the head of the right-hand group, its word only in the tip
+                    length.Children.RemoveAt(0);
+                    length.Margin = new Thickness(0, -2, 8, 0);
+                    right.Children.Insert(0, length);
+                }
+                else
+                    Add(length, 296, 2);
             }
 
             // the patterns: the built-in ones (Single, then the rest when Settings shows them), then the user's own;

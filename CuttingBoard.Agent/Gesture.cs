@@ -122,6 +122,60 @@ internal sealed record GestureTake(int Fingers, bool Firm, int Ms, (float X, flo
 
     private static float Dist((float X, float Y) a, (float X, float Y) b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
 
+    /// <summary>The fingers' middle line, on its own middle, in parts of the take's size: as the shape is compared.</summary>
+    private static (float X, float Y)[] Shape(GestureTake t)
+    {
+        var mid = new (float X, float Y)[Points];
+        float size = Math.Max(t.Size, 0.1f);
+        foreach (var p in t.Paths)
+            for (int k = 0; k < Points; k++)
+                mid[k] = (mid[k].X + p[Math.Min(k, p.Length - 1)].X / t.Paths.Length, mid[k].Y + p[Math.Min(k, p.Length - 1)].Y / t.Paths.Length);
+        float cx = 0, cy = 0;
+        foreach (var (x, y) in mid)
+            (cx, cy) = (cx + x / Points, cy + y / Points);
+        for (int k = 0; k < Points; k++)
+            mid[k] = ((mid[k].X - cx) / size, (mid[k].Y - cy) / size);
+        return mid;
+    }
+
+    /// <summary>
+    /// The worst gap between two shapes, point against point, in parts of their size: the second largest, so one stray
+    /// point is forgiven. An overshoot or a part drawn elsewhere shows here, where the average hides it (user 2026-12-17:
+    /// a zigzag passed Strict).
+    /// </summary>
+    public static float Worst(GestureTake a, GestureTake b)
+    {
+        if (a.Still || b.Still)
+            return 0;
+        var (p, q) = (Shape(a), Shape(b));
+        float first = 0, second = 0;
+        for (int k = 0; k < Points; k++)
+        {
+            float d = Dist(p[k], q[k]);
+            if (d > first)
+                (first, second) = (d, first);
+            else if (d > second)
+                second = d;
+        }
+        return second;
+    }
+
+    /// <summary>How much longer <paramref name="b"/>'s line is than <paramref name="a"/>'s, both at the same size: a zigzag or a
+    /// shaky line is longer (over 1), one smoother than yours shorter (under 1).</summary>
+    public static float Wobble(GestureTake a, GestureTake b)
+    {
+        if (a.Still || b.Still)
+            return 1;
+        static float Length((float X, float Y)[] s)
+        {
+            float l = 0;
+            for (int k = 1; k < s.Length; k++)
+                l += Dist(s[k - 1], s[k]);
+            return l;
+        }
+        return Length(Shape(b)) / Math.Max(Length(Shape(a)), 0.001f);
+    }
+
     /// <summary>A finger's raw path as <see cref="Points"/> points an even distance apart (the speed drawn at doesn't count).</summary>
     public static (float X, float Y)[] Even(List<(float X, float Y)> raw)
     {
@@ -423,8 +477,8 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
     /// <summary>Doing this take would start this slide, so another gesture done that way never runs.</summary>
     public bool SlideTakes(GestureTake t) => Slides && t.Fingers == Fingers && t.Firm == Firm && (Kind == SlideKind.Round ? t.StartsDial() : t.StartsSlide(SlidesUpright));
 
-    /// <summary>How different a go may be and still be this gesture: wider when the takes differ more among themselves.</summary>
-    public float Limit
+    /// <summary>The average gap allowed at Normal: wider when the takes differ more among themselves.</summary>
+    private float Base
     {
         get
         {
@@ -432,10 +486,39 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
             for (int i = 0; i < Takes.Length; i++)
                 for (int j = i + 1; j < Takes.Length; j++)
                     spread = Math.Max(spread, GestureTake.Difference(Takes[i], Takes[j]) ?? 0);
-            float limit = Math.Clamp(0.08f + spread, 0.13f, 0.22f);
-            return Match switch { "Loose" => limit * 1.35f, "Strict" => limit * 0.7f, _ => limit };
+            return Math.Clamp(0.08f + spread, 0.13f, 0.22f);
         }
     }
+
+    /// <summary>How different on average a go may be and still be this gesture. Strict doesn't widen with loose takes
+    /// beyond 0.16 (user 2026-12-17).</summary>
+    public float Limit => Match switch { "Loose" => Base * 1.35f, "Strict" => 0.7f * Math.Min(Base, 0.16f), _ => Base };
+
+    /// <summary>The worst gap allowed (null: Loose, not looked at).</summary>
+    public float? WorstLimit => Match switch { "Normal" => 2.5f * Base, "Strict" => 2f * Limit, _ => null };
+
+    /// <summary>How much longer or shorter the line may be than yours (null: Loose, not looked at).</summary>
+    public float? WobbleLimit => Match switch { "Normal" => 1.4f, "Strict" => 1.25f, _ => null };
+
+    /// <summary>A go against the nearest take: its average gap, its worst gap, and how much longer its line is.</summary>
+    public readonly record struct Fit(float Average, float Worst, float Wobble);
+
+    /// <summary>A go measured against the nearest take; null when it can't be this gesture.</summary>
+    public Fit? Measure(GestureTake go)
+    {
+        GestureTake? near = null;
+        float best = 0;
+        foreach (GestureTake t in Takes)
+            if (GestureTake.Difference(t, go, !AnyHand) is float d && (near is null || d < best))
+                (near, best) = (t, d);
+        return near is null ? null : new Fit(best, GestureTake.Worst(near, go), GestureTake.Wobble(near, go));
+    }
+
+    /// <summary>Close enough at this gesture's level: on average, at its worst, and in how its line goes.</summary>
+    public bool Accepts(Fit f) =>
+        f.Average <= Limit
+        && (WorstLimit is not float w || f.Worst <= w)
+        && (WobbleLimit is not float x || (f.Wobble <= x && f.Wobble >= 1 / x));
 
     /// <summary>How different a go is from the nearest take; null when it can't be this gesture.</summary>
     public float? Difference(GestureTake go)
@@ -454,7 +537,7 @@ internal sealed record Gesture(string Name, string Action, string Shortcut, bool
         Gesture? best = null;
         float bestShare = 1;
         foreach (Gesture g in all)
-            if (g.Difference(anyStart ? go with { Firm = g.Firm } : go) is float d && d / g.Limit is var share && share <= bestShare)
+            if (g.Measure(anyStart ? go with { Firm = g.Firm } : go) is Fit f && g.Accepts(f) && f.Average / g.Limit is var share && share <= bestShare)
                 (best, bestShare) = (g, share);
         return best;
     }
@@ -493,6 +576,12 @@ internal sealed class GestureCapture
     private const float EarlyMm = 8;     // moved less than this: not under way yet
     private const int TooLongMs = 5000;
     private const float RestMm = 1.2f;   // a finger going no further than this rests
+    // a finger missing from a frame or two (the trackpad flags it a palm a moment, or gives it a new id) doesn't end the
+    // shape: it may be gone this long, and a new id this near where it was is taken as the same finger (user 2026-12-17:
+    // with more fingers one sometimes lost track while drawing)
+    private const int GraceMs = 80;
+    private const float AdoptMm = 12;
+    private readonly long[] _missAt = new long[MaxFingers];
 
     private readonly int[] _ids = new int[MaxFingers];
     private readonly List<(float X, float Y)>[] _paths = new List<(float X, float Y)>[MaxFingers];
@@ -546,7 +635,31 @@ internal sealed class GestureCapture
                 _ids[i] = now[i].Id;
                 _paths[i].Clear();
                 _rest[i] = (float.MinValue, 0);
+                _missAt[i] = 0;
             }
+        }
+        // an id not followed, near where a followed finger went missing: the same finger, given a new id
+        foreach (var (id, x, y) in now)
+        {
+            if (Tracks(id))
+                continue;
+            (float X, float Y) at = (x * GestureTake.PadW, y * GestureTake.PadH);
+            int best = -1;
+            float bestD = AdoptMm;
+            for (int i = 0; i < _count; i++)
+            {
+                bool present = false;
+                foreach (var c in now)
+                    present |= c.Id == _ids[i];
+                if (present || _paths[i].Count == 0)
+                    continue;
+                var (lx, ly) = _paths[i][^1];
+                float d = MathF.Sqrt((at.X - lx) * (at.X - lx) + (at.Y - ly) * (at.Y - ly));
+                if (d <= bestD)
+                    (best, bestD) = (i, d);
+            }
+            if (best >= 0)
+                _ids[best] = id;
         }
         for (int i = 0; i < _count; i++)
         {
@@ -561,8 +674,14 @@ internal sealed class GestureCapture
                     there = true;
                     break;
                 }
-            if (!there)
+            if (there)
+                _missAt[i] = 0;
+            else
             {
+                if (_missAt[i] == 0)
+                    _missAt[i] = ms;
+                if (ms - _missAt[i] <= GraceMs)
+                    continue;   // a moment's gap: still drawing
                 _ended = true;
                 _last = ms;
                 _end = ms;
@@ -575,6 +694,15 @@ internal sealed class GestureCapture
     }
 
     private long _end;
+
+    /// <summary>This contact is one of the fingers followed: kept even when the trackpad calls it a palm a moment.</summary>
+    public bool Tracks(int id)
+    {
+        for (int i = 0; i < _count; i++)
+            if (_ids[i] == id)
+                return true;
+        return false;
+    }
 
     private float Moved()
     {

@@ -117,21 +117,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>The app's icon, 20 px: the Store app's logo, else the program's own.</summary>
-        public static Image Icon(AppEntry a)
-        {
-            var img = new Image { Width = 20, Height = 20, Stretch = Stretch.Uniform };
-            Show(img, a.Key, () => Load(a.Logo, a.Exe));
-            return img;
-        }
+        public static FrameworkElement Icon(AppEntry a) => Shown(20, a.Key, () => Load(a.Logo, a.Exe));
 
         /// <summary>The icon of what a target opens.</summary>
         public static FrameworkElement Icon(AppTarget t)
         {
             if (!t.IsApp)
                 return Lucide.Icon(t.Launch.Contains("://") ? "link" : "external-link", 16, "text");
-            var img = new Image { Width = 16, Height = 16, Stretch = Stretch.Uniform };
-            Show(img, KeyOf(t), () => LoadFor(t));
-            return img;
+            return Shown(16, KeyOf(t), () => LoadFor(t));
         }
 
         /// <summary>A profile's app's icon (its id: a Store app's, or a program), or null: no app, or no icon to be had.</summary>
@@ -175,14 +168,36 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
         }
 
-        private static async void Show(Image img, string key, Func<Task<ImageSource?>> load)
+        /// <summary>An icon's place, never empty: the icon when it is kept; else a pulsing grey until it is read, then the
+        /// icon fades in. An app without one gets a window.</summary>
+        private static Grid Shown(double size, string key, Func<Task<ImageSource?>> load)
         {
+            var g = new Grid { Width = size, Height = size };
+            FrameworkElement Made(ImageSource? src) => src is null ? Lucide.Icon("app-window", size, "dim")
+                : new Image { Width = size, Height = size, Stretch = Stretch.Uniform, Source = src };
             var t = Kept(key, load);
-            img.Source = t.IsCompleted ? t.Result : await t;
+            if (t.IsCompleted)
+            {
+                g.Children.Add(Made(t.Result));
+                return g;
+            }
+            g.Children.Add(Ui.Skeleton(size, size, 5));
+            async void Wait()
+            {
+                var e = new Grid { Children = { Made(await t) } };   // faded as a box: a font icon has a transform of its own, which a fade may not share
+                e.Opacity = 0;
+                e.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
+                g.Children.Clear();
+                g.Children.Add(e);
+                g.DispatcherQueue.TryEnqueue(() => e.Opacity = 1);
+            }
+            Wait();
+            return g;
         }
 
-        /// <summary>Reads the icons the Gestures page will show, as the app starts, so they are there when it opens.</summary>
-        public static void Preload()
+        /// <summary>Reads the icons the Gestures page will show, as the app starts, so they are there when it opens; then the
+        /// list of apps and their icons, those open now first, one at a time, so the lists open full.</summary>
+        public static async void Preload()
         {
             var details = Settings.Gestures.Where(g => g.Action == "Open app").Select(g => g.Shortcut).ToList();
             if (Settings.Get(Settings.FirmPressAction, "") == "Open app")
@@ -190,6 +205,23 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             foreach (string d in details)
                 if (AppTarget.Parse(d) is { IsApp: true } t)
                     _ = Kept(KeyOf(t), () => LoadFor(t));
+            _ = Kept(KeyOf(AppTarget.Calculator), () => LoadFor(AppTarget.Calculator));
+            try
+            {
+                var all = await All();
+                foreach (AppEntry a in (await Task.Run(() => OpenNow(all))).Concat(all))
+                {
+                    if (!s_icons.ContainsKey(a.Key))
+                    {
+                        await Kept(a.Key, () => Load(a.Logo, a.Exe));
+                        await Task.Delay(5);   // the app stays quick meanwhile
+                    }
+                }
+            }
+            catch
+            {
+                // read when they are shown
+            }
         }
 
         private static async Task<ImageSource?> LoadFor(AppTarget t)
@@ -240,7 +272,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 else if (exe.Length > 0)
                 {
                     var f = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(exe);
-                    s = await f.GetThumbnailAsync(global::Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 32);
+                    // Windows' thumbnails can fail the first time they are asked (a COMException, about one start in two): again
+                    for (int go = 0; go < 5 && s is not { Size: > 0 }; go++)
+                    {
+                        if (go > 0)
+                            await Task.Delay(100 * go);
+                        try
+                        {
+                            s = await f.GetThumbnailAsync(global::Windows.Storage.FileProperties.ThumbnailMode.SingleItem, 32);
+                        }
+                        catch (COMException)
+                        {
+                        }
+                    }
                 }
                 if (s is null)
                     return null;
@@ -347,8 +391,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private bool _shown;   // the picked one has been scrolled to
         private readonly ScrollViewer _scroll;
 
-        public static void Show(FrameworkElement from, string gesture, AppTarget? now, Action<AppTarget> picked) =>
-            TapBackPanel.ShowPanel(from, W, 598, f => new OpenAppPanel(f, gesture, now, picked));
+        public static void Show(FrameworkElement from, string gesture, AppTarget? now, Action<AppTarget> picked, Action? closed = null) =>
+            TapBackPanel.ShowPanel(from, W, 598, f => new OpenAppPanel(f, gesture, now, picked), closed);
 
         /// <summary>The same list to pick a profile's app: no arguments, and a pick closes it.</summary>
         public static void ShowProfile(FrameworkElement from, bool game, Action<AppTarget> picked) =>
@@ -411,7 +455,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Children.Add(Ui.At(list, 2));
             if (profile is null)
                 Children.Add(Ui.At(_appRows, 3));
-            _rows.Children.Add(Header("Loading the apps"));
+            ShowLoading();
             ShowAppRows();
             _ = Load();
         }
@@ -419,8 +463,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private async Task Load()
         {
             _all = await AppList.All();
-            _open = AppList.OpenNow(_all);
+            _open = await Task.Run(() => AppList.OpenNow(_all));
             Fill();
+        }
+
+        private void ShowLoading()
+        {
+            _rows.Children.Add(Header("OPEN NOW"));
+            for (int i = 0; i < 7; i++)
+            {
+                var r = Ui.SkeletonRow(i, 16, 20, 46);
+                r.Height = 36;
+                _rows.Children.Add(r);
+            }
         }
 
         private static TextBlock Header(string text)
@@ -470,9 +525,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
                 picked.LayoutUpdated += Placed;
             }
-            if (_rows.Children.Count == 0)
+            if (_rows.Children.Count == 0 && _all.Count == 0)
+                ShowLoading();
+            else if (_rows.Children.Count == 0)
             {
-                var none = Ui.Text(_all.Count == 0 ? "Loading the apps" : "Nothing found. Browse opens any program or file", 13, "dim");
+                var none = Ui.Text("Nothing found. Browse opens any program or file", 13, "dim");
                 none.Margin = new Thickness(14, 14, 14, 0);
                 _rows.Children.Add(none);
             }
@@ -626,8 +683,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private CommandTarget _c;
         private readonly Action<CommandTarget> _changed;
 
-        public static void Show(FrameworkElement from, string gesture, CommandTarget now, Action<CommandTarget> changed) =>
-            TapBackPanel.ShowPanel(from, W, 248, f => new CommandPanel(f, gesture, now, changed));
+        public static void Show(FrameworkElement from, string gesture, CommandTarget now, Action<CommandTarget> changed, Action? closed = null) =>
+            TapBackPanel.ShowPanel(from, W, 248, f => new CommandPanel(f, gesture, now, changed), closed);
 
         private CommandPanel(Flyout flyout, string gesture, CommandTarget now, Action<CommandTarget> changed)
         {

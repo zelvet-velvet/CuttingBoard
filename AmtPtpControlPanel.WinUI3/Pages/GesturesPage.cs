@@ -9,7 +9,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     /// <summary>
     /// Gestures, two tabs, Swipes first and the one it opens on (user 2026-12-15), then Your gestures. Your gestures (Vellum Gestures, Record gesture; laid out as Zones): the picked gesture drawn on
     /// the pad, the list with its switches, its settings under it. The firm press is built in and always first; the others
-    /// are recorded here, on the same page: three takes, then a name and an action. Removing is at once, with Undo in its
+    /// are recorded in a window of their own (GestureWindow, the Gesture editor). Removing is at once, with Undo in its
     /// place for a few seconds. Windows (Vellum Gestures · Windows): what Windows does with 3 and 4 fingers, read live, and
     /// Loop desktops.
     /// </summary>
@@ -21,8 +21,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private const string YoursSub = "Taps, swipes, presses and shapes", WindowsSub = "What 3, 4 and 5 fingers do";
         private const int FirmPress = -1;   // the list's first row
-        private const int UndoMs = 6000, LiftMs = 150;
-        private const float SameMost = 0.3f;   // takes further apart than this aren't the same gesture
+        private const int UndoMs = 6000;
 
         private bool _windowsTab;
 
@@ -36,27 +35,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private (int At, Gesture Gesture)? _removed;
         private DispatcherQueueTimer? _undo;
 
-        // recording: the gesture being made (its takes so far), or recorded again (_again: its place in the list)
-        private sealed class Draft
-        {
-            public string Name = "", Action = "", Shortcut = "", Match = "Normal";
-            public int Again = -1;
-            public bool On = true;
-            public readonly List<GestureTake> Takes = new();
-        }
-        private Draft? _draft;
-        private string? _warning;      // what was wrong with the last go
-        private TouchpadReader? _reader;
-        private readonly GestureCapture _capture = new();
-        private LiveArt _live = new();   // a new one per take: moving it to the new card could end the app (see _right)
-        private bool _firm, _dirty;
-        private bool _ready;           // the finger that clicked Add gesture has lifted
-        private float _moved;          // how far a finger went without a firm press, of the surface
-        private (int Id, float X, float Y)? _from;
-        private int _most;             // the most fingers of this touch
-        private long _lastMs;
-        private TouchFrame? _last;
-        private Button? _save;
+        private GestureWindow? _window;        // the Gesture editor
+        private (int Row, long Ms) _pressed = (-2, 0);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern uint GetDoubleClickTime();
+
 
         // the Windows tab, drawn again when one is changed in Windows while the page is open
         private readonly Grid _windows = new();
@@ -66,19 +50,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public GesturesPage(bool windows = true) : base("Gestures", windows ? WindowsSub : YoursSub)
         {
+            Settings.UpgradeFirmPress();
             _windowsTab = windows;
             MoveFive();
-            // recording, the trackpad moves no pointer: Esc is the way out
-            var esc = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = global::Windows.System.VirtualKey.Escape };
-            esc.Invoked += (_, e) =>
-            {
-                if (_draft is null)
-                    return;
-                e.Handled = true;
-                CancelDraft();
-            };
-            KeyboardAccelerators.Add(esc);
-            KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
             _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             _right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(16) });
             _right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -89,7 +63,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public override void Leave()
         {
-            StopRecording();
+            _window?.Close(null);
             _undo?.Stop();
             _art?.Stop();
             _watch?.Dispose();
@@ -104,7 +78,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             HeaderRight.Children.Add(Ui.Tabs(new[] { "Swipes", "Your gestures" }, _windowsTab ? 0 : 1, i =>
             {
                 Leave();
-                _draft = null;
                 _removed = null;
                 _windowsTab = i == 0;
                 Show();
@@ -150,8 +123,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static string FingerWords(int n) => n == 1 ? "1 finger" : $"{n} fingers";
 
         /// <summary>Firm Press, then Draw is on (Vellum Gestures · Press, then draw).</summary>
-        private static bool PressDraw => Settings.GetBool(Settings.GesturesPressDraw, false);
-        private const string PressDrawName = "Firm Press, then Draw";
+        // gestures are drawn after lifting, always (user 2026-12-17: Without lifting was bad to use, the Draw choice is gone)
+        private static bool PressDraw => true;
+        private const string PressDrawName = "Firm press";   // the list's head: one switch for how every gesture starts (user 2026-12-16)
+        private static bool FirmOn => Settings.GetBool(Settings.FirmPressOn, false);
 
         /// <summary>A gesture that can only run after a firm press: 3 or 4 fingers while Windows uses that many.</summary>
         private static bool NeedsPressDraw(int fingers) => WindowsGestures.Uses(fingers);
@@ -160,284 +135,68 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             _art?.Stop();
             _art = null;
-            if (_draft is Draft d && d.Takes.Count < 3)
-            {
-                ShowRecording(d);
-                return;
-            }
-            GestureTake? take = _draft is Draft done ? done.Takes[^1] : _selected >= 0 ? _mine[_selected].Takes[0] : null;
+            GestureTake? take = _selected >= 0 ? _mine[_selected].Takes[0] : null;
             _art = new GestureArt(take, PadW, PadH);
-            Put(_padHost, PadHead(take is null ? PressDraw ? PressDrawName : "Firm press" : _draft is Draft n ? n.Name.Length > 0 ? n.Name : "New gesture" : _mine[_selected].Name,
-                take is null ? PressDraw ? "Press firmly, lift, then draw any gesture with 1 to 5 fingers" : "1 finger, pressed harder than a click"
-                : $"{FingerWords(take.Fingers)}, {(!take.Firm ? "starts on touch" : take.Fingers == 2 ? "starts with a click" : "starts with a firm press")}, {Math.Max(0.1, take.Ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture)} s",
+            Put(_padHost, PadHead(take is null ? "Firm press" : _mine[_selected].Name,
+                take is null ? !FirmOn ? "Off: a firm press is a click" : PressDraw ? "Press firmly, lift, then draw" : "Press firmly and draw"
+                : $"{FingerWords(take.Fingers)}, {(!take.Firm ? "starts on touch" : "starts with a firm press")}, {Math.Max(0.1, take.Ms / 1000.0).ToString("0.0", System.Globalization.CultureInfo.CurrentCulture)} s",
                 _art, take));
         }
 
         private Border PadHead(string title, string sub, GestureArt art, GestureTake? take)
         {
-            FrameworkElement? play = null;
-            if (take is { Still: false })
-            {
-                var b = Ui.Button("Play", icon: "play");
-                ToolTipService.SetToolTip(b, "The fingers move as you recorded it, at that speed");
-                b.Click += (_, _) => art.Play();
-                play = b;
-            }
-            if (_draft is Draft d)
-            {
-                string? like = Clash(d);
-                return PadCard(title, like is null ? sub : like, Pad(art.Drawing), Retake(d), SaveCancel(), play, warn: like is not null);
-            }
-            FrameworkElement left;
+            FrameworkElement? left = null;
             if (take is null)
             {
                 var how = Ui.Button("Set how hard", icon: "gauge");
-                ToolTipService.SetToolTip(how, "The firm press line on the Click page's Try it");
+                ToolTipService.SetToolTip(how, "On the Click page");
                 how.Click += (_, _) => Go?.Invoke("click");
                 left = how;
             }
-            else
+            else if (!take.Still)
             {
-                var again = Ui.Button("Record again", icon: "rotate-ccw");
-                ToolTipService.SetToolTip(again, "Three new takes; its name and action stay");
-                again.Click += (_, _) =>
-                {
-                    Gesture g = _mine[_selected];
-                    Record(new Draft { Name = g.Name, Action = g.Action, Shortcut = g.Shortcut, Match = g.Match, On = g.On, Again = _selected });
-                };
-                left = again;
+                var b = Ui.Button("Play", icon: "play");
+                ToolTipService.SetToolTip(b, "See it drawn");
+                b.Click += (_, _) => art.Play();
+                left = b;
             }
             // recorded before Windows took these fingers, or Windows' gestures turned back on since
             bool windows = take is not null && WindowsGestures.Uses(take.Fingers);
             if (windows)
-                sub = $"Windows uses {take!.Fingers} fingers too, so both may run. Record again with 1, 2 or 5";
+                sub = $"Windows uses {take!.Fingers} fingers too, so both may run";
             if (!windows && take is not null && _mine[_selected].Slides)
                 sub = SlideWords(_mine[_selected]);
             string? slide = take is null ? null : SlideOver(take, _selected);
             if (!windows && slide is not null)
                 sub = $"{slide} slides with these fingers, so this one won't run";
-            return PadCard(title, sub, Pad(art.Drawing), left, null, play, warn: windows || slide is not null);
+            return PadCard(title, sub, Pad(art.Drawing), left, null, warn: windows || slide is not null);
         }
 
         // ------------------------------------------------------------ recording
 
-        private void Record(Draft d)
+        /// <summary>The Gesture editor: a new gesture (<paramref name="again"/> -1), or one of the list.</summary>
+        private void Edit(int again, int step = 0)
         {
+            if (_window is not null)
+                return;
             _removed = null;
             _undo?.Stop();
-            _draft = d;
-            _warning = null;
-            d.Takes.Clear();
-            if (_reader is null && ShellWindow.Hwnd != IntPtr.Zero)
+            ShowList();
+            _window = GestureWindow.Open(this, _mine, again, step, g =>
             {
-                _reader = new TouchpadReader();
-                _reader.FrameReceived += OnFrame;
-                _reader.Start(ShellWindow.Hwnd);
-                SettingsPage.TellAgentRecording(ShellWindow.Hwnd);
-                TouchpadGestures.Claim(true);   // Windows' own 3-, 4- and 5-finger gestures wait meanwhile
-                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnTick;   // each refresh of the screen
-            }
-            _capture.Reset();
-            _firm = _ready = false;
-            _from = null;
-            _moved = 0;
-            _last = null;
-            ShowAll();
-        }
-
-        private void StopRecording()
-        {
-            if (_reader is null)
-                return;
-            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnTick;
-            _reader.FrameReceived -= OnFrame;
-            _reader.Dispose();
-            _reader = null;
-            SettingsPage.TellAgentRecording(IntPtr.Zero);
-            TouchpadGestures.Claim(false);
-        }
-
-        private static long Now => Environment.TickCount64;
-
-        /// <summary>
-        /// Every frame while recording, read as the agent reads it: one or two fingers count from a firm press on (before it
-        /// they move the pointer, to Cancel too), three and more from touching down.
-        /// </summary>
-        private void OnFrame(TouchFrame f)
-        {
-            if (!KeyRecorder.AppInFront)
-                return;   // another app is in front: the trackpad works there as always
-            var now = new List<(int Id, float X, float Y)>();
-            int pressure = 0;
-            foreach (TouchContact c in f.Contacts)
-                if (c.Tip && !c.IsPalm)
+                _window = null;
+                if (g is null)
+                    return;
+                if (again >= 0)
+                    _mine[_selected = again] = g;
+                else
                 {
-                    now.Add((c.Id, (float)c.X, (float)c.Y));
-                    pressure = Math.Max(pressure, c.Pressure);
+                    _mine.Add(g);
+                    _selected = _mine.Count - 1;
                 }
-            _last = f;
-            _dirty = true;
-            if (now.Count == 0)
-            {
-                Lifted();
-                return;
-            }
-            _lastMs = Now;
-            if (!_ready)
-                return;   // still the click that started it
-            _firm |= f.ButtonDown && (now.Count == 2 || pressure >= Settings.FirmThreshold);   // two fingers: a click will do, as in the agent
-            _most = Math.Max(_most, now.Count);
-            if (_firm || now.Count >= 3 || _capture.Fingers >= 3)
-                _capture.Frame(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(now), _firm, Now);
-            else if (_from is { } from && now.FirstOrDefault(c => c.Id == from.Id) is { X: > 0 } at)
-                _moved = Math.Max(_moved, Math.Abs(at.X - from.X) + Math.Abs(at.Y - from.Y));
-            else
-                _from = now[0];
-        }
-
-        private void OnTick(object? sender, object e)
-        {
-            if (_last is not null && Now - _lastMs > LiftMs)
-                Lifted();   // the trackpad doesn't always report the last finger gone
-            if (!_dirty)
-                return;
-            _dirty = false;
-            _live.Show(_capture, _last);
-        }
-
-        /// <summary>The fingers lifted: a take, if it was one and it is like those before it.</summary>
-        private void Lifted()
-        {
-            _last = null;
-            _firm = false;
-            _dirty = true;
-            _ready = true;
-            int most = _most;
-            _most = 0;
-            bool drew = _moved > 0.06f && !_capture.Active;
-            _from = null;
-            _moved = 0;
-            if (drew && _draft is { Takes.Count: < 3 })
-            {
-                _warning = most == 2 ? "Click with both fingers first, keep them down, then draw" : "Press hard first, keep it down, then draw";
-                ShowPad();
-                return;
-            }
-            if (_draft is not Draft d || d.Takes.Count >= 3 || !_capture.Active || _capture.Finish() is not GestureTake go)
-                return;
-            if (go is { Fingers: 1, Still: true })
-                _warning = "Keep pressing as you draw: that was only a press";
-            else if (!PressDraw && WindowsGestures.Uses(go.Fingers))
-                _warning = $"Windows uses {go.Fingers} fingers for its own swipes. Use 1, 2 or 5 fingers";
-            else if (d.Takes.Count > 0 && d.Takes[0].Fingers != go.Fingers)
-                _warning = $"That was {FingerWords(go.Fingers)}, take 1 had {d.Takes[0].Fingers}. Once more";
-            else if (d.Takes.Count > 0 && d.Takes[0].Firm != go.Firm)
-                _warning = d.Takes[0].Firm ? d.Takes[0].Fingers == 2 ? "Take 1 started with a click. Once more" : "Take 1 started with a firm press. Once more" : "Take 1 started without a firm press. Once more";
-            else if (d.Takes.Count > 0 && !(GestureTake.Difference(d.Takes[0], go) < SameMost))
-                _warning = "Not like take 1. Once more";
-            else
-            {
-                _warning = null;
-                d.Takes.Add(go);
-            }
-            if (d.Takes.Count == 3)
-                StopRecording();
-            ShowPad();
-            if (d.Takes.Count == 3)
-                ShowEditor();
-        }
-
-        private void ShowRecording(Draft d)
-        {
-            string sub = _warning ?? (d.Takes.Count == 0 ? PressDraw ? "Do it three times, with 1 to 5 fingers" : "Use 1, 2 or 5 fingers. 1: press hard and draw. 2: click and draw" : d.Takes.Count == 1 ? "Good. Now the same again" : "Once more");
-            _live = new LiveArt();
-            Put(_padHost, PadCard(d.Again >= 0 ? d.Name : "New gesture", sub, Pad(_live.Drawing), Takes(d), Cancel("Cancel [ Esc ]"), Ui.Status("Recording", "circle-dot", "loud"), warn: _warning is not null));
-        }
-
-        private StackPanel Takes(Draft d)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            for (int i = 0; i < 3; i++)
-                row.Children.Add(i < d.Takes.Count ? Ui.Status($"Take {i + 1}", "circle-check", "good")
-                    : i == d.Takes.Count ? _warning is null ? Ui.Status($"Take {i + 1}", "circle-dot", "accent") : Ui.Status($"Take {i + 1}", "rotate-ccw", "warn")
-                    : Ui.Status($"Take {i + 1}", "circle", "dim"));
-            return row;
-        }
-
-        private void CancelDraft()
-        {
-            StopRecording();
-            _draft = null;
-            ShowAll();
-        }
-
-        private Button Cancel(string label)
-        {
-            var b = Ui.Button(label);
-            b.Click += (_, _) => CancelDraft();
-            return b;
-        }
-
-        /// <summary>Three takes are done: throws them away and records again, the name and action stay.</summary>
-        private Button Retake(Draft d)
-        {
-            var b = Ui.Button("Record again", icon: "rotate-ccw");
-            b.Click += (_, _) => Record(d);
-            return b;
-        }
-
-        private StackPanel SaveCancel()
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            _save = Ui.Button("Save", primary: true, icon: "check", width: 84);
-            _save.Click += (_, _) => SaveDraft();
-            row.Children.Add(Cancel("Cancel"));
-            row.Children.Add(_save);
-            ShowSave();
-            return row;
-        }
-
-        private void ShowSave()
-        {
-            if (_save is null || _draft is not Draft d)
-                return;
-            bool ready = d.Action switch
-            {
-                "" => false,
-                "Open app" => AppTarget.Parse(d.Shortcut) is not null,
-                "Run command" => CommandTarget.Parse(d.Shortcut).Command.Length > 0,
-                "Custom shortcut" => KeyNames.Parse(d.Shortcut).Length > 0,
-                _ when Settings.IsSlide(d.Action) => d.Takes.Count == 3 && Gesture.KindOf(d.Takes) != SlideKind.None,
-                _ => true,
-            };
-            _save.IsEnabled = d.Takes.Count == 3 && ready;
-            ToolTipService.SetToolTip(_save, d.Takes.Count < 3 ? "After three takes" : d.Action.Length == 0 ? "Pick its action first"
-                : !ready ? d.Action switch { "Open app" => "Pick the app first", "Run command" => "Type the command first", _ when Settings.IsSlide(d.Action) => "A slide needs a straight swipe or a circle: record again", _ => "Record the keys first" } : null);
-        }
-
-        private void SaveDraft()
-        {
-            if (_draft is not { Takes.Count: 3 } d || d.Action.Length == 0)
-                return;
-            var g = new Gesture(d.Name.Length > 0 ? d.Name : NextName(), d.Action, d.Shortcut, d.On, d.Match, d.Takes.ToArray());
-            if (d.Again >= 0)
-                _mine[_selected = d.Again] = g;
-            else
-            {
-                _mine.Add(g);
-                _selected = _mine.Count - 1;
-            }
-            _draft = null;
-            Persist();
-            ShowAll();
-        }
-
-        private string NextName()
-        {
-            int n = _mine.Count + 1;
-            while (_mine.Any(g => g.Name == $"Gesture {n}"))
-                n++;
-            return $"Gesture {n}";
+                Persist();
+                ShowAll();
+            });
         }
 
         /// <summary>The slide that has this take's fingers and direction for itself; null for none.</summary>
@@ -447,23 +206,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 if (i != but && _mine[i].On && _mine[i].SlideTakes(t))
                     return _mine[i].Name;
             return null;
-        }
-
-        /// <summary>A warning when another gesture, or Windows, would answer to the one just recorded too; null for none.</summary>
-        private string? Clash(Draft d)
-        {
-            if (SlideOver(d.Takes[0], d.Again) is string slide)
-                return $"{slide} slides with these fingers, so this one won't run";
-            string? like = Like(d);
-            return like is null ? null : $"Looks like {like}: either may run";
-        }
-
-        private string? Like(Draft d)
-        {
-            for (int i = 0; i < _mine.Count; i++)
-                if (i != d.Again && d.Takes.Any(t => _mine[i].Difference(t) is float x && x <= _mine[i].Limit))
-                    return _mine[i].Name;
-            return WindowsGestures.Uses(d.Takes[0].Fingers) ? $"Windows' own {d.Takes[0].Fingers}-finger gestures" : null;
         }
 
         // ------------------------------------------------------------ the list
@@ -477,14 +219,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var head = new Pressable(PressDrawName) { Hover = "selection", CornerRadius = new CornerRadius(10, 10, 0, 0) };
             head.Pressed += () =>
             {
-                if (_draft is null && _selected != FirmPress)
+                if (_selected != FirmPress)
                     Pick(FirmPress);
             };
             g.Children.Add(head);
             Ui.CardHead(g, PressDrawName, "Starts every gesture");
-            var headOn = Ui.Switch(PressDraw, v =>
+            var headOn = Ui.Switch(FirmOn, v =>
             {
-                Settings.SetBool(Settings.GesturesPressDraw, v);
+                Settings.SetBool(Settings.FirmPressOn, v);
                 SettingsPage.TellAgent();
                 ShowAll();
             });
@@ -495,21 +237,26 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var line0 = Ui.Divider(new Thickness(20, 0, 20, 0));
             line0.VerticalAlignment = VerticalAlignment.Bottom;
             g.Children.Add(line0);
-            if (_draft is not null)
-                head.IsHitTestVisible = headOn.IsHitTestVisible = false;
             var rows = new StackPanel { Spacing = 4 };
             var scroll = Ui.StopAtEnds(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 10, 0, 0) });
-            bool pressDraw = PressDraw;
+            bool pressDraw = PressDraw, firmOn = Settings.GetBool(Settings.FirmPressOn, false);
             FrameworkElement? picked = null;
             FrameworkElement Row(int i, UIElement art, string name, string fingers, bool on, Action<bool> switched)
             {
                 var r = new Grid { Height = 36, Margin = new Thickness(8, 0, 8, 0) };
-                var open = new Pressable(name) { CornerRadius = new CornerRadius(7), Fill = _draft is null && i == _selected ? "selection" : null, Hover = "selection" };
+                var open = new Pressable(name) { CornerRadius = new CornerRadius(7), Fill = i == _selected ? "selection" : null, Hover = "selection" };
                 open.Pressed += () =>
                 {
-                    if (_draft is null && _selected != i)
+                    // pressed twice: the editor. The first press picks it and draws the list again, so it is told by its place
+                    long now = Environment.TickCount64;
+                    bool twice = _pressed.Row == i && now - _pressed.Ms <= GetDoubleClickTime();
+                    _pressed = twice ? (-2, 0) : (i, now);
+                    if (twice)
+                        Edit(i);
+                    else if (_selected != i)
                         Pick(i);
                 };
+                ToolTipService.SetToolTip(open, "Double-click to edit");
                 r.Children.Add(open);
                 var line = Ui.Columns(8, 36, 10, null, 12, 10, 4, 44, 14, 36, 12);
                 line.Children.Add(Ui.At((FrameworkElement)art, 0, 1));
@@ -525,9 +272,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 sw.VerticalAlignment = VerticalAlignment.Center;
                 line.Children.Add(Ui.At(sw, 0, 9));
                 r.Children.Add(line);
-                if (_draft is not null)
-                    r.Opacity = 0.5;
-                r.IsHitTestVisible = _draft is null;
                 if (i == _selected)
                     picked = r;
                 return r;
@@ -557,6 +301,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 rows.Children.Add(r);
             }
 
+            if (_mine.Count == 0 && _removed is null)
+            {
+                var none = Ui.Text("No gestures yet", 13, "dim");
+                none.Margin = new Thickness(20, 10, 0, 0);
+                rows.Children.Add(none);
+            }
             for (int i = 0; i < _mine.Count; i++)
             {
                 if (_removed?.At == i)
@@ -568,11 +318,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     _mine[at] = _mine[at] with { On = v };
                     Persist();
                 });
-                if (!pressDraw && _draft is null && NeedsPressDraw(m.Fingers))
+                if (!pressDraw && NeedsPressDraw(m.Fingers))
                 {
                     // Windows takes 3 and 4 fingers: without Firm Press, then Draw this one can't run
                     row.Opacity = 0.45;
-                    ToolTipService.SetToolTip(row, $"Needs {PressDrawName}: Windows uses {m.Fingers} fingers for its own gestures");
+                    ToolTipService.SetToolTip(row, $"Windows uses {m.Fingers} fingers: set Draw to After lifting");
+                }
+                else if (!firmOn && m.Takes[0].Firm)
+                {
+                    // starts with a firm press, and Firm press is off: a firm press is a click then (user 2026-12-16)
+                    row.Opacity = 0.45;
+                    ToolTipService.SetToolTip(row, "Needs Firm press on");
                 }
                 rows.Children.Add(row);
             }
@@ -581,23 +337,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Add(Ui.At(scroll, 1));
 
             var addRow = new Grid { Height = 36, Margin = new Thickness(8, 0, 8, 10) };
-            var add = new Pressable("Add gesture") { CornerRadius = new CornerRadius(7), Hover = "selection", Fill = _draft is { Again: < 0 } ? "selection" : null };
-            add.Pressed += () =>
-            {
-                if (_draft is null)
-                    Record(new Draft());
-            };
+            var add = new Pressable("Add gesture") { CornerRadius = new CornerRadius(7), Hover = "selection" };
+            add.Pressed += () => Edit(-1);
             addRow.Children.Add(add);
-            var plus = Lucide.Icon(_draft is { Again: < 0 } ? "circle-dot" : "plus", 16, _draft is { Again: < 0 } ? "loud" : "dim");
+            var plus = Lucide.Icon("plus", 16, "dim");
             plus.HorizontalAlignment = HorizontalAlignment.Left;
             plus.Margin = new Thickness(18, 0, 0, 0);
             plus.IsHitTestVisible = false;
             addRow.Children.Add(plus);
-            var words = Ui.Text(_draft is { Again: < 0 } ? "New gesture" : "Add gesture", 13, _draft is { Again: < 0 } ? "text" : "dim");
+            var words = Ui.Text("Add gesture", 13, "dim");
             words.Margin = new Thickness(54, 0, 0, 0);
             addRow.Children.Add(words);
-            if (_draft is { Again: >= 0 })
-                addRow.Opacity = 0.5;
             g.Children.Add(Ui.At(addRow, 2));
             Put(_listHost, Ui.Card(g));
             if (picked is not null)
@@ -635,42 +385,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void ShowEditor()
         {
-            if (_draft is Draft d)
-            {
-                var make = new List<(string, string?, string?, FrameworkElement)>
-                {
-                    ("Name", null, null, NameBox(d.Name, NextName(), v => d.Name = v)),
-                    ("Action", null, null, Ui.Dropdown(d.Action.Length > 0 ? d.Action : "Choose", 170, ActionsFor(d.Takes), v =>
-                    {
-                        if (v != d.Action)
-                            d.Shortcut = "";
-                        d.Action = v;
-                        ShowSave();
-                        ShowEditor();
-                    })),
-                };
-                if (Detail(d.Action, d.Shortcut, d.Name.Length > 0 ? d.Name : NextName(), v =>
-                {
-                    d.Shortcut = v;
-                    ShowSave();
-                }) is { } dd)
-                    make.Add(dd);
-                if (d.Takes.Count == 3 && d.Takes[0].Fingers >= 3)
-                    make.Add(("Starts with", null, null, StartsWith(d.Takes[0], firm =>
-                    {
-                        for (int i = 0; i < d.Takes.Count; i++)
-                            d.Takes[i] = d.Takes[i] with { Firm = firm };
-                        ShowPad();
-                    })));
-                if (!Settings.IsSlide(d.Action))   // a slide goes by fingers and direction, not by shape
-                    make.Add(("Match", null, null, MatchPick(d.Match, v => d.Match = v)));
-                Put(_editorHost, Ui.SettingsCard("When it matches", make.ToArray()));
-                return;
-            }
             if (_selected == FirmPress)
             {
                 var (action, detail) = Settings.Upgraded(Settings.Get(Settings.FirmPressAction, Settings.FirmPressDefault), Settings.Get(Settings.FirmPressShortcut, ""));
-                if (Settings.IsSlide(action) || Array.IndexOf(Settings.GestureActions, action) < 0)
+                if (action != Settings.FirmPressNothing && (Settings.IsSlide(action) || Array.IndexOf(Settings.GestureActions, action) < 0))
                     action = Settings.FirmPressDefault;
                 bool pd = PressDraw, firmOn = Settings.GetBool(Settings.FirmPressOn, false);
                 var firm = new List<(string, string?, string?, FrameworkElement)>();
@@ -682,7 +400,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         Settings.Set(Settings.GesturesDrawWithin, secs[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
                         SettingsPage.TellAgent();
                     }, 170);
-                    ToolTipService.SetToolTip(within, "How long you have to start a gesture once the firm press is let go. Once you start moving, you can finish it");
+                    ToolTipService.SetToolTip(within, "Time to start drawing");
                     firm.Add(("Draw within", null, null, within));
                     // where the pill shows, as the number pad's (its Hidden: no pill, the front is still taken)
                     // as the number pad's Pill row: Customize opens the same picker (user 2026-12-14), Where only
@@ -693,21 +411,32 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 }
                 // Nothing: the firm press does nothing of its own (FirmPress.On off)
                 string[] choices = new[] { "Nothing" }.Concat(Settings.GestureActions).Where(a => !Settings.IsSlide(a)).ToArray();   // a press doesn't slide
-                firm.Add((pd ? "No gesture" : "Action", null, null, Ui.Dropdown(firmOn ? action : "Nothing", 170, choices, v =>
+                var actionBox = Ui.Dropdown(action, 170, choices, v =>
                 {
-                    Settings.SetBool(Settings.FirmPressOn, v != "Nothing");
-                    if (v != "Nothing")
-                    {
-                        if (v != action)
-                            Settings.Set(Settings.FirmPressShortcut, "");
-                        Settings.Set(Settings.FirmPressAction, v);
-                    }
+                    if (v != action)
+                        Settings.Set(Settings.FirmPressShortcut, "");
+                    Settings.Set(Settings.FirmPressAction, v);
                     SettingsPage.TellAgent();
                     ShowEditor();
-                })));
-                if (!firmOn)
+                });
+                actionBox.IsEnabled = firmOn;
+                firm.Add(("Press alone", null, null, actionBox));
+                // the gesture taps' editor, each a tab (Vellum Gestures · Tap back editor, user 2026-12-17); on and off stay
+                // on the Tap back page: all off, Customize is dimmed and says where to turn them on
+                var tap = Ui.Button("Customize", width: 104);
+                TapMoment[] moments = TapBackPanel.GestureMoments;
+                bool any = TapMoment.AllOn && moments.Any(m => m.On);
+                if (any)
+                    tap.Click += (_, _) => TapBackPanel.ShowMoments(tap, moments);
+                else
                 {
-                    Put(_editorHost, Ui.SettingsCard(pd ? PressDrawName : "Firm press", firm.ToArray()));
+                    tap.Opacity = 0.4;
+                    ToolTipService.SetToolTip(tap, "Turn tap back on on the Tap back page");
+                }
+                if (!firmOn || action == Settings.FirmPressNothing)
+                {
+                    firm.Add(("Tap back", null, null, tap));   // the card's last row, after Press alone and what it needs
+                    Put(_editorHost, Ui.SettingsCard("Firm press", firm.ToArray()));
                     return;
                 }
                 if (Detail(action, detail, "Firm press", v =>
@@ -717,46 +446,39 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     SettingsPage.TellAgent();
                 }) is { } fd)
                     firm.Add(fd);
-                Put(_editorHost, Ui.SettingsCard(pd ? PressDrawName : "Firm press", firm.ToArray()));
+                firm.Add(("Tap back", null, null, tap));
+                Put(_editorHost, Ui.SettingsCard("Firm press", firm.ToArray()));
                 return;
             }
+            // what it is, a row for each of the editor's steps; a click opens it there. Nothing is set here: one thing, one
+            // place (user 2026-12-16, the card and the editor did the same)
             int at = _selected;
-            void Change(Func<Gesture, Gesture> f)
-            {
-                if (at >= _mine.Count)
-                    return;
-                _mine[at] = f(_mine[at]);
-                Persist();
-            }
             Gesture g = _mine[at];
-            var rows = new List<(string, string?, string?, FrameworkElement)>
+            var card = Ui.SettingsCard(g.Name, ("", null, null, new Grid()), ("", null, null, new Grid()), ("", null, null, new Grid()));
+            string words = GestureWindow.WordsOf(g.Action, g.Shortcut);
+            FrameworkElement? icon = g.Action == "Open app" && AppTarget.Parse(g.Shortcut) is AppTarget app ? AppList.Icon(app) : null;
+            string[] said = { FingerWords(g.Fingers), words.Length > 0 ? words : g.Action, Settings.IsSlide(g.Action) ? "By direction" : g.Match };
+            for (int k = 0; k < 3; k++)
             {
-                ("Name", null, null, NameBox(g.Name, g.Name, v =>
+                int step = k;
+                var open = new Pressable($"Edit {new[] { "drawing", "action", "match" }[k]}: {said[k]}")
                 {
-                    if (v.Length == 0 || at >= _mine.Count || v == _mine[at].Name)
-                        return;
-                    Change(m => m with { Name = v });
-                    if (_draft is null && _selected == at)
-                        ShowAll();
-                })),
-                ("Action", null, null, Ui.Dropdown(g.Action, 170, ActionsFor(g.Takes), v =>
-                {
-                    Change(m => m with { Action = v, Shortcut = v == m.Action ? m.Shortcut : "" });
-                    ShowEditor();
-                    ShowPad();   // a slide can keep others from running
-                })),
-            };
-            if (Detail(g.Action, g.Shortcut, g.Name, v => Change(m => m with { Shortcut = v })) is { } gd)
-                rows.Add(gd);
-            if (g.Fingers >= 3)   // one and two fingers always start with a firm press: nothing to pick
-                rows.Add(("Starts with", null, null, StartsWith(g.Takes[0], firm =>
-            {
-                Change(m => m with { Takes = m.Takes.Select(t => t with { Firm = firm }).ToArray() });
-                ShowPad();
-            })));
-            if (!Settings.IsSlide(g.Action))
-                rows.Add(("Match", null, null, MatchPick(g.Match, v => Change(m => m with { Match = v }))));
-            var card = Ui.SettingsCard(g.Name, rows.ToArray());
+                    Height = 47, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 48 + k * 56 + 5, 8, 0), CornerRadius = new CornerRadius(7), Hover = "selection",
+                };
+                open.Pressed += () => Edit(at, step);
+                var value = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 10, 0), IsHitTestVisible = false };
+                if (k == 1 && icon is not null)
+                    value.Children.Add(icon);
+                var t = Ui.Text(said[k], 13);
+                (t.MaxWidth, t.TextTrimming) = (140, TextTrimming.CharacterEllipsis);
+                value.Children.Add(t);
+                value.Children.Add(Lucide.Icon("chevron-right", 16, "dim"));
+                var label = Ui.Text(new[] { "Drawing", "Action", "Match" }[k], 14);
+                label.Margin = new Thickness(12, 0, 0, 0);
+                open.Children.Add(label);
+                open.Children.Add(value);
+                ((Grid)card.Child).Children.Add(open);
+            }
             var delete = Ui.IconButton("trash-2", "Remove gesture");
             delete.HorizontalAlignment = HorizontalAlignment.Right;
             delete.VerticalAlignment = VerticalAlignment.Top;
@@ -765,10 +487,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             ((Grid)card.Child).Children.Add(delete);
             Put(_editorHost, card);
         }
-
-        /// <summary>What these takes can run: the slides only for a straight swipe or a round shape (none yet: all).</summary>
-        private static string[] ActionsFor(IReadOnlyCollection<GestureTake> takes) =>
-            takes.Count > 0 && Gesture.KindOf(takes) == SlideKind.None ? Settings.GestureActions.Where(a => !Settings.IsSlide(a)).ToArray() : Settings.GestureActions;
 
         /// <summary>How a slide is done, under its name: "up is louder, down is quieter".</summary>
         private static string SlideWords(Gesture g)
@@ -855,38 +573,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return g;
         }
 
-        private static TextBox NameBox(string name, string hint, Action<string> changed)
-        {
-            var box = Ui.TextField(name, 170);
-            box.PlaceholderText = hint;
-            box.MaxLength = 24;
-            box.LostFocus += (_, _) => changed(box.Text.Trim().Replace("|", ""));
-            box.KeyDown += (_, e) =>
-            {
-                if (e.Key == global::Windows.System.VirtualKey.Enter)
-                    changed(box.Text.Trim().Replace("|", ""));
-            };
-            return box;
-        }
-
         /// <summary>Firm press or Touch, for three fingers and more (fewer always start with a firm press, as without one they
         /// move the pointer and scroll).</summary>
-        private static Button StartsWith(GestureTake take, Action<bool> picked)
+        internal static Button StartsWith(GestureTake take, Action<bool> picked)
         {
             var b = Ui.Dropdown(take.Firm ? "Firm press" : "Touch", 170, new[] { "Firm press", "Touch" }, v => picked(v == "Firm press"));
-            ToolTipService.SetToolTip(b, "Touch: just do it. Firm press: press harder first, so it can't happen by accident");
+            ToolTipService.SetToolTip(b, "Firm press can't happen by accident");
             return b;
         }
 
-        private static Border MatchPick(string match, Action<string> picked)
-        {
-            var s = Ui.Segmented(Gesture.Matches, Array.IndexOf(Gesture.Matches, match), i => picked(Gesture.Matches[i]));
-            ToolTipService.SetToolTip(s, "How close it has to be to what you recorded. Strict: when others go off by mistake. Loose: when it doesn't go off");
-            return s;
-        }
-
         /// <summary>A keys field that records the keys pressed together ("Ctrl+Shift+S", up to 8, see KeyRecorder).</summary>
-        private static Grid ShortcutBox(string saved, Action<string> save)
+        internal static Grid ShortcutBox(string saved, Action<string> save)
         {
             var keys = Ui.TextField(saved, 170);
             // the hint ("Press keys") is the box's own text, dimmed, not its placeholder: the placeholder sits a little
@@ -901,7 +598,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 keys.Text = text.Length > 0 ? text : hint;
                 fg.Color = text.Length > 0 ? ink : dim;
                 keys.Select(0, 0); // the start shows when the box is too narrow (8 keys), the rest in the tooltip
-                ToolTipService.SetToolTip(keys, (text.Length > 0 ? text + "\n" : "") + "Click, then press the keys together and let go (any keys, Esc too). Click outside the box to cancel.");
+                ToolTipService.SetToolTip(keys, (text.Length > 0 ? text + "\n" : "") + "Click, then press the keys");
             }
             Show(saved, "Press keys");
             keys.IsReadOnly = true; // recorded, not typed

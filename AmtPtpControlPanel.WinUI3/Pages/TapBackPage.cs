@@ -82,7 +82,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>A pattern's name: your card it is on (a name you gave), else the built-in one, else Your own.</summary>
-        private static string NameOf(PatternTap[] taps) =>
+        internal static string NameOf(PatternTap[] taps) =>
             Settings.TapBackSaved.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name
             ?? PatternTap.Presets.FirstOrDefault(p => p.Taps.SequenceEqual(taps)).Name ?? "Your own";
 
@@ -149,8 +149,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
 
             Head("Gestures", "hand");
+            // in the order they come, as the gesture taps' window has its tabs (user 2026-12-17)
+            Moment(TapMoment.Ready, tip: "After the firm press: you can draw now");
             Moment(TapMoment.Run);
-            Moment(TapMoment.Ready, tip: "After the firm press of Firm Press, then Draw: you can draw now");
             Moment(TapMoment.No, tip: "A shape that is none of yours, or cut off by the time. Felt only if a finger is still on the trackpad");
             Head("Slides", "sliders-horizontal");
             Moment(TapMoment.Step, $", every {TapMoment.Every(Settings.VolumeSlide)}% or {Seconds(TapMoment.Every(Settings.PlaybackSlide))}");
@@ -342,6 +343,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <param name="own">Your card it opens on (-1: a built-in one): changes go to it too.</param>
         private void Edit(FrameworkElement from, int own = -1, bool naming = false)
         {
+            // a gesture tap: the window Firm press opens, a tab each (user 2026-12-17: the two the same); the page shows
+            // the tab last open once it closes
+            int gesture = Array.IndexOf(TapBackPanel.GestureMoments, s_now);
+            if (gesture >= 0)
+            {
+                TapBackPanel.ShowMoments(from, TapBackPanel.GestureMoments, gesture, ShowAll, m => s_now = m, own, naming);
+                return;
+            }
             var kind = PatternKind.For(s_now, ShowAll);
             kind.Own = own;
             kind.Naming = naming;

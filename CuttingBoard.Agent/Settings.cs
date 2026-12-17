@@ -172,6 +172,28 @@ internal static class Settings
 
     /// <summary>Open Calculator, from before Open app: Open app with Calculator picked. Its detail (the keys of a custom
     /// shortcut, the app, the command) otherwise as it was.</summary>
+    /// <summary>The firm press's action that does nothing: the press only starts gestures.</summary>
+    public const string FirmPressNothing = "Nothing";
+
+    /// <summary>
+    /// Firm press got its own switch (user 2026-12-16): FirmPress.On is the switch, Nothing an action. Before, Nothing
+    /// was the switch off; so once, a firm press that was off gets Nothing as its action, and turned on it starts
+    /// gestures only, as before.
+    /// </summary>
+    public static void UpgradeFirmPress()
+    {
+        string done = Get("FirmPress.Switch", "");
+        if (done == "2")
+            return;
+        if (done == "" && !GetBool(FirmPressOn, false))
+            Set(FirmPressAction, FirmPressNothing);
+        // Firm Press, then Draw became how the firm press's gestures are drawn (Draw: After it), under its switch: on, it
+        // keeps Firm press on, as it ran without it before
+        if (GetBool(GesturesPressDraw, false))
+            SetBool(FirmPressOn, true);
+        Set("FirmPress.Switch", "2");
+    }
+
     public static (string Action, string Detail) Upgraded(string action, string detail) =>
         action == "Open Calculator" ? ("Open app", AppTarget.Calculator.Format()) : (action, detail);
 

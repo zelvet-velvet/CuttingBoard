@@ -71,8 +71,8 @@ internal static unsafe partial class Haptic
     /// </summary>
     private static void Play(PatternTap[] taps, int after)
     {
-        if (SilentClicking)
-            taps = PatternTap.Quiet(taps);   // as quiet as the click, whatever plays it (user 2026-12-14)
+        if (SilentClicking && TapMoment.QuietWithSilent)
+            taps = PatternTap.Quiet(taps);   // as quiet as the click, whatever plays it (user 2026-12-14), unless turned off
         timeBeginPeriod(1);
         IntPtr h = Native.CreateFile(@"\\.\AmtPtpHapticDeviceUm", Native.GENERIC_WRITE, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE,
             IntPtr.Zero, Native.OPEN_EXISTING, 0, IntPtr.Zero);

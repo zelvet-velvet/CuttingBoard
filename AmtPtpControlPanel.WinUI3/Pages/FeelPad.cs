@@ -83,6 +83,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Draw();
         }
 
+        private bool _snapOff;
+
+        /// <summary>Snap isn't played (patterns quiet with silent clicking): its labels fade; the points still move across.</summary>
+        public bool SnapOff
+        {
+            get => _snapOff;
+            set
+            {
+                _snapOff = value;
+                Draw();
+            }
+        }
+
         private double W => ActualWidth;
         private double H => ActualHeight;
         private double X(int snap) => Side + snap / 32.0 * (W - 2 * Side);
@@ -130,9 +143,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             Add(Label("biceps-flexed", "Strong"), cx + 12, 9);
             Add(Label("feather", "Soft"), cx + 12, h - 25);
-            Add(Label("volume-x", "Quiet"), 10, cy - 24);
+            var quiet = Label("volume-x", "Quiet");
             var crisp = Label("volume-2", "Crisp");
             crisp.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (_snapOff)
+                quiet.Opacity = crisp.Opacity = 0.35;   // Snap isn't played (silent clicking)
+            Add(quiet, 10, cy - 24);
             Add(crisp, w - 10 - crisp.DesiredSize.Width, cy - 24);
 
             for (int i = 0; i < _points.Length; i++)

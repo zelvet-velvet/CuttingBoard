@@ -43,7 +43,7 @@ internal static unsafe class FirmPress
 
     private const string WindowClass = "CuttingBoard.Agent.Input";
     private const uint WmReload = Native.WM_APP + 1, WmReplayDown = Native.WM_APP + 2, WmReplayClick = Native.WM_APP + 3,
-        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmHand = Native.WM_APP + 17, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
+        WmRecord = Native.WM_APP + 8, WmPause = Native.WM_APP + 9, WmListenEnd = Native.WM_APP + 11, WmListenShow = Native.WM_APP + 12, WmTapDrag = Native.WM_APP + 13, WmReplaySent = Native.WM_APP + 14, WmHidePill = Native.WM_APP + 15, WmZone = Native.WM_APP + 16, WmHand = Native.WM_APP + 17, WmZoneHold = Native.WM_APP + 18, WmPadToggle = Native.WM_APP + 4, WmHoldLetGo = Native.WM_APP + 5, WmPadKey = Native.WM_APP + 6, WmLogDown = Native.WM_APP + 7;
     private const nuint HoldTimer = 1, PadHoldTimer = 2, IdleTimer = 3, KeyTimer = 4, RepeatTimer = 5, GestureTimer = 6, ListenTimer = 7, DownTimer = 8, TimeTimer = 9, ProfileTimer = 10;
     private const uint TimeStaysMs = 900;   // a slide's pill, after the fingers lift (or until the pointer moves)
     // no frame for this long: the fingers are gone, though the trackpad never said so
@@ -72,6 +72,7 @@ internal static unsafe class FirmPress
     private static bool s_firmOn, s_padAllowed;
     private static string s_padTurnOn = Settings.NumberPadTurnOns[0];
     private static int s_padHoldMs = 1000, s_padTicks;
+    private static bool s_zoneHold;   // the hold under way was started by a zone
     private static long s_padHoldStart;
     private static (double At, PatternTap Tap)[] s_ticks = Array.Empty<(double, PatternTap)>();
     private static bool s_keyTyped;   // this press's key went out already
@@ -141,7 +142,9 @@ internal static unsafe class FirmPress
         PadLog.Write($"hold let go or moved after {Environment.TickCount64 - s_padHoldStart} of {s_padHoldMs} ms: no change");
         Native.KillTimer(s_hwnd, PadHoldTimer);
         NumberPad.Progress(-1);
-        if (fromOff && s_firmOn)
+        bool zone = s_zoneHold;
+        s_zoneHold = false;
+        if (fromOff && s_firmOn && !zone)
         {
             RunAction(s_action, s_shortcut);
             Haptic.Moment(TapMoment.Run, afterClick: true);
@@ -540,6 +543,10 @@ internal static unsafe class FirmPress
                 case WmZone:
                     RunZone((int)wParam, afterClick: lParam != IntPtr.Zero);
                     return 0;
+                case WmZoneHold:
+                    if (s_state == State.PadHold)
+                        ZoneHold((int)wParam);
+                    return 0;
                 case WmHand:
                     Gestures.Log(wParam == 2 ? $"beside the right-click area: made a left click ({lParam} finger{(lParam == 1 ? "" : "s")} down)"
                         : $"hand: {(wParam != IntPtr.Zero ? "right" : "left")} click, Windows' own ({lParam} fingers down)");
@@ -921,9 +928,14 @@ internal static unsafe class FirmPress
             int zone = Zones.At(s_downTouch, Zones.Firm);
             if (zone >= 0 && !(turn && s_padTurnOn == "Hold in the corner"))
             {
-                s_state = State.Firm;
-                Native.KillTimer(s_hwnd, HoldTimer);
-                RunZone(zone, afterClick: true);
+                if (ZoneHolds(zone))
+                    ZoneHold(zone);
+                else
+                {
+                    s_state = State.Firm;
+                    Native.KillTimer(s_hwnd, HoldTimer);
+                    RunZone(zone, afterClick: true);
+                }
             }
             else if (turn)
             {
@@ -1202,14 +1214,7 @@ internal static unsafe class FirmPress
         Native.KillTimer(s_hwnd, KeyTimer);
         Native.KillTimer(s_hwnd, RepeatTimer);
         if (NumberPad.IsOn || s_padTurnOn != "Two-finger press")   // the holds; off is always Enter held
-        {
-            s_state = State.PadHold;
-            s_padHoldStart = Environment.TickCount64;
-            s_padTicks = 0;
-            Count(0);
-            NumberPad.Progress(0);
-            Native.SetTimer(s_hwnd, PadHoldTimer, 30, IntPtr.Zero);
-        }
+            StartHold();
         else
         {
             s_state = State.Dropped;
@@ -1217,6 +1222,35 @@ internal static unsafe class FirmPress
                 NumberPad.Untype();
             SetPad(!NumberPad.IsOn);
         }
+    }
+
+    /// <summary>The hold starts counting: the pill shows, the countdown's first tick.</summary>
+    private static void StartHold()
+    {
+        s_state = State.PadHold;
+        s_zoneHold = false;
+        s_padHoldStart = Environment.TickCount64;
+        s_padTicks = 0;
+        Count(0);
+        NumberPad.Progress(0);
+        Native.SetTimer(s_hwnd, PadHoldTimer, 30, IntPtr.Zero);
+    }
+
+    /// <summary>A Press or Firm press zone that runs Number pad, with the pad off: it counts the hold first.</summary>
+    private static bool ZoneHolds(int i) =>
+        i >= 0 && i < Zones.Count && Zones.Get(i).Action == "Number pad" && s_padAllowed && !NumberPad.IsOn && !Profiles.Game;
+
+    /// <summary>A zone's press turns the number pad on after the hold (Hold card's On at), as the corner does.</summary>
+    private static void ZoneHold(int i)
+    {
+        Native.KillTimer(s_hwnd, HoldTimer);
+        Native.KillTimer(s_hwnd, KeyTimer);
+        Native.KillTimer(s_hwnd, RepeatTimer);
+        string name = i < Zones.Count ? Zones.Get(i).Name : "?";   // the profile may have changed since the press
+        PadLog.Write($"zone {name}: hold starts");
+        Gestures.Log($"zone: {name} holds for Number pad");
+        StartHold();
+        s_zoneHold = true;   // let go early: nothing runs, not the firm press's action
     }
 
     /// <summary>The hold counts on: the countdown's ticks, the pill fills; done, the pad turns over.</summary>
@@ -1463,8 +1497,18 @@ internal static unsafe class FirmPress
                             // a click in a Press zone is the zone's, not the app's
                             if (s_touchingNow && TouchFresh && Zones.At(s_touch, Zones.Press) is int pressed and >= 0)
                             {
-                                s_state = State.Dropped;
                                 s_upMsg = msg + 1;
+                                if (ZoneHolds(pressed))
+                                {
+                                    // Number pad: the hold counts first, as the corner's (user 2026-12-16)
+                                    s_state = State.PadHold;
+                                    s_right = false;
+                                    s_downX = m->X;
+                                    s_downY = m->Y;
+                                    Native.PostMessage(s_hwnd, WmZoneHold, pressed, IntPtr.Zero);
+                                    return 1;
+                                }
+                                s_state = State.Dropped;
                                 Native.PostMessage(s_hwnd, WmZone, pressed, 1);   // run off the hook
                                 return 1;
                             }

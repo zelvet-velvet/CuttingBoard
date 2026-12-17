@@ -28,6 +28,16 @@ internal sealed record TapMoment(string Id, string Name, string Title, bool Firs
         set => Settings.SetBool(AllKey, value);
     }
 
+    /// <summary>
+    /// With silent clicking, every pattern plays without its Snap and Thump (the sound), so the trackpad stays quiet
+    /// (the Tap back page's Quiet with silent clicks; on by default). Off: patterns play as drawn (user 2026-12-16).
+    /// </summary>
+    public static bool QuietWithSilent
+    {
+        get => Settings.GetBool("TapBack.QuietWithSilent", true);
+        set => Settings.SetBool("TapBack.QuietWithSilent", value);
+    }
+
     // a gesture running keeps the keys it had before there were others
     private string OnKey => Id == "run" ? Settings.GesturesTapBack : $"TapBack.{Id}.On";
     private string PatternKey => Id == "run" ? Settings.GesturesTapBackPattern : $"TapBack.{Id}.Pattern";

@@ -37,12 +37,12 @@ namespace AmtPtpControlPanel.WinUI3
         /// <summary>The trackpad's own guess of the finger type (6 = palm), -1 when not reported.</summary>
         public int FingerType;
 
-        /// <summary>A palm by its size (user 2026-12-17: not by how many touch, the trackpad shows five at most): fingers and
-        /// the thumb touch under about 12 mm, palms 14 to 20 (the probe's recordings). Without a size, the trackpad's own guess.</summary>
+        /// <summary>A palm by its size (user 2026-12-17: not by how many touch, the trackpad shows five at most): a pressing
+        /// finger touches up to about 16 mm, the thumb 18, palms reach 21 (gestures.log and the probe's recordings). Without a size, the trackpad's own guess.</summary>
         public bool IsPalm => MajorMm > 0 ? MajorMm >= PalmMm : !Confidence || FingerType == 6;
 
         /// <summary>From this long a touch is a palm, mm.</summary>
-        public const double PalmMm = 15;
+        public const double PalmMm = 20;   // 15 took the thumb (18 mm) for a palm (user 2026-12-17)
     }
 
     /// <summary>

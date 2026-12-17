@@ -14,7 +14,7 @@ namespace CuttingBoard.Agent;
 internal static class Gestures
 {
     private static List<Gesture> s_on = new();
-    private static float s_widest, s_palmMm;   // this go's widest finger and widest palm, mm (for the log)
+    private static float s_widest, s_widestW, s_palmMm, s_palmW;   // this go's widest finger and widest palm, mm (for the log)
     // those that run without Firm Press, then Draw: not with 3 or 4 fingers while Windows uses that many
     private static List<Gesture> s_free = new();
 
@@ -126,10 +126,11 @@ internal static class Gestures
             if (TouchReader.Contacts[i] is var c && (!c.Palm || s_capture.Tracks(c.Id)))   // a followed finger stays one
             {
                 now[n++] = (c.Id, c.X, c.Y);
-                s_widest = Math.Max(s_widest, c.Mm);
+                if (c.Mm > s_widest)
+                    (s_widest, s_widestW) = (c.Mm, c.WideMm);
             }
-            else if (TouchReader.Contacts[i].Palm)
-                s_palmMm = Math.Max(s_palmMm, TouchReader.Contacts[i].Mm);
+            else if (TouchReader.Contacts[i].Palm && TouchReader.Contacts[i].Mm > s_palmMm)
+                (s_palmMm, s_palmW) = (TouchReader.Contacts[i].Mm, TouchReader.Contacts[i].WideMm);
         drawing |= s_listening;
         if (n == 0 || (!drawing && !(s_touch && (n >= 3 || s_capture.Fingers >= 3))))
             return s_capture.Active;
@@ -235,8 +236,8 @@ internal static class Gestures
             if (g.Measure(s_listening ? go with { Firm = g.Firm } : go) is Gesture.Fit f)
                 near.Append($"  {g.Name} {f.Average:0.00} of {g.Limit:0.00}, worst {f.Worst:0.00}{(g.WorstLimit is float w ? $" of {w:0.00}" : "")}, wobble {f.Wobble:0.00}{(g.WobbleLimit is float x ? $" of {x:0.00}" : "")}");
         // the touch sizes, to set the palm's size by (TouchReader.PalmMm, user 2026-12-17)
-        string sizes = $", widest finger {s_widest:0.0} mm{(s_palmMm > 0 ? $", a palm {s_palmMm:0.0} mm" : "")}";
-        (s_widest, s_palmMm) = (0, 0);
+        string sizes = $", widest finger {s_widest:0.0} × {s_widestW:0.0} mm{(s_palmMm > 0 ? $", a palm {s_palmMm:0.0} × {s_palmW:0.0} mm" : "")}";
+        (s_widest, s_widestW, s_palmMm, s_palmW) = (0, 0, 0, 0);
         Log($"{(s_listening ? "after the press: " : "")}{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm{sizes}: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
         return found;
     }

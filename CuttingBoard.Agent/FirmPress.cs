@@ -392,7 +392,8 @@ internal static unsafe class FirmPress
         (s_action, s_shortcut) = Settings.Upgraded(s_action, s_shortcut);
         s_threshold = Settings.FirmThreshold;
         // Firm Press, then Draw starts with a firm press too: off with Firm press (user 2026-12-16)
-        s_pressDraw = Settings.GetBool(Settings.GesturesPressDraw, false) && Settings.GetBool(Settings.FirmPressOn, false);
+        // gestures are drawn after lifting, always (user 2026-12-17: drawing without lifting was bad to use)
+        s_pressDraw = Settings.GetBool(Settings.FirmPressOn, false);
         s_drawWithin = Settings.DrawWithinMs;
         Listen.Colors(Settings.Get(Settings.Theme, "ink"));
         Listen.Place = Settings.Get(Settings.GesturesPillPlace, "By the pointer");
@@ -915,6 +916,18 @@ internal static unsafe class FirmPress
             s_downPeak = Math.Max(s_downPeak, t.Pressure);
         // every recorded gesture starts the same way: a firm press, the fingers set down together (user 2026-12-16; two
         // fingers started on a plain click before, which depended on how they landed and couldn't be told apart)
+        if (t.Button && t.Fingers >= 3 && s_state == State.Idle && !s_drawing && !s_manyLogged)
+        {
+            // why a press of the hand didn't start a gesture (user 2026-12-17: no pill, no tap back, pressing to draw
+            // without lifting): once per press
+            s_manyLogged = true;
+            string why = PressNow(t) < s_threshold ? $"pressure {PressNow(t)} of {s_threshold}, not firm"
+                : s_handFrame ? "the hand's own click" : NumberPad.IsOn ? "the number pad is on"
+                : !(PressDraws || Gestures.StartsFirm(t.Fingers)) ? "no gesture of these fingers starts firm" : "";
+            Gestures.Log($"press of {t.Fingers} fingers: {(why.Length == 0 ? $"firm (pressure {PressNow(t)} of {s_threshold})" : why)}");
+        }
+        else if (!t.Button)
+            s_manyLogged = false;
         if (PressNow(t) < s_threshold)
             return;
         // three fingers and more pressed firmly: Windows sends no click for it, or one of its own gestures
@@ -994,6 +1007,7 @@ internal static unsafe class FirmPress
     // ---------------------------------------------------------------- Firm Press, then Draw
 
     private static bool s_pressDraw;
+    private static bool s_manyLogged;   // this press of three fingers or more is in the log
 
     /// <summary>Pointer moves the hook has seen, all told.</summary>
     public static long Moves;
@@ -1267,6 +1281,7 @@ internal static unsafe class FirmPress
         s_drawPill = true;
         Haptic.Moment(TapMoment.Ready, afterClick: true);
     }
+
 
     private static void HideDrawPill()
     {

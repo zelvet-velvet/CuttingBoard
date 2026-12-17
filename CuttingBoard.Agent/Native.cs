@@ -111,6 +111,10 @@ internal static unsafe partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool KillTimer(IntPtr hwnd, nuint id);
 
+    /// <summary>Windows' double-click time (ms), as set in the mouse settings.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial uint GetDoubleClickTime();
+
     public const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x0800;
 
     [LibraryImport("kernel32.dll", EntryPoint = "LoadLibraryExW", StringMarshalling = StringMarshalling.Utf16)]

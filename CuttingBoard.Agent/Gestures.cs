@@ -14,6 +14,7 @@ namespace CuttingBoard.Agent;
 internal static class Gestures
 {
     private static List<Gesture> s_on = new();
+    private static float s_widest, s_widestW, s_palmMm, s_palmW;   // this go's widest finger and widest palm, mm (for the log)
     // those that run without Firm Press, then Draw: not with 3 or 4 fingers while Windows uses that many
     private static List<Gesture> s_free = new();
 
@@ -49,8 +50,10 @@ internal static class Gestures
     /// <summary>A gesture that starts with a firm press of one finger / of two and more is on.</summary>
     public static bool FirmOne { get; private set; }
     public static bool FirmMany { get; private set; }
+    /// <summary>A gesture of one finger is on: else one finger moving while listening is only the pointer.</summary>
+    public static bool OneFinger { get; private set; }
 
-    public static bool On => s_on.Count > 0 || s_slides.Count > 0 || RecorderOpen;
+    public static bool On => s_on.Count > 0 || s_slides.Count > 0 || s_free.Count > 0 || s_freeSlides.Count > 0 || RecorderOpen;
 
     /// <summary>The settings app is recording a gesture, in front or not: the touches and the mouse hook stay on.</summary>
     public static bool RecorderOpen => s_recorder != IntPtr.Zero && Native.IsWindow(s_recorder);
@@ -71,13 +74,22 @@ internal static class Gestures
         s_slides = new List<Gesture>();
         s_freeSlides = new List<Gesture>();
         (s_touch, FirmOne, FirmMany) = (false, false, false);
+        OneFinger = Settings.Gestures.Any(g => g.On && g.Fingers == 1);
         bool three = WindowsGestures.Uses(3), four = WindowsGestures.Uses(4);
+        // a gesture that starts with a firm press runs only while Firm press is on: off, a firm press is a click and the
+        // pointer never waits (user 2026-12-16)
+        bool firm = Settings.GetBool(Settings.FirmPressOn, false);
         foreach (Gesture g in Settings.Gestures.Concat(Gesture.FiveFingers()))
             if (g.On && (g.Slides || !Settings.IsSlide(g.Action)) && (g.Action != "Custom shortcut" || KeyNames.Parse(g.Shortcut).Length > 0))
             {
-                (g.Slides ? s_slides : s_on).Add(g);
+                // the Swipes tab's five fingers are Windows-like touch gestures: never after a firm press, where five
+                // fingers draw your own (user 2026-12-17: a five-finger shape after the press ran 5 fingers right)
+                if (!g.AnyHand)
+                    (g.Slides ? s_slides : s_on).Add(g);
                 if (g.Fingers == 3 && three || g.Fingers == 4 && four)
                     continue;   // Windows would take it: only after a firm press (Firm Press, then Draw)
+                if (g.Firm && !firm)
+                    continue;   // Firm press is off
                 (g.Slides ? s_freeSlides : s_free).Add(g);
                 s_touch |= !g.Firm;
                 FirmOne |= g.Firm && g.Fingers == 1;
@@ -106,13 +118,19 @@ internal static class Gestures
     /// </summary>
     public static bool Frame(bool drawing)
     {
-        if ((s_on.Count == 0 && s_slides.Count == 0) || Paused)
+        if ((s_on.Count == 0 && s_slides.Count == 0 && s_free.Count == 0 && s_freeSlides.Count == 0) || Paused)
             return false;
         Span<(int Id, float X, float Y)> now = stackalloc (int, float, float)[TouchReader.MaxContacts];
         int n = 0;
         for (int i = 0; i < TouchReader.ContactCount; i++)
-            if (TouchReader.Contacts[i] is { Palm: false } c)
+            if (TouchReader.Contacts[i] is var c && (!c.Palm || s_capture.Tracks(c.Id)))   // a followed finger stays one
+            {
                 now[n++] = (c.Id, c.X, c.Y);
+                if (c.Mm > s_widest)
+                    (s_widest, s_widestW) = (c.Mm, c.WideMm);
+            }
+            else if (TouchReader.Contacts[i].Palm && TouchReader.Contacts[i].Mm > s_palmMm)
+                (s_palmMm, s_palmW) = (TouchReader.Contacts[i].Mm, TouchReader.Contacts[i].WideMm);
         drawing |= s_listening;
         if (n == 0 || (!drawing && !(s_touch && (n >= 3 || s_capture.Fingers >= 3))))
             return s_capture.Active;
@@ -178,7 +196,7 @@ internal static class Gestures
         if (s_looked || s_capture.RestMs < (Others() ? RestLongMs : RestMs))
             return false;
         s_looked = true;
-        if (s_capture.SoFar() is not { Still: false } go || Gesture.Find(s_on, go) is null)
+        if (s_capture.SoFar() is not { Still: false } go || Gesture.Find(s_listening ? s_on : s_free, go) is null)
             return false;
         found = Look(go, out press);
         return s_done = true;
@@ -188,7 +206,7 @@ internal static class Gestures
     private static bool Others()
     {
         int n = 0;
-        foreach (Gesture g in s_on)
+        foreach (Gesture g in s_listening ? s_on : s_free)
             if (g.Fingers == s_capture.Fingers && g.Firm == s_capture.Firm)
                 n++;
         return n > 1;
@@ -214,14 +232,20 @@ internal static class Gestures
         Gesture? found = go.Still && (go.Fingers == 1 || s_listening) ? null : Gesture.Find(s_listening ? s_on : s_free, go, anyStart: s_listening);
         press = found is null && go is { Firm: true, Fingers: <= 2, Still: true };
         var near = new System.Text.StringBuilder();
-        foreach (Gesture g in s_on)
-            if (g.Difference(s_listening ? go with { Firm = g.Firm } : go) is float d)
-                near.Append($"  {g.Name} {d:0.00} of {g.Limit:0.00}");
-        Log($"{(s_listening ? "after the press: " : "")}{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
+        foreach (Gesture g in s_listening ? s_on : s_free)
+            if (g.Measure(s_listening ? go with { Firm = g.Firm } : go) is Gesture.Fit f)
+                near.Append($"  {g.Name} {f.Average:0.00} of {g.Limit:0.00}, worst {f.Worst:0.00}{(g.WorstLimit is float w ? $" of {w:0.00}" : "")}, wobble {f.Wobble:0.00}{(g.WobbleLimit is float x ? $" of {x:0.00}" : "")}");
+        // the touch sizes, to set the palm's size by (TouchReader.PalmMm, user 2026-12-17)
+        string sizes = $", widest finger {s_widest:0.0} × {s_widestW:0.0} mm{(s_palmMm > 0 ? $", a palm {s_palmMm:0.0} × {s_palmW:0.0} mm" : "")}";
+        (s_widest, s_widestW, s_palmMm, s_palmW) = (0, 0, 0, 0);
+        Log($"{(s_listening ? "after the press: " : "")}{go.Fingers} finger{(go.Fingers > 1 ? "s" : "")}{(go.Firm ? ", firm" : "")}, {go.Ms} ms, {go.Size:0} mm{sizes}: {(found is null ? "nothing" : found.Name)}{(near.Length > 0 ? " |" + near : "")}");
         return found;
     }
 
     /// <summary>What the fingers have done so far stands still (or nothing yet).</summary>
+    /// <summary>How many fingers the shape so far has.</summary>
+    public static int FingersSoFar => s_capture.Fingers;
+
     public static bool StillSoFar => s_capture.SoFar() is not { Still: false };
 
     public static void Drop()

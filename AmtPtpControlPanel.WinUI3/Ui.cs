@@ -639,6 +639,18 @@ namespace AmtPtpControlPanel.WinUI3
             return t;
         }
 
+        /// <summary>A check drawn as a line, centred on what is seen of it (the font's sits off its middle in a circle, user 2026-12-16).</summary>
+        public static Microsoft.UI.Xaml.Shapes.Polyline Check(double width, string color)
+        {
+            double k = width / 16;   // Lucide's check: 16 wide, 11 high
+            return new Microsoft.UI.Xaml.Shapes.Polyline
+            {
+                Points = { new(0, 6 * k), new(5 * k, 11 * k), new(16 * k, 0) }, Width = width, Height = 11 * k, Stroke = B(color), StrokeThickness = 1.75,
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            };
+        }
+
         /// <summary>A square icon button 32 × 32, 8 px corners, transparent until hovered.</summary>
         public static Button IconButton(string icon, string name)
         {
@@ -703,6 +715,45 @@ namespace AmtPtpControlPanel.WinUI3
             var g = new Grid();
             foreach (double? w in widths)
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = w is double v ? new GridLength(v) : new GridLength(1, GridUnitType.Star) });
+            return g;
+        }
+
+        /// <summary>Something still loading (an app's icon, its name): a soft grey shape that pulses in its place (user
+        /// 2026-12-16: empty until it came). Still when Windows' animation effects are off.</summary>
+        public static Border Skeleton(double width, double height, double radius)
+        {
+            var b = new Border
+            {
+                Width = width, Height = height, CornerRadius = new CornerRadius(radius), Background = B("divider"), Opacity = 0.7,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            };
+            if (!new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+                return b;
+            var pulse = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+            {
+                From = 0.35, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(700)), AutoReverse = true,
+                RepeatBehavior = Microsoft.UI.Xaml.Media.Animation.RepeatBehavior.Forever,
+                EasingFunction = new Microsoft.UI.Xaml.Media.Animation.SineEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseInOut },
+            };
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(pulse, b);
+            Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(pulse, "Opacity");
+            var run = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+            run.Children.Add(pulse);
+            b.Loaded += (_, _) => run.Begin();
+            b.Unloaded += (_, _) => run.Stop();
+            return b;
+        }
+
+        /// <summary>A row still loading: an icon and a name's worth of grey, <paramref name="i"/> for uneven names.</summary>
+        public static Grid SkeletonRow(int i, double left, double icon, double words)
+        {
+            var g = new Grid { IsHitTestVisible = false };
+            var a = Skeleton(icon, icon, 5);
+            a.Margin = new Thickness(left, 0, 0, 0);
+            var t = Skeleton(new[] { 96, 132, 74, 112, 88 }[i % 5], 10, 5);
+            t.Margin = new Thickness(words, 0, 0, 0);
+            g.Children.Add(a);
+            g.Children.Add(t);
             return g;
         }
 

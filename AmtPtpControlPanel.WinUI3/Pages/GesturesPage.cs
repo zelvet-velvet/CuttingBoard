@@ -421,8 +421,21 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 });
                 actionBox.IsEnabled = firmOn;
                 firm.Add(("Press alone", null, null, actionBox));
+                // the gesture taps' editor, each a tab (Vellum Gestures · Tap back editor, user 2026-12-17); on and off stay
+                // on the Tap back page: all off, Customize is dimmed and says where to turn them on
+                var tap = Ui.Button("Customize", width: 104);
+                TapMoment[] moments = TapBackPanel.GestureMoments;
+                bool any = TapMoment.AllOn && moments.Any(m => m.On);
+                if (any)
+                    tap.Click += (_, _) => TapBackPanel.ShowMoments(tap, moments);
+                else
+                {
+                    tap.Opacity = 0.4;
+                    ToolTipService.SetToolTip(tap, "Turn tap back on on the Tap back page");
+                }
                 if (!firmOn || action == Settings.FirmPressNothing)
                 {
+                    firm.Add(("Tap back", null, null, tap));   // the card's last row, after Press alone and what it needs
                     Put(_editorHost, Ui.SettingsCard("Firm press", firm.ToArray()));
                     return;
                 }
@@ -433,6 +446,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     SettingsPage.TellAgent();
                 }) is { } fd)
                     firm.Add(fd);
+                firm.Add(("Tap back", null, null, tap));
                 Put(_editorHost, Ui.SettingsCard("Firm press", firm.ToArray()));
                 return;
             }

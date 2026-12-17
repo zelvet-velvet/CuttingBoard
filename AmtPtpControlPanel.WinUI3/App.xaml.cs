@@ -51,6 +51,9 @@ namespace AmtPtpControlPanel.WinUI3
                 return;
             }
 
+            // the pointer as the user's scheme has it, in case a test that blanked it ended with the app killed (GestureWindow)
+            SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);
+
             // The theme picked in Settings (Ink until one is picked).
             Themes.Apply(Themes.Saved);
             var window = new ShellWindow();
@@ -91,5 +94,8 @@ namespace AmtPtpControlPanel.WinUI3
             app.Move(new Windows.Graphics.PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2),
                                                      work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
         }
+    
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint ini);
     }
 }

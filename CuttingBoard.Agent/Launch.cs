@@ -76,14 +76,15 @@ internal static unsafe partial class Launcher
     {
         if (!t.IsApp)
         {
-            Start(t.Launch, null, t.Name, CursorMonitor());
+            IntPtr at = CursorMonitor();
+            Later(() => Start(t.Launch, null, t.Name, at));
             return;
         }
         string key = t.Format();
         if (t.Front == "New window")
         {
             Log?.Invoke($"open app: {t.Name}: a new window, as set");
-            StartAndRemember(t, key);
+            Later(() => StartAndRemember(t, key));
             return;
         }
         if (front == IntPtr.Zero || IsWindow(front) == 0)
@@ -99,7 +100,7 @@ internal static unsafe partial class Launcher
         if (mine == IntPtr.Zero)
         {
             Log?.Invoke($"open app: {t.Name} isn't open: starting it");
-            StartAndRemember(t, key);
+            Later(() => StartAndRemember(t, key));
             return;
         }
         if (Root(front) == mine)
@@ -120,6 +121,23 @@ internal static unsafe partial class Launcher
         ToCursorMonitor(mine);
         ToFront(mine);
     }
+
+    /// <summary>
+    /// Starting a program, a website or a file runs on a thread of its own: on the input thread it held the mouse hook
+    /// (109 ms for a Store app, up to 3 s waiting for a program to start; user 2026-12-17). Only ToFront stays there.
+    /// </summary>
+    private static void Later(Action start) =>
+        new Thread(() =>
+        {
+            try
+            {
+                start();
+            }
+            catch (Exception e)
+            {
+                Log?.Invoke($"open app: failed: {e.Message}");
+            }
+        }) { IsBackground = true, Name = "Open app start" }.Start();
 
     /// <summary>
     /// Starts it on the monitor the pointer is on, without it showing first somewhere else (user 2026-12-14): Windows is

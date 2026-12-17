@@ -5,6 +5,8 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
+using Point = Windows.Foundation.Point;
+using Size = Windows.Foundation.Size;
 
 namespace AmtPtpControlPanel.WinUI3.Pages
 {
@@ -53,6 +55,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private FrameworkElement? _guide;      // on the empty pad, until a finger draws
         private bool _checking;
         private (string Words, string Color)? _checked;
+        private GestureTake? _tried;   // the last try, kept when Match changes: the bar shows where it lands for each level
         private bool _firm, _dirty;
         private bool _down;                    // a finger is on the trackpad
         private bool _held;                    // the trackpad draws: the agent holds the pointer, clicks and scrolling
@@ -164,6 +167,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             for (int i = step; i < 3; i++)
                 _set[i] = false;
             _checked = null;
+            if (step == 0)
+                _tried = null;   // other takes: the last try says nothing about them
         }
 
         private bool _closed;
@@ -330,7 +335,18 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // the gesture so far: its drawing, what it is called
             const double pw = RailW - 40, ph = 126, py = H - 20 - 58 - ph;
             if (_checking)
+            {
+                // as the Draw step (user 2026-12-17): the ring closing in, Get ready, Draw now and the time left, over the
+                // live drawing; gone while fingers draw
                 Put(_panel, PageBase.Pad((_live = new LiveArt()).Drawing), 20, py, pw, ph);
+                // made for this box (user 2026-12-17: the Draw step's, shrunk, sat off to the left and spilled): a smaller
+                // ring, the words, a shorter line, centred
+                _say = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                _guide = Put(_panel, new Grid { Children = { _say }, IsHitTestVisible = false }, 20, py, pw, ph);
+                ShowHeld();
+            }
+            else if (_step == Steps.Length - 1 && _takes.Count >= 3 && _tried is GestureTake go && !go.Still && !Settings.IsSlide(_action))
+                Put(_panel, PageBase.Pad(Overlay(Nearest(go), go, Check(go).Item2 == "good")), 20, py, pw, ph);
             else if (_takes.Count > 0)
                 Put(_panel, PageBase.Pad(new GestureArt(_takes[^1], PageBase.PadW, PageBase.PadH).Drawing), 20, py, pw, ph);
             else
@@ -341,7 +357,22 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
             bool named = _name is { Length: > 0 } || Words.Length > 0;
             _previewName = Put(_panel, Line(named ? Called : "Your gesture", 14, named ? "text" : "dim", pw, semi: true), 20, py + ph + 11);
-            Put(_panel, Ui.Text(_takes.Count > 0 ? Fingers(_takes[0].Fingers) : "Shows up here", 12, "dim"), 20, py + ph + 33);
+            if (!_checking && _step == Steps.Length - 1 && _takes.Count >= 3 && _tried is GestureTake shown && !shown.Still && !Settings.IsSlide(_action))
+            {
+                // under the preview, which line is which
+                var key = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                bool good = Check(shown).Item2 == "good";
+                foreach (var (word, color, op) in new[] { ("Yours", "dim", 0.6), ("Your try", good ? "good" : "warn", 1.0) })
+                {
+                    key.Children.Add(new Border { Width = 14, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.B(color), Opacity = op, VerticalAlignment = VerticalAlignment.Center });
+                    key.Children.Add(new Border { Width = 0 });
+                    key.Children.Add(Ui.Text(word, 12, "dim"));
+                    key.Children.Add(new Border { Width = 8 });
+                }
+                Put(_panel, key, 20, py + ph + 33);
+            }
+            else
+                Put(_panel, Ui.Text(_takes.Count > 0 ? Fingers(_takes[0].Fingers) : "Shows up here", 12, "dim"), 20, py + ph + 33);
         }
 
         /// <summary>Back, Cancel, Next (Save on the last step): always the same size in the same place.</summary>
@@ -477,7 +508,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 if (i != _again && _mine[i].On && _mine[i].SlideTakes(first))
                     return $"{_mine[i].Name} slides with these fingers, so this won't run";
             for (int i = 0; i < _mine.Count; i++)
-                if (i != _again && takes.Any(t => _mine[i].Difference(t) is float x && x <= _mine[i].Limit))
+                if (i != _again && takes.Any(t => _mine[i].Measure(t) is Gesture.Fit f && _mine[i].Accepts(f)))
                     return $"Looks like {_mine[i].Name}: either may run";
             return WindowsGestures.Uses(first.Fingers) && !PressDraw ? $"Windows uses {first.Fingers} fingers too" : null;
         }
@@ -524,11 +555,17 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 _first?.Invoke();
             };
             Put(_panel, find, W - 24 - 240, 28);
-            _results = Put(_panel, new Grid(), X, Y, CW, CH);
+            _results = Put(_panel, new Grid(), X, Y + AY, CW, AH - AY);
             Fill();
         }
 
         private Action? _first;   // what Enter picks: the first one found
+
+        // the Action step's cards reach down to 16 above the buttons, as the buttons sit 16 above the edge (user
+        // 2026-12-17: the space under them was empty)
+        private const double AH = H - 16 - 32 - 16 - Y;
+        // the cards start this much lower, so they sit as far below the search box as above the buttons (34, user 2026-12-17)
+        private const double AY = 8;
 
         private void Pick(string action, string detail)
         {
@@ -538,22 +575,32 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Show();
         }
 
-        /// <summary>One thing to pick: its icon, its name; picked, an accent row with a check.</summary>
-        private Pressable Row(FrameworkElement icon, string name, bool picked, Action press, string? off = null)
+        /// <summary>
+        /// One thing to pick: its icon, its name; picked, a grey row with a short accent bar at its left edge, the name in
+        /// regular weight, and <paramref name="mark"/> at its right if it has one (option A, user 2026-12-17: the accent
+        /// fill, near white in Ink, was the loudest thing in the window).
+        /// </summary>
+        private Pressable Row(FrameworkElement icon, string name, bool picked, Action press, string? off = null, string? mark = null)
         {
-            var r = new Pressable(name) { CornerRadius = new CornerRadius(7), Fill = picked ? "accent" : null, Hover = picked ? "accent" : "selection" };
+            var r = new Pressable(name) { CornerRadius = new CornerRadius(7), Fill = picked ? "selection" : null, Hover = "selection" };
+            if (picked)
+                r.Children.Add(new Border
+                {
+                    Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), Background = Ui.B("accent"),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                });
             icon.HorizontalAlignment = HorizontalAlignment.Center;
             icon.VerticalAlignment = VerticalAlignment.Center;
             var box = new Grid { Width = 20, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false };
             box.Children.Add(icon);
             r.Children.Add(box);
-            var t = Ui.Text(name, 13, picked ? "onaccent" : "text", semibold: picked);
-            t.Margin = new Thickness(36, 0, picked ? 32 : 8, 0);
+            var t = Ui.Text(name, 13, "text");
+            t.Margin = new Thickness(36, 0, picked && mark is not null ? 32 : 8, 0);
             t.TextTrimming = TextTrimming.CharacterEllipsis;
             r.Children.Add(t);
-            if (picked)
+            if (picked && mark is not null)
             {
-                var ok = Lucide.Icon("check", 15, "onaccent");
+                var ok = Lucide.Icon(mark, 15, "text");
                 (ok.HorizontalAlignment, ok.Margin) = (HorizontalAlignment.Right, new Thickness(0, 0, 10, 0));
                 r.Children.Add(ok);
             }
@@ -569,11 +616,20 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return r;
         }
 
+        /// <summary>An app to open; picked, a click opens its options (Arguments, If open, If in front: user 2026-12-17,
+        /// they were out of reach but by Another app).</summary>
         private Pressable AppRow(AppTarget t)
         {
             bool picked = _action == "Open app" && AppTarget.Parse(_detail) is AppTarget now && Same(now, t);
-            return Row(AppList.Icon(t), t.Name, picked, () => Pick("Open app", t.Format()));
+            var r = Row(AppList.Icon(t), t.Name, picked, picked ? () => Ask("Open app") : () => Pick("Open app", t.Format()),
+                mark: "sliders-horizontal");
+            if (picked)
+                ToolTipService.SetToolTip(r, "Options: arguments, if open, if in front");
+            return r;
         }
+
+        /// <summary>If open and If in front of the app picked now, kept when another app is picked.</summary>
+        private string Front => _action == "Open app" && AppTarget.Parse(_detail) is AppTarget now ? now.Front : "Blink";
 
         private static bool Same(AppTarget a, AppTarget b) =>
             string.Equals(a.Aumid ?? (a.Exe.Length > 0 ? a.Exe : a.Launch), b.Aumid ?? (b.Exe.Length > 0 ? b.Exe : b.Launch), StringComparison.OrdinalIgnoreCase);
@@ -587,7 +643,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 "Run command" when picked && Words.Length > 0 => Words,
                 _ => action,
             };
-            return Row(Lucide.Icon(icon, 16, picked ? "onaccent" : "dim"), name, picked, () => Ask(action),
+            return Row(Lucide.Icon(icon, 16, picked ? "text" : "dim"), name, picked, () => Ask(action),
                 Settings.IsSlide(action) && !Slidable ? "Needs a straight swipe or a circle" : null);
         }
 
@@ -618,7 +674,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             }
         }
 
-        /// <summary>The apps to pick at once: the one picked, those other gestures open, then those open now.</summary>
+        /// <summary>
+        /// The apps to pick at once: those other gestures open, then those open now, then Calculator. Picking one leaves it
+        /// where it is (user 2026-12-17: it jumped to the top); one picked from Another app takes the first place.
+        /// </summary>
         private List<AppTarget> Near()
         {
             var near = new List<AppTarget>();
@@ -627,14 +686,24 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 if (t is not null && near.Count < 4 && !near.Any(n => Same(n, t)))
                     near.Add(t);
             }
-            if (_action == "Open app")
-                Add(AppTarget.Parse(_detail));
             foreach (Gesture g in _mine.Where(g => g.Action == "Open app"))
                 Add(AppTarget.Parse(g.Shortcut));
             foreach (AppEntry a in _open)
-                Add(a.Target("Blink"));
+                Add(a.Target(Front));
             if (_loaded)
                 Add(AppTarget.Calculator);
+            if (_action == "Open app" && AppTarget.Parse(_detail) is AppTarget picked)
+            {
+                int at = near.FindIndex(n => Same(n, picked));
+                if (at >= 0)
+                    near[at] = picked;   // in its place, with its own options
+                else
+                {
+                    near.Insert(0, picked);
+                    if (near.Count > 4)
+                        near.RemoveAt(4);
+                }
+            }
             return near;
         }
 
@@ -645,39 +714,44 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             g.Children.Clear();
             _first = null;
             // each group a card of its own, two by two, the same height side by side (user 2026-12-16: told apart only by a
-            // small grey word before): an icon and its name, a line, its rows
-            const double gap = 12, w = (CW - gap) / 2, head = 37, row = 28;
-            double High(int rows) => head + 5 + rows * row;
+            // small grey word before). Its title, an icon and its name, sits above the card, outside it, as Windows
+            // Settings' groups, so only the rows look pressable (option C, user 2026-12-17: titles in the cards looked like
+            // choices); the card holds only its rows, 6 from its edges. Both rows of cards fit in AH.
+            const double gap = 12, w = (CW - gap) / 2, between = 14, title = 20, underTitle = 6, pad = 6, row = 28;   // gap: between the columns; between: the rows of cards
+            double High(int rows) => title + underTitle + pad + rows * row + pad;
             void Group(double x, double y, string icon, string name, int high, IEnumerable<FrameworkElement> rows, string? note = null)
             {
-                var card = new Grid { Background = Ui.B("paper"), BorderBrush = Ui.B("line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10) };
-                var tile = new Border { Background = Ui.B("selection"), CornerRadius = new CornerRadius(6), Child = Lucide.Icon(icon, 14, "text") };
-                ((FrameworkElement)tile.Child).HorizontalAlignment = HorizontalAlignment.Center;
-                Put(card, tile, 8, 6, 24, 24);
-                Put(card, Ui.Text(name, 13, semibold: true), 40, 10);
+                var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                var ic = Lucide.Icon(icon, 14, "dim");
+                ic.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(ic);
+                var called = Ui.Text(name, 13, semibold: true);
+                called.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(called);
+                Put(g, head, x + 2, y, double.NaN, title);
                 if (note is not null)
                 {
                     var n = Ui.Text(note, 11, "dim");
                     n.HorizontalAlignment = HorizontalAlignment.Right;
-                    n.VerticalAlignment = VerticalAlignment.Top;
-                    n.Margin = new Thickness(0, 11, 12, 0);
-                    card.Children.Add(n);
+                    n.VerticalAlignment = VerticalAlignment.Center;
+                    var right = new Grid { Children = { n } };
+                    Put(g, right, x, y, w - 4, title);
                 }
-                card.Children.Add(Ui.Divider(new Thickness(0, head - 1, 0, 0)));
-                double at = head + 1;
+                var card = new Grid { Background = Ui.B("paper"), BorderBrush = Ui.B("line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10) };
+                double at = pad;
                 foreach (FrameworkElement r in rows)
                 {
                     Put(card, r, 3, at, w - 8, row - 1);
                     at += row;
                 }
-                Put(g, card, x, y, w, High(high));
+                Put(g, card, x, y + title + underTitle, w, High(high) - title - underTitle);
             }
             if (_find.Length > 0)
             {
                 // found: the actions left, the apps right, as many as fit
                 bool Has(string s) => s.Contains(_find, StringComparison.CurrentCultureIgnoreCase);
                 var actions = Groups.SelectMany(x => x.Rows).Where(r => Has(r.Action) || (r.Action == "Custom shortcut" && Has("Your own keys"))).Take(9).ToList();
-                var apps = _all.Where(a => Has(a.Name)).OrderBy(a => a.Name.StartsWith(_find, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1).Take(9).Select(a => a.Target("Blink")).ToList();
+                var apps = _all.Where(a => Has(a.Name)).OrderBy(a => a.Name.StartsWith(_find, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1).Take(9).Select(a => a.Target(Front)).ToList();
                 if (_loaded && actions.Count + apps.Count == 0)
                 {
                     var none = Ui.Text("Nothing found", 13, "dim");
@@ -696,8 +770,13 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 return;
             }
             var near = Near();
-            double under = High(5) + gap;
-            Group(0, 0, "app-window", "Apps", 5, near.Select(t => (FrameworkElement)AppRow(t)).Concat(Enumerable.Range(0, _loaded ? 0 : 4 - near.Count).Select(i => Ui.SkeletonRow(i, 10, 16, 36))).Append(Row(Lucide.Icon("plus", 16, "dim"), "Another app", false, () => Ask("Open app"))));
+            double under = High(5) + between;
+            // Another app always on the card's last row, however many apps are above it (user 2026-12-17)
+            int loading = _loaded ? 0 : 4 - near.Count;
+            Group(0, 0, "app-window", "Apps", 5, near.Select(t => (FrameworkElement)AppRow(t))
+                .Concat(Enumerable.Range(0, loading).Select(i => Ui.SkeletonRow(i, 10, 16, 36)))
+                .Concat(Enumerable.Range(0, 4 - near.Count - loading).Select(_ => new Grid()))
+                .Append(Row(Lucide.Icon("plus", 16, "dim"), "Another app", false, () => Ask("Open app"))));
             void Actions(int k, double x, double y, string icon, int high, string? note = null) =>
                 Group(x, y, icon, Groups[k].Group, high, Groups[k].Rows.Select(r => ActionRow(r.Icon, r.Action)), note);
             Actions(2, w + gap, 0, "volume-2", 5, Slidable ? null : "Slides need a swipe or circle");
@@ -711,10 +790,35 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void ShowConfig()
         {
+            // the top row: Name alone, full width (user 2026-12-17: no Turn on; a new gesture is on when saved)
+            const double fieldH = 40;
             Put(_panel, Ui.Text("Name", 13, semibold: true), X, Y - 1);
-            var name = Ui.TextField(_name ?? AutoName(), CW);
+            bool needs = _takes.Count > 0 && _takes[0].Firm && !Settings.GetBool(Settings.FirmPressOn, false);
+            if (needs)
+            {
+                var off = Ui.Text("Firm press is off: turn it on in the list too", 12, "warn");
+                off.HorizontalAlignment = HorizontalAlignment.Right;
+                Put(_panel, new Grid { Children = { off } }, X, Y, _takes[0].Fingers >= 3 ? CW - 170 - 16 : CW, 18);
+            }
+            // 3 fingers and more: Starts with beside Name, so Match keeps all the room below
+            bool starts = _takes[0].Fingers >= 3;   // one and two fingers always start with a firm press
+            const double startsW = 170, startsGap = 16;
+            if (starts)
+            {
+                Put(_panel, Ui.Text("Starts with", 13, semibold: true), X + CW - startsW, Y - 1);
+                var pick = GesturesPage.StartsWith(_takes[0], firm =>
+                {
+                    for (int i = 0; i < 3; i++)
+                        _slots[i] = _slots[i]! with { Firm = firm };
+                    (_checked, _changed) = (null, true);
+                    Show();
+                });
+                pick.Height = fieldH;
+                Put(_panel, pick, X + CW - startsW, Y + 25, startsW, fieldH);
+            }
+            var name = Ui.TextField(_name ?? AutoName(), starts ? CW - startsW - startsGap : CW);
             name.MaxLength = 24;
-            name.Height = name.MinHeight = 40;
+            name.Height = name.MinHeight = fieldH;
             name.Padding = new Thickness(12, 9, 12, 0);
             name.TextChanged += (_, _) =>
             {
@@ -727,18 +831,116 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Put(_panel, name, X, Y + 25);
 
             bool slide = Settings.IsSlide(_action);   // goes by fingers and direction, not by shape
-            Put(_panel, Ui.Text("Match", 13, semibold: true), X, Y + 91);
-            double w = (CW - 24) / 3;
+            // Match and Check it are one block (option A, user 2026-12-17): Try and its words on the title line, the gauge
+            // and what was compared on the left, the levels as a list on the right, each saying what the try would do there
+            const double titleY = 86, blockTop = 125;
+            Put(_panel, Ui.Text("Match", 13, semibold: true), X, Y + titleY);
+            // Try sits in the gauge's top-right corner, free as the arc is a half circle (user 2026-12-17): round and small, an
+            // icon only, so it reads as part of the gauge and never reaches the S letter; Stop while waiting for a drawing
+            // drawn from shapes (user 2026-12-17: the font's ▶ sat left of the middle, and a rounded border broke into pieces
+            // at the monitor's scaling): a whole ellipse for the ring, the triangle by its centroid, Stop a rounded square
+            var tryIt = Ui.IconButton("play", _checking ? "Testing: draw it now, Esc stops" : "Try it: draw once, nothing runs");
+            tryIt.CornerRadius = new CornerRadius(16);
+            var face = new Grid { Width = 32, Height = 32 };
+            face.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = Ui.B(_checking ? "accent" : "edge"), StrokeThickness = 1.5 });
+            if (_checking)
+            {
+                // it only starts (user 2026-12-17): while testing it says it is listening, a dot that breathes, and can't be pressed
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.B("text") };
+                face.Children.Add(dot);
+                if (s_moves)
+                {
+                    var breathe = new Storyboard();
+                    Animate(breathe, dot, "Opacity", 1, 0.3, 700, again: true, new SineEase { EasingMode = EasingMode.EaseInOut });
+                    ((DoubleAnimation)breathe.Children[0]).AutoReverse = true;
+                    dot.Loaded += (_, _) => breathe.Begin();
+                    dot.Unloaded += (_, _) => breathe.Stop();
+                }
+                tryIt.IsHitTestVisible = tryIt.IsTabStop = false;
+            }
+            else
+            {
+                // 10 wide, 12 high; its centroid ((12.5 + 12.5 + 22.5) / 3, 16) is the circle's middle
+                var play = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = Ui.B("text"), StrokeLineJoin = PenLineJoin.Round, Stroke = Ui.B("text"), StrokeThickness = 1 };
+                foreach (var (px, py) in new[] { (12.5, 10.0), (12.5, 22.0), (22.5, 16.0) })
+                    play.Points.Add(new Point(px, py));
+                face.Children.Add(new Canvas { Width = 32, Height = 32, Children = { play } });
+            }
+            tryIt.Content = face;
+            tryIt.ClickMode = ClickMode.Press;   // as the press goes down, not when it lets go
+            tryIt.Click += (_, _) =>
+            {
+                if (!_checking)
+                    StartCheck();
+            };
+            // the words at the title line's right end
+            var said = Ui.Text(_checking ? "Draw it now, nothing runs, Esc stops" : _checked?.Words ?? "Press ▶ and draw it once, nothing runs", 12, _checking ? "dim" : _checked?.Color ?? "dim");
+            said.HorizontalAlignment = HorizontalAlignment.Right;
+            said.VerticalAlignment = VerticalAlignment.Center;
+            said.TextTrimming = TextTrimming.CharacterEllipsis;
+            Put(_panel, new Grid { Children = { said } }, X + 64, Y + titleY - 7, CW - 64, 34);
+
+            // the block takes everything down to the buttons
+            const double end = H - 16 - 32 - 12;
+            double top = Y + blockTop, block = end - top;
+
+            // the left column (the gauge over what was compared) and the list never share a pixel: 24 between them
+            const double leftW = 272, listX = leftW + 24, lgap = 12, checkH = 20, checkGap = 12;
+            bool ready = !slide && _takes.Count >= 3;
+            // the levels' top and foot level with the gauge column's (align option C, user 2026-12-17)
+            double colTop = top, colH = block;
+            if (ready)
+            {
+                double table = TableH(checkH), r = Math.Min(block - table - checkGap - 44, leftW / 2 - 34), gh = r + 44, group = gh + checkGap + table;
+                double gy = top + Math.Floor((block - group) / 2);   // the gauge and the checks, as one, in the middle
+                (colTop, colH) = (gy, group);
+                Put(_panel, Gauge(leftW, gh), X, gy);
+                Put(_panel, Compared(leftW, checkH), X, gy + gh + checkGap, leftW, table);
+            }
+            else
+            {
+                var why = Ui.Text(slide ? "A slide goes by its fingers and direction, not by how close" : "Draw it three times first", 12, "dim");
+                why.TextWrapping = TextWrapping.Wrap;
+                why.TextAlignment = TextAlignment.Center;
+                why.VerticalAlignment = VerticalAlignment.Center;
+                Put(_panel, new Grid { Children = { why } }, X, top, leftW, block);
+            }
+            Put(_panel, tryIt, X + leftW - 32, colTop, 32, 32);
+            double lh = Math.Floor((colH - 2 * lgap) / 3), listTop = colTop;
+            bool three = lh >= 70;   // tall enough: how it feels too
+            double[] icon = { 14, 11, 8 };   // the rings' sizes, Loose the widest
             for (int i = 0; i < 3; i++)
             {
                 string m = Gesture.Matches[i];
                 bool now = m == _match && !slide;
-                var c = new Pressable(m) { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Ui.B(now ? "accent" : "divider"), Fill = now ? "selection" : "paper", Hover = "selection" };
-                Put(c, Ui.Text(m, 14, semibold: true), 14, 14);
-                Put(c, Ui.Text(MatchWords[i], 12, "dim"), 14, 36);
+                double rw = CW - listX;
+                var c = new Pressable(m) { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(now ? 1.5 : 1), BorderBrush = Ui.B(now ? "accent" : "divider"), Fill = now ? "selection" : "paper", Hover = "selection" };
+                var ring = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = icon[i], Height = icon[i], Stroke = Ui.B(now ? "good" : "edge"), StrokeThickness = now ? 2 : 1 };
+                if (now)
+                    ring.Fill = new SolidColorBrush(global::Windows.UI.Color.FromArgb(46, 111, 207, 151));
+                Put(c, new Grid { Width = 16, Height = 16, Children = { ring } }, 16, (lh - 16) / 2);
+                var words = new StackPanel { Spacing = three ? 3 : 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(46, 0, 130, 0) };
+                words.Children.Add(Ui.Text(m, 14, semibold: true));
+                if (three || !ready)
+                    words.Children.Add(Ui.Text(MatchWords[i], 12, "dim"));
+                if (ready)
+                    words.Children.Add(Ui.Text($"Needs {Needs(m)}% alike", 12, three ? "text" : "dim"));
+                c.Children.Add(words);
+                if (!three)
+                    ToolTipService.SetToolTip(c, MatchWords[i]);
+                if (ready && !_checking && _tried is GestureTake tried)
+                {
+                    bool runs = Check(tried, m).Item2 == "good", can = Alike(tried) is not null;
+                    var v = Ui.Text(!can ? "Can't compare" : runs ? "Your try runs" : "Your try wouldn't", 12, runs ? "good" : "dim", semibold: runs);
+                    v.HorizontalAlignment = HorizontalAlignment.Right;
+                    v.VerticalAlignment = VerticalAlignment.Center;
+                    v.Margin = new Thickness(0, 0, 16, 0);
+                    c.Children.Add(v);
+                }
                 c.Pressed += () =>
                 {
-                    (_match, _checked, _changed) = (m, null, true);
+                    (_match, _changed) = (m, true);
+                    _checked = _tried is GestureTake t ? Check(t) : null;   // the same try, judged at this level
                     Show();
                 };
                 if (slide)
@@ -746,43 +948,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     c.Opacity = 0.4;
                     c.IsHitTestVisible = c.IsTabStop = false;
                 }
-                Put(_panel, c, X + i * (w + 12), Y + 117, w, 70);
-            }
-
-            var rows = new List<(string Name, string Sub, string Color, FrameworkElement Control)>();
-            var tryIt = Ui.Button(_checking ? "Draw now" : "Try", icon: _checking ? "circle-dot" : "play", width: _checking ? 116 : 84);
-            tryIt.Click += (_, _) =>
-            {
-                if (_checking)
-                    EndCheck(null);
-                else
-                    StartCheck();
-            };
-            rows.Add(("Check it", _checking ? "Nothing runs, Esc stops" : _checked?.Words ?? "Draw it once, nothing runs", _checking ? "dim" : _checked?.Color ?? "dim", tryIt));
-            if (_takes[0].Fingers >= 3)   // one and two fingers always start with a firm press
-                rows.Add(("Starts with", "Firm press can't happen by accident", "dim", GesturesPage.StartsWith(_takes[0], firm =>
-                {
-                    for (int i = 0; i < 3; i++)
-                        _slots[i] = _slots[i]! with { Firm = firm };
-                    (_checked, _changed) = (null, true);
-                    Show();
-                })));
-            bool needs = _takes.Count > 0 && _takes[0].Firm && !Settings.GetBool(Settings.FirmPressOn, false);
-            rows.Add(("Turn on", needs ? "Firm press is off: turn it on in the list too" : "Ready as soon as you save", needs ? "warn" : "dim", Ui.Switch(_on, v => (_on, _changed) = (v, true))));
-            double top = Y + 211, rh = Math.Floor((Y + CH + 4 - top) / rows.Count);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                var (n, sub, color, control) = rows[i];
-                var r = new Grid();
-                r.Children.Add(Ui.Divider(new Thickness(0)));
-                var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Spacing = rows.Count > 2 ? 0 : 2 };
-                words.Children.Add(Ui.Text(n, 14, semibold: true));
-                words.Children.Add(Ui.Text(sub, 12, color));
-                r.Children.Add(words);
-                control.HorizontalAlignment = HorizontalAlignment.Right;
-                control.VerticalAlignment = VerticalAlignment.Center;
-                r.Children.Add(control);
-                Put(_panel, r, X, top + i * rh, CW, rh);
+                Put(_panel, c, X + listX, listTop + i * (lh + lgap), rw, lh);
             }
         }
 
@@ -801,7 +967,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void StartCheck()
         {
             (_checking, _checked) = (true, null);
+            (_go, _ringMs, _ringFor) = (false, Now, FirstMs);
             StartReading();
+            // at once, the finger that pressed Try may still be down (user 2026-12-17: Try didn't start until it lifted); a
+            // touch that doesn't move isn't a try (Lifted), so pressing doesn't count
+            SetHeld(true);
             Show();
         }
 
@@ -812,10 +982,257 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Show();
         }
 
-        /// <summary>One go, matched as the agent matches it: against this gesture and the others that are on.</summary>
-        private (string, string) Check(GestureTake go)
+        // ------------------------------------------------------------ how alike a try is (detail option C, user 2026-12-17)
+
+        /// <summary>The try over yours on the preview's pad: each set on its own middle (where it was drawn doesn't count),
+        /// one scale for both, so a size difference shows as it is and the same size shows the shape alone.</summary>
+        private static Canvas Overlay(GestureTake mine, GestureTake go, bool good)
+        {
+            double w = PageBase.PadW, h = PageBase.PadH, margin = 56;
+            var c = new Canvas { Width = w, Height = h };
+            static Point[] Mid(GestureTake t)
+            {
+                int n = t.Paths.Min(p => p.Length);
+                var m = new Point[n];
+                for (int k = 0; k < n; k++)
+                    m[k] = new Point(t.Paths.Average(p => p[k].X), t.Paths.Average(p => p[k].Y));
+                double cx = m.Average(p => p.X), cy = m.Average(p => p.Y);
+                return m.Select(p => new Point(p.X - cx, p.Y - cy)).ToArray();
+            }
+            Point[] a = Mid(mine), b = Mid(go);
+            double reach = a.Concat(b).Max(p => Math.Max(Math.Abs(p.X) / (w / 2 - margin), Math.Abs(p.Y) / (h / 2 - margin)));
+            double k = reach > 0 ? 1 / reach : 1;
+            void Draw(Point[] path, string color, double thick, double op)
+            {
+                var pts = new PointCollection();
+                foreach (Point p in path)
+                    pts.Add(new Point(w / 2 + p.X * k, h / 2 + p.Y * k));
+                c.Children.Add(new Polyline { Points = pts, Stroke = Ui.B(color), StrokeThickness = thick, Opacity = op, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+                var start = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = thick * 2.2, Height = thick * 2.2, Fill = Ui.B(color), Opacity = op };
+                Canvas.SetLeft(start, w / 2 + path[0].X * k - thick * 1.1);
+                Canvas.SetTop(start, h / 2 + path[0].Y * k - thick * 1.1);
+                c.Children.Add(start);
+            }
+            Draw(a, "dim", 16, 0.5);
+            Draw(b, good ? "good" : "warn", 7, 1);
+            return c;
+        }
+
+        // the matcher's difference as a share: 0 the same, 0.3 and over another gesture; 0.4 and over shows as 0% alike
+        private const float NoneAlike = 0.4f;
+
+        private static int Percent(float d) => (int)Math.Round(Math.Clamp(1 - d / NoneAlike, 0, 1) * 100);
+
+        /// <summary>How alike a try is to this gesture, %; null when it can't be compared (other fingers, size, speed).</summary>
+        private int? Alike(GestureTake go)
         {
             Gesture g = Made();
+            return go.Fingers == g.Fingers && g.Difference(go with { Firm = g.Firm }) is float d ? Percent(d) : null;
+        }
+
+        /// <summary>How alike a try must be for this level to run it, %.</summary>
+        private int Needs(string match) => (int)Math.Ceiling(Math.Clamp(1 - (Made() with { Match = match }).Limit / NoneAlike, 0, 1) * 100);
+
+        /// <summary>The take of yours this try is closest to in size: the one it's compared with when it can't be in shape.</summary>
+        private GestureTake Nearest(GestureTake go)
+        {
+            Gesture g = Made();
+            GestureTake best = _takes[0];
+            float bestD = float.MaxValue, bestR = float.MaxValue;
+            foreach (GestureTake t in _takes)
+            {
+                if (go.Fingers == g.Fingers && GestureTake.Difference(t, go with { Firm = t.Firm }, !g.AnyHand) is float d)
+                {
+                    if (d < bestD)
+                        (best, bestD) = (t, d);
+                }
+                else if (bestD == float.MaxValue && Math.Abs(Math.Log(Math.Max(go.Size, 0.1f) / Math.Max(t.Size, 0.1f))) is double r && r < bestR)
+                    (best, bestR) = (t, (float)r);
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// A half circle from Different (left) to Same (right): ticks where each level starts (L, N, S, the picked one bold),
+        /// green from the picked level on, a knob on the arc where the last try landed and its % in the middle; a try that
+        /// can't be compared has no knob and a dash. Everything inside its own box: the labels sit outside the arc, the
+        /// number inside it, nothing on top of anything else.
+        /// </summary>
+        private FrameworkElement Gauge(double w, double h)
+        {
+            const double sw = 10, tickOut = 4, labelGap = 9, under = 18;   // under: Different and Same below the ends
+            double cx = w / 2, cy = h - under, r = Math.Min(cy - sw / 2 - tickOut - labelGap - 8, w / 2 - 34);
+            var c = new Canvas { Width = w, Height = h, IsHitTestVisible = false };
+            Point At(double pct, double radius)
+            {
+                double a = Math.PI - Math.PI * pct / 100;
+                return new Point(cx + radius * Math.Cos(a), cy - radius * Math.Sin(a));
+            }
+            void Arc(double p0, double p1, string color, double op)
+            {
+                if (p1 - p0 < 0.5)
+                    return;
+                var fig = new PathFigure { StartPoint = At(p0, r), IsClosed = false, IsFilled = false };
+                fig.Segments.Add(new ArcSegment { Point = At(p1, r), Size = new Size(r, r), SweepDirection = SweepDirection.Clockwise });
+                var geo = new PathGeometry();
+                geo.Figures.Add(fig);
+                c.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geo, Stroke = Ui.B(color), StrokeThickness = sw, Opacity = op });
+            }
+            void Place(FrameworkElement e, Point centre, double ew, double eh)
+            {
+                e.Width = ew;
+                e.Height = eh;
+                Canvas.SetLeft(e, centre.X - ew / 2);
+                Canvas.SetTop(e, centre.Y - eh / 2);
+                c.Children.Add(e);
+            }
+            TextBlock Centred(string v, double size, string color, bool semi = false)
+            {
+                var t = Ui.Text(v, size, color, semibold: semi);
+                t.TextAlignment = TextAlignment.Center;
+                return t;
+            }
+            int from = Needs(_match);
+            // the arc in parts, a small gap where each level starts (ticks option A, user 2026-12-17: a dark notch and a
+            // white tip looked broken); green from the picked level on
+            var cuts = Gesture.Matches.Select(Needs).Append(0).Append(100).Distinct().OrderBy(p => p).ToArray();
+            const double gap = 1.2;   // % of the arc, about 2 px
+            for (int i = 0; i + 1 < cuts.Length; i++)
+            {
+                bool green = cuts[i] >= from;
+                Arc(cuts[i] + (cuts[i] > 0 ? gap : 0), cuts[i + 1] - (cuts[i + 1] < 100 ? gap : 0), green ? "good" : "edge", green ? 0.85 : 0.7);
+            }
+            // the letters just outside the arc, each on its level's start; the picked one white and bold
+            foreach (string m in Gesture.Matches)
+            {
+                bool now = m == _match;
+                Place(Centred(m[..1], 11, now ? "text" : "dim", now), At(Needs(m), r + sw / 2 + 9), 14, 15);
+            }
+            // under each end of the arc, centred on it: which way is which
+            Place(Centred("Different", 11, "dim"), new Point(cx - r, cy + 10), 60, 15);
+            Place(Centred("Same", 11, "dim"), new Point(cx + r, cy + 10), 60, 15);
+            // in the middle, one group: the number and, right under it, the word
+            int? alike = !_checking && _tried is GestureTake t ? Alike(t) : null;
+            bool tried = !_checking && _tried is not null;
+            string color = alike is int a2 && a2 >= from ? "good" : tried ? "warn" : "dim";
+            double inner = r - sw / 2, font = r >= 80 ? 24 : r >= 60 ? 20 : 15, numH = Math.Ceiling(font * 1.3), wordH = 15;
+            double groupTop = cy - (r >= 60 ? 4 : 1) - (numH + wordH);   // the group's foot a little above the arc's ends
+            Place(Centred(alike is int a1 ? $"{a1}%" : tried ? "–" : "", font, alike is null ? "dim" : "text", true), new Point(cx, groupTop + numH / 2), inner * 1.2, numH);
+            Place(Centred(alike is not null ? "alike" : tried ? "can't compare" : "try it", 11, alike is null && tried ? "warn" : "dim"), new Point(cx, groupTop + numH + wordH / 2 - 2), inner * 1.6, wordH);
+            if (alike is int pct)
+            {
+                Point k = At(pct, r);
+                var knob = new Microsoft.UI.Xaml.Shapes.Ellipse { Fill = Ui.B(color == "good" ? "text" : "warn"), Stroke = Ui.B("paper"), StrokeThickness = 2 };
+                Place(knob, k, sw + 6, sw + 6);
+            }
+            return c;
+        }
+
+        /// <summary>What was compared before the shape, each a line: fingers, size (up to 2.5 times), speed (up to 3 times);
+        /// a cross says what kept a try from being compared at all.</summary>
+        // the table under the gauge: a title row and three rows, a line under each; no frame (user 2026-12-17)
+        private const double TitleH = 20;
+        private static double TableH(double lineH) => TitleH + 1 + 5 * (lineH + 1);
+
+        private FrameworkElement Compared(double w, double lineH)
+        {
+            // columns at fixed places: what, the try, what is allowed, the mark (user 2026-12-17: organized, plain numbers)
+            // name | 16 | the try, right-aligned | 24 | allowed, right-aligned | the rest | mark: numbers line up on their right
+            // edge as in any table, the same gaps between every column (user 2026-12-17)
+            const double whatW = 60, tryW = 60, allowedW = 76, markW = 16, gap1 = 16, gap2 = 24;
+            var list = new StackPanel { IsHitTestVisible = false, Width = w };
+            Grid Row(double h)
+            {
+                var g = new Grid { Height = h };
+                foreach (double cw in new[] { whatW, gap1, tryW, gap2, allowedW, -1, markW })
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = cw < 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(cw) });
+                return g;
+            }
+            void Cell(Grid g, int col, FrameworkElement e, bool right = false)
+            {
+                (e.VerticalAlignment, e.HorizontalAlignment) = (VerticalAlignment.Center, right ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+                Grid.SetColumn(e, col);
+                g.Children.Add(e);
+            }
+            void Rule() => list.Children.Add(new Border { Height = 1, Background = Ui.B("divider") });
+            var head = Row(TitleH);
+            Cell(head, 2, Ui.Text("Your try", 11, "dim"), right: true);
+            Cell(head, 4, Ui.Text("Allowed", 11, "dim"), right: true);
+            list.Children.Add(head);
+            Rule();
+            void Line(string name, string? value, string allowed, bool ok)
+            {
+                var row = Row(lineH);
+                Cell(row, 0, Ui.Text(name, 12, "dim"));
+                var v = Ui.Text(value ?? "–", 12, value is null ? "edge" : ok ? "text" : "warn", semibold: value is not null && !ok);
+                v.TextTrimming = TextTrimming.CharacterEllipsis;
+                Cell(row, 2, v, right: true);
+                Cell(row, 4, Ui.Text(allowed, 12, "dim"), right: true);
+                // no try yet: a dashed circle, not checked yet (user 2026-12-17: the column shouldn't be empty)
+                Cell(row, 6, value is null ? Lucide.Icon("circle-dashed", 13, "edge") : Lucide.Icon(ok ? "check" : "x", 13, ok ? "good" : "warn"), right: true);
+                list.Children.Add(row);
+                Rule();
+            }
+            Gesture g = Made();
+            int fingers = g.Fingers;
+            string Times(double r) => r >= 9.95 ? $"{r:0}×" : $"{r:0.0}×";
+            // the shape, at the level picked: its worst gap (in % of its size) and how long its line is against yours
+            string worstAllowed = g.WorstLimit is float wl ? $"≤ {wl * 100:0}%" : "any";
+            string wobbleAllowed = g.WobbleLimit is float xl ? $"{1 / xl:0.00}–{xl:0.00}×" : "any";
+            if (_checking || _tried is not GestureTake go)
+            {
+                Line("Fingers", null, $"{fingers}", true);
+                Line("Size", null, "0.4–2.5×", true);
+                Line("Speed", null, "0.3–3×", true);
+                Line("Worst gap", null, worstAllowed, true);
+                Line("Wobble", null, wobbleAllowed, true);
+                return list;
+            }
+            GestureTake mine = Nearest(go);
+            Line("Fingers", $"{go.Fingers}", $"{fingers}", go.Fingers == fingers);
+            if (go.Still != mine.Still)
+                Line("Size", go.Still ? "still" : "moved", mine.Still ? "still" : "0.4–2.5×", false);
+            else if (go.Still)
+                Line("Size", "still", "still", true);
+            else
+            {
+                double r = go.Size / Math.Max(mine.Size, 0.1f);
+                Line("Size", Times(r), "0.4–2.5×", r <= 2.5 && r >= 1 / 2.5);
+            }
+            // time taken against yours: over 1 slower, under 1 faster
+            double sp = (double)go.Ms / Math.Max(mine.Ms, 1);
+            bool fast = mine.Ms > go.Ms * 3 + 250, slow = go.Ms > mine.Ms * 3 + 250;
+            Line("Speed", Times(sp), "0.3–3×", !fast && !slow);
+            if (go.Fingers == fingers && g.Measure(go with { Firm = g.Firm }) is Gesture.Fit f)
+            {
+                Line("Worst gap", $"{f.Worst * 100:0}%", worstAllowed, g.WorstLimit is not float wMax || f.Worst <= wMax);
+                Line("Wobble", Times(f.Wobble), wobbleAllowed, g.WobbleLimit is not float xMax || (f.Wobble <= xMax && f.Wobble >= 1 / xMax));
+            }
+            else
+            {
+                Line("Worst gap", null, worstAllowed, true);
+                Line("Wobble", null, wobbleAllowed, true);
+            }
+            return list;
+        }
+
+        /// <summary>One go, matched as the agent matches it: against this gesture and the others that are on.</summary>
+        /// <summary>A try's numbers into gestures.log, beside the agent's, to set the limits by (user 2026-12-17).</summary>
+        private static void TryLog(string line)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(System.IO.Path.Combine(Settings.Folder, "gestures.log"), $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+            }
+            catch (System.IO.IOException)
+            {
+                // the agent is writing: this one is left out
+            }
+        }
+
+        private (string, string) Check(GestureTake go, string? match = null)
+        {
+            Gesture g = match is null ? Made() : Made() with { Match = match };
             if (go.Fingers != g.Fingers)
                 return ($"That was {Fingers(go.Fingers)}, it needs {g.Fingers}", "warn");
             go = go with { Firm = g.Firm };
@@ -823,7 +1240,30 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 return g.SlideTakes(go) ? ("It matches", "good") : ("Not the same direction", "warn");
             var others = _mine.Where((m, i) => i != _again && m.On && !m.Slides);
             Gesture? best = Gesture.Find(others.Append(g), go, anyStart: PressDraw);
-            return ReferenceEquals(best, g) ? ("It matches", "good") : best is not null ? ($"{best.Name} is closer: that one would run", "warn") : ("Not close enough, try Loose", "warn");
+            if (ReferenceEquals(best, g))
+                return g.Difference(go) is float near ? ($"{Percent(near)}% alike: close enough for {g.Match}", "good") : ($"Close enough for {g.Match}", "good");
+            if (best is not null)
+                return ($"{best.Name} is closer: it would run", "warn");
+            if (g.Difference(go) is not float d)
+            {
+                GestureTake mine = Nearest(go);
+                double r = go.Size / Math.Max(mine.Size, 0.1f);
+                return (go.Still != mine.Still ? (go.Still ? "Can't compare: it stayed still" : "Can't compare: yours stays still")
+                    : r > 2.5 ? $"Can't compare: {r:0.0}× bigger than yours" : r < 1 / 2.5 ? $"Can't compare: {1 / r:0.0}× smaller than yours"
+                    : go.Ms > mine.Ms * 3 + 250 ? "Can't compare: far slower than yours" : "Can't compare: far faster than yours", "warn");
+            }
+            int alike = Percent(d);
+            if (g.Measure(go) is Gesture.Fit f && f.Average <= g.Limit)
+            {
+                // close on average, but not at its worst or in how its line goes (user 2026-12-17: a zigzag passed Strict)
+                if (g.WorstLimit is float w && f.Worst > w)
+                    return ($"{alike}% alike, but one part is far off: too different for {g.Match}", "warn");
+                if (g.WobbleLimit is float x && f.Wobble > x)
+                    return ($"{alike}% alike, but shakier than yours: too different for {g.Match}", "warn");
+                if (g.WobbleLimit is float y && f.Wobble < 1 / y)
+                    return ($"{alike}% alike, but smoother than yours: too different for {g.Match}", "warn");
+            }
+            return d <= (g with { Match = "Loose" }).Limit ? ($"{alike}% alike: too different for {g.Match}", "warn") : ($"{alike}% alike: too different, even for Loose", "warn");
         }
 
         // ------------------------------------------------------------ the trackpad
@@ -846,9 +1286,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// When to draw, seen without reading (user 2026-12-16): a ring closes in on a dot; as it lands the dot fills, and
         /// rings go out from it until a finger is down.
         /// </summary>
-        private Grid Cue()
+        private Grid Cue(double room = 84, double dot = 26)
         {
-            const double room = 84, dot = 26;
             var g = new Grid { Width = room, Height = room, IsHitTestVisible = false };
             var ring = new Ellipse { Width = dot, Height = dot, Stroke = Ui.B("text"), StrokeThickness = 1.5, RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5) };
             var size = new ScaleTransform();
@@ -879,9 +1318,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>The time left to start, as the gesture pill has it: a line that runs out, then the pointer is free.</summary>
-        private Grid TimeLeft()
+        private Grid TimeLeft(double width = 120)
         {
-            var g = new Grid { Width = 120, Height = 3, Margin = new Thickness(0, 4, 0, 0), Opacity = _go ? 1 : 0, IsHitTestVisible = false };
+            var g = new Grid { Width = width, Height = 3, Margin = new Thickness(0, 4, 0, 0), Opacity = _go ? 1 : 0, IsHitTestVisible = false };
             g.Children.Add(new Border { Background = Ui.B("divider"), CornerRadius = new CornerRadius(1.5) });
             var size = new ScaleTransform();
             g.Children.Add(new Border { Background = Ui.B("dim"), CornerRadius = new CornerRadius(1.5), RenderTransform = size });
@@ -920,11 +1359,55 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             SetHeld(false);
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr CreateCursor(IntPtr inst, int hotX, int hotY, int w, int h, byte[] and, byte[] xor);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr CopyIcon(IntPtr icon);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetSystemCursor(IntPtr cursor, uint id);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint ini);
+
+        // Windows' standard pointers: arrow, I-beam, wait, cross, up, the sizes, no, hand, starting, help
+        private static readonly uint[] Pointers = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
+        private static bool s_hidden, s_restoreSet;
+
+        /// <summary>
+        /// The pointer out of sight while the trackpad draws, or back (user 2026-12-17: hiding it for this window only did
+        /// nothing under WinUI): each of Windows' pointers made a blank one, then the user's own scheme read back. Read back
+        /// too as the app ends however it ends, so it can't stay blank.
+        /// </summary>
+        private static void HidePointer(bool hide)
+        {
+            if (hide == s_hidden)
+                return;
+            s_hidden = hide;
+            if (hide)
+            {
+                if (!s_restoreSet)
+                {
+                    s_restoreSet = true;
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => HidePointer(false);
+                    AppDomain.CurrentDomain.UnhandledException += (_, _) => HidePointer(false);
+                }
+                byte[] and = Enumerable.Repeat((byte)0xFF, 32 * 32 / 8).ToArray(), xor = new byte[32 * 32 / 8];
+                IntPtr blank = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, and, xor);
+                if (blank == IntPtr.Zero)
+                    return;
+                foreach (uint id in Pointers)
+                    SetSystemCursor(CopyIcon(blank), id);   // each takes its own copy
+            }
+            else
+                SystemParametersInfo(0x57, 0, IntPtr.Zero, 0);   // SPI_SETCURSORS: the user's scheme again
+        }
+
         private void SetHeld(bool held)
         {
             if (_held == held)
                 return;
             _held = held;
+            // the pointer hidden meanwhile, drawing or testing (user 2026-12-17); it stands still anyway, the agent holds it
+            HidePointer(held);
             _capture.Reset();
             _firm = false;
             SettingsPage.TellAgentRecording(held ? ShellWindow.Hwnd : IntPtr.Zero);
@@ -984,6 +1467,16 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private void ShowHeld()
         {
             ShowKeys();
+            if (_checking && _say is not null)
+            {
+                _say.Children.Clear();
+                _say.Children.Add(Cue(52, 16));
+                _say.Children.Add(Ui.Text(_go ? "Draw now" : "Get ready", 13, _go ? "text" : "dim", semibold: true));
+                _say.Children.Add(TimeLeft(96));
+                foreach (FrameworkElement e in _say.Children.Cast<FrameworkElement>())
+                    e.HorizontalAlignment = HorizontalAlignment.Center;
+                return;
+            }
             if (_step != 0 || Complete(0) || _padFrame is null || _hint is null || _say is null)
                 return;
             _padFrame.Visibility = _drawing && _go ? Visibility.Visible : Visibility.Collapsed;
@@ -1017,7 +1510,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             var now = new List<(int Id, float X, float Y)>();
             int pressure = 0, sum = 0;
             foreach (TouchContact c in f.Contacts)
-                if (c.Tip && !c.IsPalm)
+                if (c.Tip && (!c.IsPalm || (_held && _capture.Tracks(c.Id))))   // a followed finger stays one, palm or not
                 {
                     now.Add((c.Id, (float)c.X, (float)c.Y));
                     pressure = Math.Max(pressure, c.Pressure);
@@ -1046,7 +1539,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_last is not null && Now - _lastMs > LiftMs)
                 Lifted();   // the trackpad doesn't always report the last finger gone
             Hold();
-            if (_drawing && _held && !_go && Now - _ringMs >= _ringFor)
+            if ((_drawing || _checking) && _held && !_go && Now - _ringMs >= _ringFor)
             {
                 _go = true;
                 ShowHeld();
@@ -1055,7 +1548,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 return;
             _dirty = false;
             bool drawing = _last is not null && _held;
-            if (drawing && _drawing && !_go)
+            if (drawing && (_drawing || _checking) && !_go)
             {
                 _go = true;   // begun before the ring closed: it counts all the same
                 ShowHeld();
@@ -1077,7 +1570,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 if (go is { Fingers: 1, Still: true })
                     return;   // only a touch
-                EndCheck(Check(go));
+                _tried = go;
+                var said = Check(go);
+                Gesture made = Made();
+                if (made.Measure(go with { Firm = made.Firm }) is Gesture.Fit fit)
+                    TryLog($"try: {Called} at {made.Match}: average {fit.Average:0.00} of {made.Limit:0.00}, worst {fit.Worst:0.00}{(made.WorstLimit is float wl ? $" of {wl:0.00}" : "")}, wobble {fit.Wobble:0.00}{(made.WobbleLimit is float xl ? $" of {xl:0.00}" : "")}: {said.Item1}");
+                EndCheck(said);
                 return;
             }
             if (_step != 0 || Complete(0))

@@ -108,6 +108,16 @@ namespace AmtPtpControlPanel.WinUI3
             };
 
             Navigate("home");
+            // for testing: --page <key> [--after <ms>] opens that page, later if asked, as pressing its icon would
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "--page");
+            if (at > 0 && at + 1 < args.Length && Array.Exists(Pages, p => p.Key == args[at + 1]))
+            {
+                string key = args[at + 1];
+                int after = Array.IndexOf(args, "--after") is int w && w > 0 && w + 1 < args.Length && int.TryParse(args[w + 1], out int ms) ? ms : 0;
+                var queue = DispatcherQueue;
+                _ = System.Threading.Tasks.Task.Delay(Math.Max(1, after)).ContinueWith(_ => queue.TryEnqueue(() => Navigate(key)));
+            }
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AmtPtpControlPanel.WinUI3.Pages.AppList.Preload);
             ShowDevice();
         }

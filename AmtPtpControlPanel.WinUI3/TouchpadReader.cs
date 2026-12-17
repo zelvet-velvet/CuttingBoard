@@ -37,7 +37,12 @@ namespace AmtPtpControlPanel.WinUI3
         /// <summary>The trackpad's own guess of the finger type (6 = palm), -1 when not reported.</summary>
         public int FingerType;
 
-        public bool IsPalm => !Confidence || FingerType == 6;
+        /// <summary>A palm by its size (user 2026-12-17: not by how many touch, the trackpad shows five at most): fingers and
+        /// the thumb touch under about 12 mm, palms 14 to 20 (the probe's recordings). Without a size, the trackpad's own guess.</summary>
+        public bool IsPalm => MajorMm > 0 ? MajorMm >= PalmMm : !Confidence || FingerType == 6;
+
+        /// <summary>From this long a touch is a palm, mm.</summary>
+        public const double PalmMm = 15;
     }
 
     /// <summary>
@@ -126,34 +131,28 @@ namespace AmtPtpControlPanel.WinUI3
                 },
             };
 
-            if (!RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
+            // once per window, never removed: changing the registration while a finger rests on the trackpad made Windows
+            // drop that finger, the pointer stood still until it lifted (user 2026-12-17: from the Overview to Gestures)
+            if (!s_registered.Contains(hwnd) && !RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
             {
                 RemoveWindowSubclass(hwnd, _subclassProc, SubclassId);
                 _subclassProc = null;
                 return false;
             }
 
+            s_registered.Add(hwnd);
             _hwnd = hwnd;
             return true;
         }
+
+        private static readonly HashSet<IntPtr> s_registered = new();
 
         public void Stop()
         {
             if (!IsRunning)
                 return;
 
-            RAWINPUTDEVICE[] rid =
-            {
-                new RAWINPUTDEVICE
-                {
-                    usUsagePage = PageDigitizer,
-                    usUsage = UsageTouchPad,
-                    dwFlags = RIDEV_REMOVE,
-                    hwndTarget = IntPtr.Zero,
-                },
-            };
-            RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
-
+            // the registration stays (Start): only this reader stops listening
             if (_subclassProc != null)
                 RemoveWindowSubclass(_hwnd, _subclassProc, SubclassId);
 

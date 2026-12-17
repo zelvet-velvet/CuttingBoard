@@ -293,7 +293,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Corners.Soon();
         }
 
-        private static bool PressDraw => Settings.GetBool(Settings.GesturesPressDraw, false);
+        private static bool PressDraw => true;   // always after lifting (user 2026-12-17)
 
         private void ShowRail()
         {

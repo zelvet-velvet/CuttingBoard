@@ -123,10 +123,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private static string FingerWords(int n) => n == 1 ? "1 finger" : $"{n} fingers";
 
         /// <summary>Firm Press, then Draw is on (Vellum Gestures · Press, then draw).</summary>
-        private static bool PressDraw => Settings.GetBool(Settings.GesturesPressDraw, false);
+        // gestures are drawn after lifting, always (user 2026-12-17: Without lifting was bad to use, the Draw choice is gone)
+        private static bool PressDraw => true;
         private const string PressDrawName = "Firm press";   // the list's head: one switch for how every gesture starts (user 2026-12-16)
         private static bool FirmOn => Settings.GetBool(Settings.FirmPressOn, false);
-        private static readonly string[] DrawWays = { "After lifting", "Without lifting" };
 
         /// <summary>A gesture that can only run after a firm press: 3 or 4 fingers while Windows uses that many.</summary>
         private static bool NeedsPressDraw(int fingers) => WindowsGestures.Uses(fingers);
@@ -392,17 +392,6 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     action = Settings.FirmPressDefault;
                 bool pd = PressDraw, firmOn = Settings.GetBool(Settings.FirmPressOn, false);
                 var firm = new List<(string, string?, string?, FrameworkElement)>();
-                // on or off is the list head's switch; here, when you draw: while still pressing, or after letting go (the pill)
-                var draw = Ui.Dropdown(DrawWays[pd ? 0 : 1], 170, DrawWays, v =>
-                {
-                    Settings.SetBool(Settings.GesturesPressDraw, v == DrawWays[0]);
-                    SettingsPage.TellAgent();
-                    ShowAll();
-                });
-                ToolTipService.SetToolTip(draw, pd ? "Press firmly, lift, draw" : "Press firmly and draw");
-                draw.IsHitTestVisible = firmOn;
-                draw.Opacity = firmOn ? 1 : 0.45;
-                firm.Add(("Draw", null, null, draw));
                 if (pd)
                 {
                     int[] secs = { 1000, 2000, 3000 };

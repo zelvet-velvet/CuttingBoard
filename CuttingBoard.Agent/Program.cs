@@ -19,6 +19,9 @@ internal static unsafe class Program
 
     private const nuint BatteryTimer = 1;
     private const nuint SoonTimer = 2;          // one read shortly after a device change or a manual refresh
+    private const nuint LinkTimer = 3;          // the Bluetooth trackpad's connected flag, every few seconds
+    private const uint LinkIntervalMs = 3_000;  // Windows keeps its HID device ~30 s after it goes off: the flag drops at once
+    private static bool? s_link;
     private const uint SoonDelayMs = 1500;     // the driver needs a moment after plug-in before its pipe answers
     private const uint SoonRetryMs = 3000;
     private static int s_soonRetries;
@@ -31,7 +34,7 @@ internal static unsafe class Program
 
     /// <summary>Posted by the settings app after it changes a setting the agent uses (tray icon style, firm press).</summary>
     private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged", RecordingMessage = "CuttingBoard.Recording",
-                         PausedMessage = "CuttingBoard.GesturesPaused";
+                         PausedMessage = "CuttingBoard.GesturesPaused", AgentChangedMessage = "CuttingBoard.AgentChanged";
 
     private static IntPtr s_hwnd;
 
@@ -80,11 +83,21 @@ internal static unsafe class Program
         s_paused = Native.RegisterWindowMessage(PausedMessage);
         MenuTheme.Apply(TrayIcon.TaskbarIsLight());
         s_tray = new TrayIcon(s_hwnd);
+        Flyout.OpenApp = OpenSettings;
+        Flyout.Changed = () =>
+        {
+            // as when the app changes a setting (SettingsChangedMessage), and the app draws its pages again
+            s_tray.Redraw(s_battery);
+            FirmPress.Reload();
+            TellApp();
+        };
         Launcher.Problem = (title, text) => s_tray.Notify(title, text);
         Launcher.Log = Gestures.Log;
         s_tray.Add();
         RefreshBattery();
         Native.SetTimer(s_hwnd, BatteryTimer, BatteryIntervalMs, IntPtr.Zero);
+        s_link = Battery.BluetoothLink();
+        Native.SetTimer(s_hwnd, LinkTimer, LinkIntervalMs, IntPtr.Zero);
         FirmPress.Start();   // its own thread: the click hook never waits on the tray's work
 
         Native.MSG msg;
@@ -115,6 +128,20 @@ internal static unsafe class Program
                 case Native.WM_TIMER when wParam == (IntPtr)BatteryTimer:
                     RefreshBattery();
                     return 0;
+
+                // off or on again: read now (on: the driver may need a moment, so again shortly while not readable)
+                case Native.WM_TIMER when wParam == (IntPtr)LinkTimer:
+                {
+                    bool? link = Battery.BluetoothLink();
+                    if (link != s_link)
+                    {
+                        s_link = link;
+                        RefreshBattery();
+                        if (link == true)
+                            RefreshSoon();
+                    }
+                    return 0;
+                }
 
                 case Native.WM_TIMER when wParam == (IntPtr)SoonTimer:
                     Native.KillTimer(hwnd, SoonTimer);
@@ -198,6 +225,10 @@ internal static unsafe class Program
     {
         s_battery = Battery.Read();
         s_tray.Show(s_battery);
+        Flyout.Battery = s_battery;
+        if (s_battery.Ok)
+            Flyout.BatteryAt = DateTime.Now;
+        Flyout.Redraw();
         // every 5 s while the level isn't reported yet, then back to every minute (same timer: restarted)
         Native.SetTimer(s_hwnd, BatteryTimer,
             s_battery.Problem == BatteryProblem.Pending ? PendingIntervalMs : BatteryIntervalMs, IntPtr.Zero);
@@ -207,9 +238,10 @@ internal static unsafe class Program
     {
         switch ((uint)evt)
         {
+            // one click (or Enter on the icon): the flyout, at once; CuttingBoard from its last row (user 2026-12-18)
             case Native.NIN_SELECT:
             case Native.NIN_KEYSELECT:
-                OpenSettings();
+                Flyout.Toggle(s_hwnd);
                 break;
             case Native.WM_CONTEXTMENU:
                 ShowMenu(x, y);
@@ -284,6 +316,15 @@ internal static unsafe class Program
                 Native.DestroyWindow(s_hwnd);
                 break;
         }
+    }
+
+    /// <summary>Tells the settings app, if open, that a feature was switched in the flyout: it draws its page again.</summary>
+    private static void TellApp()
+    {
+        IntPtr open = Native.FindWindow(SettingsWindowClass, SettingsWindowTitle);
+        uint msg = Native.RegisterWindowMessage(AgentChangedMessage);
+        if (open != IntPtr.Zero && msg != 0)
+            Native.PostMessage(open, msg, IntPtr.Zero, IntPtr.Zero);
     }
 
     /// <summary>

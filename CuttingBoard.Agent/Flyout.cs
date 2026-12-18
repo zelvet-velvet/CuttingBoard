@@ -15,7 +15,7 @@ namespace CuttingBoard.Agent;
 internal static unsafe class Flyout
 {
     private const string WindowClass = "CuttingBoard.Flyout";
-    private const float W = 340, H = 388, Margin = 12;           // the screen's size, its distance from the taskbar
+    private const float W = 340, H = 402, Margin = 12;           // the screen's size, its distance from the taskbar
     private const float TileW = 143, TileH = 76, TileGap = 10;   // 2 × 2 in the 316 wide card
     private const string UiFont = "Segoe UI Variable Text", DisplayFont = "Segoe UI Variable Display", IconFont = "lucide";
 
@@ -26,7 +26,7 @@ internal static unsafe class Flyout
     public static Action? Changed;
     /// <summary>The last row: opens CuttingBoard (the agent's own Open).</summary>
     public static Action? OpenApp;
-    private const float LinkY = 344, LinkH = 36;
+    private const float LinkY = 350, LinkH = 40;   // framed as the cards above (user 2026-12-18)
     private const int Link = 4;   // the hover and hit index of the last row (0-3: the tiles)
 
     private static IntPtr s_hwnd, s_owner;
@@ -338,8 +338,12 @@ internal static unsafe class Flyout
                 RoundStroke(g, t.Edge, tx, ty, TileW, TileH, 8, 1);
             }
         }
+        Card(g, t, Margin, LinkY, W - 2 * Margin, LinkH);
         if (s_hover == Link)
-            RoundFill(g, t.Selection, Margin, LinkY, W - 2 * Margin, LinkH, 8);
+        {
+            RoundFill(g, t.Selection, Margin, LinkY, W - 2 * Margin, LinkH, 10);
+            RoundStroke(g, t.Line, Margin, LinkY, W - 2 * Margin, LinkH, 10, 1);
+        }
 
         // words and icons
         Native.SetBkMode(dc, Native.TRANSPARENT);
@@ -387,9 +391,9 @@ internal static unsafe class Flyout
             Text(dc, tile.On || !tile.Usable ? tile.Line : "Off", 11, 400, t.Dim, tx + 12, ty + 50, tx + TileW - 10);
         }
         // the last row: Open CuttingBoard, an arrow at its right
-        Text(dc, "\ue426", 16, 400, t.Dim, Margin + 12, LinkY + 10, Margin + 12 + 20, 0, IconFont);
-        Text(dc, "Open CuttingBoard", 13, 400, t.Text, Margin + 38, LinkY + 9, W - Margin - 40);
-        Text(dc, "\ue06f", 16, 400, t.Dim, W - Margin - 12 - 16, LinkY + 10, W - Margin - 12 + 4, 0, IconFont);
+        Text(dc, "\ue426", 16, 400, t.Dim, Margin + 12, LinkY + 12, Margin + 12 + 20, 0, IconFont);
+        Text(dc, "Open CuttingBoard", 13, 400, t.Text, Margin + 38, LinkY + 11, W - Margin - 40);
+        Text(dc, "\ue06f", 16, 400, t.Dim, W - Margin - 12 - 16, LinkY + 12, W - Margin - 12 + 4, 0, IconFont);
 
         Native.GdipDeleteGraphics(g);
 

@@ -51,6 +51,12 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             (Height, MinWidth, Padding) = (High, 0, new Thickness(8, 0, 8, 0));
             (CornerRadius, BorderThickness) = (new CornerRadius(6), new Thickness(0));
             Ui.Paint(this, null, null);
+            // no fade between the highlight and none: it goes the moment the list starts to close
+            Loaded += (_, _) =>
+            {
+                if (VisualTreeHelper.GetChildrenCount(this) > 0 && VisualTreeHelper.GetChild(this, 0) is ContentPresenter cp)
+                    cp.BackgroundTransition = null;
+            };
             ToolTipService.SetToolTip(this, name);
             AutomationProperties.SetName(this, $"Profile: {name}");
 
@@ -72,9 +78,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Opened?.Invoke(true);
             };
             _list.Opened += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ready?.Invoke());
+            // the highlight goes as the list starts to close, not once it has: cleared at Closed it stayed ~130 ms after the
+            // list was gone, and read as a blink (user 2026-12-18, timed with a trace)
+            _list.Closing += (_, _) => Ui.Paint(this, null, null);
             _list.Closed += (_, _) =>
             {
-                Ui.Paint(this, null, null);
                 Opened?.Invoke(false);
             };
             Flyout = _list;

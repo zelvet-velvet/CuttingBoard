@@ -5,8 +5,8 @@
   <a href="#-features"><img src="docs/art/en-layout-grid.svg" height="40" alt="Features"></a>
   <a href="#-install"><img src="docs/art/en-download.svg" height="40" alt="Install"></a>
   <a href="#-quick-start"><img src="docs/art/en-play.svg" height="40" alt="Start"></a>
-  <a href="#-build"><img src="docs/art/en-hammer.svg" height="40" alt="Build"></a>
   <a href="#-faq"><img src="docs/art/en-circle-help.svg" height="40" alt="FAQ"></a>
+  <a href="#-build-from-source"><img src="docs/art/en-hammer.svg" height="40" alt="Build"></a>
 </p>
 <p align="center">
   <a href="README.zh-TW.md"><img src="docs/art/en-lang.svg" height="28" alt="繁體中文"></a>
@@ -90,43 +90,13 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 ## <img src="docs/art/icons/download.svg" width="20" height="20" alt=""> Install
 
 1. Install the **MagicTrackpad2ForWindows driver** from its [releases](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases). Windows 11; Windows 10 through the [driver's workaround](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10).
-2. CuttingBoard has no release yet: [build it](#-build) into one folder.
+2. Download CuttingBoard from [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) and unzip it into a folder of its own (coming with the first release).
 
 ## <img src="docs/art/icons/play.svg" width="20" height="20" alt=""> Quick start
 
 1. Run `CuttingBoard.Agent.exe` (no admin). The battery appears in the tray; Windows 11 may put a new icon under the **^** at first, so drag it onto the taskbar.
 2. Click the icon for the flyout, then **Open CuttingBoard**.
 3. On **Click**, pick a feel and **Apply**. The first Apply asks for admin once; later ones don't.
-
-## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> Build
-
-Visual Studio 2022 or later with the .NET desktop and **Desktop development with C++** workloads (NativeAOT links with the C++ tools), and the .NET 10 SDK. Windows App SDK is restored from NuGet.
-
-Publish all three into one folder: the agent opens the settings app from its own folder, and the settings app finds the admin helper next to itself.
-
-```
-dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
-dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist -p:DebugType=none
-dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
-```
-
-| Folder | What it is |
-| :--- | :--- |
-| `CuttingBoard.Agent/` | The background agent (C#, NativeAOT, no UI framework): tray, flyout, gestures, zones, number pad |
-| `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), opened on demand and gone when closed |
-| `CuttingBoard.Helper/` | Applies driver settings: after one admin prompt, through a scheduled task without one |
-| `CuttingBoard.Probe/` | A test program for the input questions (pressure, click hold-back, background input). Not shipped |
-| `tools/` | Test scripts from upstream |
-
-<details>
-<summary><b>The input probe</b> (test program)</summary>
-
-```
-dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
-```
-
-`dist\probe\CuttingBoard.Probe.exe` (no admin) shows the finger pressure and each click's peak, can hold every left click back to catch a firm press, counts touch frames while another app is in front, and tries the jump between the first and last virtual desktop. It logs to `%LOCALAPPDATA%\CuttingBoard\probe`. The click hold-back uses a low-level mouse hook: it is off until ticked and stops when the window closes.
-</details>
 
 ## <img src="docs/art/icons/circle-help.svg" width="20" height="20" alt=""> FAQ
 
@@ -164,6 +134,38 @@ They start differently: a gesture starts with a firm press, which Windows gives 
 <summary><b>How much does it use?</b></summary>
 
 The agent is one native program, about 14 MB, at ~0 % CPU while you aren't touching the trackpad. The settings app runs only while its window is open.
+</details>
+
+## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> Build from source
+
+For contributors: to use CuttingBoard, [install](#-install) the release instead.
+
+Visual Studio 2022 or later with the .NET desktop and **Desktop development with C++** workloads (NativeAOT links with the C++ tools), and the .NET 10 SDK. Windows App SDK is restored from NuGet.
+
+Publish all three into one folder: the agent opens the settings app from its own folder, and the settings app finds the admin helper next to itself.
+
+```
+dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
+dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist -p:DebugType=none
+dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
+```
+
+| Folder | What it is |
+| :--- | :--- |
+| `CuttingBoard.Agent/` | The background agent (C#, NativeAOT, no UI framework): tray, flyout, gestures, zones, number pad |
+| `AmtPtpControlPanel.WinUI3/` | The settings app (WinUI 3, .NET 8), opened on demand and gone when closed |
+| `CuttingBoard.Helper/` | Applies driver settings: after one admin prompt, through a scheduled task without one |
+| `CuttingBoard.Probe/` | A test program for the input questions (pressure, click hold-back, background input). Not shipped |
+| `tools/` | Test scripts from upstream |
+
+<details>
+<summary><b>The input probe</b> (test program)</summary>
+
+```
+dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
+```
+
+`dist\probe\CuttingBoard.Probe.exe` (no admin) shows the finger pressure and each click's peak, can hold every left click back to catch a firm press, counts touch frames while another app is in front, and tries the jump between the first and last virtual desktop. It logs to `%LOCALAPPDATA%\CuttingBoard\probe`. The click hold-back uses a low-level mouse hook: it is off until ticked and stops when the window closes.
 </details>
 
 ## Credits

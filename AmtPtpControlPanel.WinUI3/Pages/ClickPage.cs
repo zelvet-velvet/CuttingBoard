@@ -21,6 +21,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly TextBlock _now = Number("–"), _clickAt = Number("–"), _releaseAt = Number("–");
         private readonly List<int> _downs = new(), _ups = new();
         private bool _editRelease, _down, _running;
+        private const double FineH = 308;   // Fine-tune's card: the page's cards end 24 above the window's bottom
         private int _last;   // the pressure on the frame before (a release frame may already read 0)
 
 
@@ -28,7 +29,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             HeaderRight.Children.Add(new ApplyBar());
 
-            var left = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 68 + 4 * 56 + 4, null);
+            var left = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, FineH, null);
             left.Children.Add(_presetsHost);
             left.Children.Add(Ui.At(_fineHost, 2));
             // Try it on the left (300), the settings on the right (Vellum Click, 2026-12-10)
@@ -38,7 +39,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // Try it ends level with Fine-tune's bottom
             Border tryIt = TryIt();
             tryIt.VerticalAlignment = VerticalAlignment.Top;
-            tryIt.Height = Ui.SettingsCardHeight(true, 3) + 16 + 68 + 4 * 56 + 4;
+            tryIt.Height = Ui.SettingsCardHeight(true, 3) + 16 + FineH;
             Body.Children.Add(tryIt);
             Body.Children.Add(Ui.At(left, 0, 2));
             ShowPresets();
@@ -110,7 +111,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             // in a 20 gap with a divider through it, so neither segment slides under it; linked and accent when the
             // release copies the press, broken and dim when it has its own feel
             bool follows = P.ReleaseFollows;
-            var gap = new Grid { Width = 20, Margin = new Thickness(0, -2, 0, -2) };   // the seam spans the frame's inside
+            var gap = new Grid();
             gap.Children.Add(new Border { Width = 1, Background = Ui.B("divider"), HorizontalAlignment = HorizontalAlignment.Center });
             var link = Lucide.Icon(follows ? "link-2" : "unlink-2", 12, follows ? "accent" : "dim");
             link.HorizontalAlignment = HorizontalAlignment.Center;
@@ -134,7 +135,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(badge, "Release follows press");
             gap.Children.Add(badge);
             Dim(badge, normal);
-            ((StackPanel)which.Child).Children.Insert(1, gap);
+            which.Seam(gap, 20);
             which.HorizontalAlignment = HorizontalAlignment.Right;
             which.VerticalAlignment = VerticalAlignment.Top;
             which.Margin = new Thickness(0, 18, 20, 0);
@@ -159,7 +160,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 word.Text = FeelPad.Words(now.Strength, now.Sharpness, now.Depth);
                 numbers.Show(now.Strength, now.Sharpness, now.Depth);
             }
-            var area = new Grid { Height = 160, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 68, 20, 0) };
+            var area = new Grid { Height = 172, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20, 68, 20, 0) };
             area.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             area.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(112) });   // Thump centred in it (the pad 40 narrower than the card allows)
             var pad = new FeelPad();
@@ -182,11 +183,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Dim(area, normal && !locked);
             g.Children.Add(area);
 
-            g.Children.Add(Ui.Divider(new Thickness(20, 240, 0, 0)));
+            g.Children.Add(Ui.Divider(new Thickness(20, 252, 0, 0)));
             var row = Ui.Columns(52, null, 20);
             row.Height = 56;
             row.VerticalAlignment = VerticalAlignment.Top;
-            row.Margin = new Thickness(0, 240, 0, 0);
+            row.Margin = new Thickness(0, 252, 0, 0);
             var ic = Lucide.Icon("mouse-pointer-click", 18, "dim");
             ic.HorizontalAlignment = HorizontalAlignment.Left;
             ic.Margin = new Thickness(20, 0, 0, 0);
@@ -196,7 +197,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             word.Margin = new Thickness(0, 0, 264, 0);   // clear of the numbers (3 × 68 + 2 × 25 + 10)
             numbers.HorizontalAlignment = HorizontalAlignment.Right;
             numbers.VerticalAlignment = VerticalAlignment.Center;
-            numbers.Margin = new Thickness(0, 0, 0, 2);   // mono digits sit low in their line: up 1 to the words' middle (measured)
+            numbers.Margin = new Thickness(0, 0, -8, 2);   // the last field's own padding past the edge, so its % ends under the controls above;
+            // mono digits sit low in their line: up 1 to the words' middle (measured)
             row.Children.Add(Ui.At(word, 0, 1));
             row.Children.Add(Ui.At(numbers, 0, 1));
             Dim(numbers, normal && !locked);
@@ -262,11 +264,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _bar.FirmSet += SaveFirm;
             for (int k = 0; k < 4; k++)
             {
-                // the key (the mark's own shape on the bar, so the grid is its legend) and the name on one line, 12 in;
-                // the number centred in its half under them (Vellum, 2026-12-10)
+                // the key (the mark's own shape on the bar, so the grid is its legend) and the name on one line,
+                // the number under them, both centred in their half
                 var cell = new Grid { Height = 44, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0) };
                 var (kw, kh, kc) = k switch { 0 => (10.0, 10.0, "accent"), 1 => (12.0, 2.0, "text"), 2 => (12.0, 2.0, "dim"), _ => (12.0, 2.0, "warn") };
-                var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, Height = 16 };
+                var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Height = 16 };
                 head.Children.Add(new Border { Width = kw, Height = kh, CornerRadius = new CornerRadius(kh > 2 ? 2 : 1), Background = Ui.B(kc), VerticalAlignment = VerticalAlignment.Center });
                 head.Children.Add(Ui.Text(cells[k].Label, 12, "dim"));
                 cell.Children.Add(head);
@@ -385,6 +387,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = firm ? 5 : 6 };
                     label.Children.Add(Ui.Text(m.Item1, 12, m.Item2, semibold: firm));
                     label.Children.Add(value);
+                    foreach (FrameworkElement t in label.Children.OfType<FrameworkElement>())
+                        t.VerticalAlignment = VerticalAlignment.Center;
+                    if (!firm)
+                        label.Height = 18;   // centred on its line (Layout)
                     FrameworkElement shown = label;
                     if (firm)
                     {

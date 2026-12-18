@@ -116,6 +116,69 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return open;
         }
 
+        // apps a gesture often opens, in this order (user 2026-12-18: not only the apps open now): a Store app by its
+        // package's family name (the id before '!'), a program by its file's name. Browsers come right after Calculator.
+        private static readonly string[] SuggestedFirst = { "Microsoft.WindowsCalculator_8wekyb3d8bbwe" };
+        private static readonly string[] Browsers =
+        {
+            "msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe", "zen.exe",
+            "TheBrowserCompany.Arc_ttt1ap7aakyb4",
+        };
+        private static readonly string[] SuggestedThen =
+        {
+            "Microsoft.WindowsNotepad_8wekyb3d8bbwe", "notepad.exe", "Microsoft.WindowsTerminal_8wekyb3d8bbwe",
+            "Microsoft.ScreenSketch_8wekyb3d8bbwe", "windows.immersivecontrolpanel_cw5n1h2txyewy", "Taskmgr.exe",
+            "Microsoft.Windows.Photos_8wekyb3d8bbwe", "Code.exe", "Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0",
+        };
+
+        /// <summary>The suggested apps that are on this PC: Calculator, the browsers (the default one first), then a few
+        /// Windows apps everyone has.</summary>
+        public static List<AppEntry> Suggested(List<AppEntry> all)
+        {
+            static string Id(AppEntry a) => a.Aumid is { } id ? id.Split('!')[0] : Path.GetFileName(a.Exe);
+            AppEntry? Find(string id) => all.FirstOrDefault(a => Id(a).Equals(id, StringComparison.OrdinalIgnoreCase));
+            var list = new List<AppEntry>();
+            void Add(AppEntry? a)
+            {
+                if (a is not null && !list.Contains(a))
+                    list.Add(a);
+            }
+            foreach (string id in SuggestedFirst)
+                Add(Find(id));
+            if (DefaultBrowser() is { } exe)
+                Add(all.FirstOrDefault(a => a.Aumid is null && a.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase))
+                    ?? Find(Path.GetFileName(exe)));
+            foreach (string id in Browsers)
+                Add(Find(id));
+            // Opera's shortcut opens its launcher.exe: known by its name
+            if (!list.Any(a => a.Name.StartsWith("Opera", StringComparison.OrdinalIgnoreCase)))
+                Add(all.FirstOrDefault(a => a.Aumid is null && a.Name.StartsWith("Opera", StringComparison.OrdinalIgnoreCase)));
+            foreach (string id in SuggestedThen)
+                Add(Find(id));
+            return list;
+        }
+
+        /// <summary>The program that opens https links (Windows' default browser), or null.</summary>
+        private static string? DefaultBrowser()
+        {
+            try
+            {
+                using var choice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+                if (choice?.GetValue("ProgId") is not string progId)
+                    return null;
+                using var cmd = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(progId + @"\shell\open\command");
+                if (cmd?.GetValue(null) is not string line)
+                    return null;
+                Match m = Regex.Match(line, "^\\s*\"([^\"]+)\"|^\\s*(\\S+\\.exe)", RegexOptions.IgnoreCase);
+                string exe = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
+                return exe.Length > 0 ? Environment.ExpandEnvironmentVariables(exe) : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         /// <summary>The app's icon, 20 px: the Store app's logo, else the program's own.</summary>
         public static FrameworkElement Icon(AppEntry a) => Shown(20, a.Key, () => Load(a.Logo, a.Exe));
 
@@ -387,7 +450,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private readonly StackPanel _rows = new();
         private readonly Grid _appRows = new();
         private readonly TextBox _search;
-        private List<AppEntry> _all = new(), _open = new();
+        private List<AppEntry> _all = new(), _open = new(), _suggested = new();
         private bool _shown;   // the picked one has been scrolled to
         private readonly ScrollViewer _scroll;
 
@@ -464,6 +527,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         {
             _all = await AppList.All();
             _open = await Task.Run(() => AppList.OpenNow(_all));
+            // suggested: those not open now already (they are a line above)
+            _suggested = AppList.Suggested(_all).Where(a => !_open.Any(o => o.Key == a.Key)).ToList();
             Fill();
         }
 
@@ -510,6 +575,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     })));
             }
             Section("OPEN NOW", _open);
+            Section("SUGGESTED", _suggested);
             Section("ALL APPS", _all);
             if (!_shown && _all.Count > 0 && _rows.Children.OfType<FrameworkElement>().FirstOrDefault(e => e.Tag is true) is { } picked)
             {

@@ -317,6 +317,20 @@ namespace AmtPtpControlPanel.WinUI3
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DependencyObject, object> s_stops = new();
 
+        /// <summary>The Settings page's Scroll speed: how far the app's lists move for each step of the wheel or two fingers.
+        /// Fast is how far they always went (user 2026-12-18: too fast for lists this short).</summary>
+        public static readonly string[] ScrollSpeeds = { "Slow", "Medium", "Fast" };
+        public const string ScrollSpeedDefault = "Medium";
+        public static double ScrollFactor { get; private set; } = Factor(CuttingBoard.Agent.Settings.Get(CuttingBoard.Agent.Settings.AppScrollSpeed, ScrollSpeedDefault));
+
+        public static void SetScrollSpeed(string speed)
+        {
+            CuttingBoard.Agent.Settings.Set(CuttingBoard.Agent.Settings.AppScrollSpeed, speed);
+            ScrollFactor = Factor(speed);
+        }
+
+        private static double Factor(string speed) => speed switch { "Slow" => 0.35, "Fast" => 1.0, _ => 0.6 };
+
         /// <summary>
         /// Scrolls to the ends and no further: left to itself a ScrollViewer lets two fingers pull its content past them and
         /// springs back (user 2026-12-16: everything that scrolls stops dead, as the Zones tabs). Its own finger scrolling is
@@ -345,7 +359,7 @@ namespace AmtPtpControlPanel.WinUI3
                 if (now - last > 250)
                     to = sideways ? v.HorizontalOffset : v.VerticalOffset;
                 last = now;
-                to = Math.Clamp(to + (w.IsHorizontalMouseWheel ? w.MouseWheelDelta : -w.MouseWheelDelta), 0, end);
+                to = Math.Clamp(to + (w.IsHorizontalMouseWheel ? w.MouseWheelDelta : -w.MouseWheelDelta) * ScrollFactor, 0, end);
                 // a wheel's whole notch glides; two fingers come in small steps and are followed as they are
                 v.ChangeView(sideways ? to : null, sideways ? null : to, null, disableAnimation: Math.Abs(w.MouseWheelDelta) < 120);
                 e.Handled = true;

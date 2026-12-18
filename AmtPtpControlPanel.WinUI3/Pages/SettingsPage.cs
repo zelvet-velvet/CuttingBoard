@@ -23,7 +23,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public SettingsPage() : base("Settings", "CuttingBoard itself")
         {
-            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 2));
+            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 3));
             page.Children.Add(Ui.SettingsCard("Startup and tray",
                 ("Start with Windows", null, "power", StartupSwitch()),
                 ("Tray icon", "How the trackpad's battery shows in the taskbar", "panel-bottom", TrayPicker()),
@@ -58,7 +58,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
-                ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale)), 4));
+                ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale),
+                ("Scroll speed", "How far this app's lists move as you scroll", "chevrons-up-down",
+                 Ui.Dropdown(Settings.Get(Settings.AppScrollSpeed, Ui.ScrollSpeedDefault), 140, Ui.ScrollSpeeds, Ui.SetScrollSpeed))), 4));
             var features = Ui.Rows(Ui.SettingsCardHeight(titled: false, 1), 16, null);
             features.Children.Add(GameCard());
             features.Children.Add(Ui.At(PreviewCard(), 2));

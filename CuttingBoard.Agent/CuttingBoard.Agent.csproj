@@ -27,6 +27,13 @@
     <!-- One heap, no background GC thread: the agent allocates almost nothing. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- The SDK's own ILCompiler (10.0.12 with SDK 10.0.401) has a high severity advisory (NU1903, GHSA-p3jp-9v83-76w9):
+         compile and link with the patched 10.0.16, whatever SDK builds this. -->
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.16" />
+  </ItemGroup>
 
 </Project>

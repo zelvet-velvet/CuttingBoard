@@ -106,7 +106,7 @@ internal static unsafe partial class Listen
             IntPtr instance = Native.GetModuleHandle(null);
             fixed (char* cls = ShieldClass)
             {
-                Native.WNDCLASSEXW wc = new() { cbSize = (uint)sizeof(Native.WNDCLASSEXW), lpfnWndProc = &ShieldProc, hInstance = instance, lpszClassName = cls };
+                Native.WNDCLASSEXW wc = new() { cbSize = (uint)sizeof(Native.WNDCLASSEXW), lpfnWndProc = &ShieldProc, hInstance = instance, lpszClassName = cls, hCursor = Arrow };
                 Native.RegisterClassEx(&wc);
                 s_shield = Native.CreateWindowEx(Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_LAYERED | 0x08000000 /* WS_EX_NOACTIVATE */,
                     cls, cls, Native.WS_POPUP, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
@@ -128,8 +128,23 @@ internal static unsafe partial class Listen
             Shielded++;
             return IntPtr.Zero;
         }
+        if (msg == 0x0020)   // WM_SETCURSOR: the arrow, never the busy cursor this thread may have been left with
+        {
+            SetCursor(Arrow);
+            return 1;
+        }
         return Native.DefWindowProc(hwnd, msg, wParam, lParam);
     }
+
+    // the windows under the pointer while listening had no cursor of their own, so Windows showed whatever this thread
+    // last had: the busy one (user 2026-12-18: the pointer turned to loading after a firm press)
+    private static readonly IntPtr Arrow = LoadCursorW(IntPtr.Zero, 32512);   // IDC_ARROW
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr LoadCursorW(IntPtr instance, nint name);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr SetCursor(IntPtr cursor);
 
     [LibraryImport("user32.dll")]
     private static partial int SetLayeredWindowAttributes(IntPtr w, uint key, byte alpha, uint flags);
@@ -214,7 +229,7 @@ internal static unsafe partial class Listen
         IntPtr instance = Native.GetModuleHandle(null);
         fixed (char* cls = Class)
         {
-            Native.WNDCLASSEXW wc = new() { cbSize = (uint)sizeof(Native.WNDCLASSEXW), lpfnWndProc = &WndProc, hInstance = instance, lpszClassName = cls };
+            Native.WNDCLASSEXW wc = new() { cbSize = (uint)sizeof(Native.WNDCLASSEXW), lpfnWndProc = &WndProc, hInstance = instance, lpszClassName = cls, hCursor = Arrow };
             Native.RegisterClassEx(&wc);
             // it takes the front (so Windows' gestures can be held), so no WS_EX_NOACTIVATE; clicks go through it
             s_pill = Native.CreateWindowEx(Native.WS_EX_TOOLWINDOW | Native.WS_EX_TOPMOST | Native.WS_EX_LAYERED | Native.WS_EX_TRANSPARENT,

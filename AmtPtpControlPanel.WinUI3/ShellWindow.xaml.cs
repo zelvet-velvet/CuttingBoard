@@ -78,6 +78,7 @@ namespace AmtPtpControlPanel.WinUI3
         {
             InitializeComponent();
             Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            HearAgent();
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(TitleBar);
@@ -101,6 +102,8 @@ namespace AmtPtpControlPanel.WinUI3
             {
                 DeviceStatus.Changed -= ShowDevice;
                 DeviceStatus.Stop();
+                if (_agentHook is not null)
+                    RemoveWindowSubclass(Hwnd, _agentHook, AgentHookId);
                 _page?.Leave();
             };
 
@@ -429,5 +432,39 @@ namespace AmtPtpControlPanel.WinUI3
             Hint(_batSlot, r.Ok ? $"Battery {r.Level} %" : $"Battery: {_batNote.Text}");
             (_page as OverviewPage)?.ShowDevice(r);
         }
+
+        // ------------------------------------------------------------------ the agent's flyout
+
+        private delegate IntPtr SubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr id, UIntPtr data);
+        private static readonly UIntPtr AgentHookId = (UIntPtr)0x43424147;   // "CBAG"
+        private SubclassProc? _agentHook;   // kept: Windows calls it
+
+        /// <summary>
+        /// A feature switched in the tray flyout (CuttingBoard.Agent Program.cs, AgentChangedMessage): the page is drawn
+        /// again, so its switches show it.
+        /// </summary>
+        private void HearAgent()
+        {
+            uint changed = Native.RegisterWindowMessage("CuttingBoard.AgentChanged");
+            if (changed == 0)
+                return;
+            _agentHook = (h, msg, w, l, id, data) =>
+            {
+                if (msg == changed)
+                    DispatcherQueue.TryEnqueue(() => Navigate(_current, force: true));
+                return DefSubclassProc(h, msg, w, l);
+            };
+            if (!SetWindowSubclass(Hwnd, _agentHook, AgentHookId, UIntPtr.Zero))
+                _agentHook = null;
+        }
+
+        [System.Runtime.InteropServices.DllImport("comctl32.dll")]
+        private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc proc, UIntPtr id, UIntPtr data);
+
+        [System.Runtime.InteropServices.DllImport("comctl32.dll")]
+        private static extern bool RemoveWindowSubclass(IntPtr hWnd, SubclassProc proc, UIntPtr id);
+
+        [System.Runtime.InteropServices.DllImport("comctl32.dll")]
+        private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     }
 }

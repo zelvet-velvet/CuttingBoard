@@ -309,7 +309,7 @@ internal static unsafe partial class Native
     public const uint CR_SUCCESS = 0x00, CR_BUFFER_SMALL = 0x1A, CR_NO_SUCH_VALUE = 0x25;
     public const uint CM_GETIDLIST_FILTER_ENUMERATOR = 0x1, CM_GETIDLIST_FILTER_PRESENT = 0x100;
     public const uint CM_LOCATE_DEVNODE_NORMAL = 0;
-    public const uint DEVPROP_TYPE_BYTE = 0x3;
+    public const uint DEVPROP_TYPE_BYTE = 0x3, DEVPROP_TYPE_BOOLEAN = 0x11;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct DEVPROPKEY
@@ -323,6 +323,12 @@ internal static unsafe partial class Native
 
     [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_ID_ListW", StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint CM_Get_Device_ID_List(string? filter, char* buffer, uint length, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    public static partial uint CM_Get_Parent(out uint parent, uint devInst, uint flags);
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_IDW")]
+    public static partial uint CM_Get_Device_ID(uint devInst, char* buffer, uint length, uint flags);
 
     [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Locate_DevNodeW", StringMarshalling = StringMarshalling.Utf16)]
     public static partial uint CM_Locate_DevNode(out uint devInst, string deviceId, uint flags);

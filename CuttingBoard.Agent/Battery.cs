@@ -51,6 +51,13 @@ internal static unsafe class Battery
 
     private static Connection s_last = Connection.Bluetooth;
 
+    // The Bluetooth device's "connected" flag (DEVPKEY {83DA6326-…}, 15 on BTHENUM\DEV_<address>), a BOOLEAN: False within a
+    // second of the trackpad going off, while its HID collections and their last BatteryLife stay ~30 s more (seen
+    // 2026-12-18). The device node stays while paired.
+    private static readonly Guid ConnectedFmtid = new(0x83da6326, 0x97a6, 0x4088, 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29);
+    private const uint ConnectedPid = 15;
+    private static string? s_btDevice;   // BTHENUM\DEV_<address>\…, found once from the trackpad's HID collection
+
     /// <summary>Tries the connection that answered last time first. Never blocks longer than ~250 ms.</summary>
     public static BatteryReading Read()
     {
@@ -82,6 +89,8 @@ internal static unsafe class Battery
     /// </summary>
     private static BatteryReading ReadBluetooth()
     {
+        if (BluetoothLink() == false)
+            return new BatteryReading(-1, Connection.Bluetooth, BatteryProblem.NotFound);
         List<string> ids = FindBluetoothTrackpads();
         bool pending = false, found = false;
         foreach (string id in ids)
@@ -101,6 +110,53 @@ internal static unsafe class Battery
         if (!found)
             return new BatteryReading(-1, Connection.Bluetooth, BatteryProblem.NotFound);
         return new BatteryReading(-1, Connection.Bluetooth, pending ? BatteryProblem.Pending : BatteryProblem.Failed);
+    }
+
+    /// <summary>
+    /// Whether the paired Bluetooth trackpad is connected now, from its Bluetooth device's flag; null when not known (none
+    /// paired and present yet, or Windows doesn't say). Cheap: one property read once the device is found.
+    /// </summary>
+    public static bool? BluetoothLink()
+    {
+        string? id = s_btDevice ?? FindBluetoothDevice();
+        if (id is null)
+            return null;
+        if (Native.CM_Locate_DevNode(out uint devInst, id, Native.CM_LOCATE_DEVNODE_NORMAL) != Native.CR_SUCCESS)
+        {
+            s_btDevice = null;   // unpaired: found again from the HID collection
+            return null;
+        }
+        Native.DEVPROPKEY key = new() { fmtid = ConnectedFmtid, pid = ConnectedPid };
+        byte value = 0;
+        uint size = 1;
+        uint cr = Native.CM_Get_DevNode_Property(devInst, &key, out uint type, &value, ref size, 0);
+        return cr == Native.CR_SUCCESS && type == Native.DEVPROP_TYPE_BOOLEAN && size == 1 ? value != 0 : null;
+    }
+
+    /// <summary>
+    /// The trackpad's Bluetooth device, from a present HID collection: its parent is the Bluetooth HID service,
+    /// <c>BTHENUM\{00001124-…}_VID&amp;…\9&amp;8E04A68&amp;0&amp;04B5B27AE72C_C00000000</c>; the device is its sibling
+    /// <c>BTHENUM\DEV_04B5B27AE72C\9&amp;8E04A68&amp;0&amp;BLUETOOTHDEVICE_04B5B27AE72C</c>.
+    /// </summary>
+    private static string? FindBluetoothDevice()
+    {
+        char* buffer = stackalloc char[400];
+        foreach (string hid in FindBluetoothTrackpads())
+        {
+            if (Native.CM_Locate_DevNode(out uint devInst, hid, Native.CM_LOCATE_DEVNODE_NORMAL) != Native.CR_SUCCESS
+                || Native.CM_Get_Parent(out uint parent, devInst, 0) != Native.CR_SUCCESS
+                || Native.CM_Get_Device_ID(parent, buffer, 400, 0) != Native.CR_SUCCESS)
+                continue;
+            string service = new(buffer);
+            int slash = service.LastIndexOf('\\'), amp = service.LastIndexOf('&'), under = service.LastIndexOf('_');
+            if (slash < 0 || amp < slash || under < amp)
+                continue;
+            string prefix = service[(slash + 1)..(amp + 1)], address = service[(amp + 1)..under];
+            string device = $"BTHENUM\\DEV_{address}\\{prefix}BLUETOOTHDEVICE_{address}";
+            if (Native.CM_Locate_DevNode(out _, device, Native.CM_LOCATE_DEVNODE_NORMAL) == Native.CR_SUCCESS)
+                return s_btDevice = device;
+        }
+        return null;
     }
 
     /// <summary>The instance ids of a present Bluetooth Magic Trackpad's HID collections (empty: none).</summary>

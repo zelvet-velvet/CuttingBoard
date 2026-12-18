@@ -84,6 +84,9 @@ namespace AmtPtpControlPanel.WinUI3
             double scale = dpi / 96.0;
             var work = area.WorkArea;
             var app = window.AppWindow;
+            string icon = System.IO.Path.Combine(AppContext.BaseDirectory, "Resources", "CuttingBoard.ico");
+            if (System.IO.File.Exists(icon))
+                app.SetIcon(icon); // the taskbar and Alt+Tab
 
             // Onto that monitor first, so the client size below is taken at its scale.
             app.Move(new Windows.Graphics.PointInt32(work.X + 40, work.Y + 40));

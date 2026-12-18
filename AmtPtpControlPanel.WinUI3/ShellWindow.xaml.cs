@@ -81,9 +81,6 @@ namespace AmtPtpControlPanel.WinUI3
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(TitleBar);
-            TitleIcon.FontFamily = Lucide.Font;
-            TitleIcon.Glyph = Lucide.Glyph("slice");
-            TitleIcon.RenderTransform = new TranslateTransform { Y = Math.Round(14 / 18.0, 1) };   // as Lucide.Icon
             PaintTitleBar();
             BuildRail();
             if (Content is FrameworkElement root)
@@ -112,7 +109,7 @@ namespace AmtPtpControlPanel.WinUI3
             string[] args = Environment.GetCommandLineArgs();
             int at = Array.IndexOf(args, "--page");
             // (and gestures-yours, the page on its Your gestures tab); --tap-editor then opens the gesture taps' editor
-            if (at > 0 && at + 1 < args.Length && (Array.Exists(Pages, p => p.Key == args[at + 1]) || args[at + 1] == "gestures-yours"))
+            if (at > 0 && at + 1 < args.Length && (Array.Exists(Pages, p => p.Key == args[at + 1]) || args[at + 1] == Settings.Key || args[at + 1] == "gestures-yours"))
             {
                 string key = args[at + 1];
                 int after = Array.IndexOf(args, "--after") is int w && w > 0 && w + 1 < args.Length && int.TryParse(args[w + 1], out int ms) ? ms : 0;
@@ -132,6 +129,8 @@ namespace AmtPtpControlPanel.WinUI3
 
         private void PaintTitleBar()
         {
+            TitleIconEdge.Visibility = Themes.Contrast(Themes.Color("paper"), Windows.UI.Color.FromArgb(255, 0xED, 0xB5, 0x7C)) < 1.25
+                ? Visibility.Visible : Visibility.Collapsed;   // the icon's board is this colour
             var tb = AppWindow.TitleBar;
             tb.ButtonBackgroundColor = Colors.Transparent;
             tb.ButtonInactiveBackgroundColor = Colors.Transparent;

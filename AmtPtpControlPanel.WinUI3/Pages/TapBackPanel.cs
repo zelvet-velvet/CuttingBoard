@@ -207,7 +207,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>The head's tabs, drawn as Ui.Segmented's; one that can't be opened is dimmed, its tip says why.</summary>
-        private Border TabBar(string[] tabs)
+        private SwitchBar TabBar(string[] tabs)
         {
             double segW = 0;
             foreach (var o in tabs)
@@ -216,15 +216,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 probe.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
                 segW = Math.Max(segW, probe.DesiredSize.Width);
             }
-            segW = Math.Ceiling(segW) + 20;
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            segW = Math.Ceiling(segW) + 28;
+            var parts = new List<Pressable>();
             for (int i = 0; i < tabs.Length; i++)
             {
                 bool open = i == _kind.Tab, can = open || (_kind.TabOn?[i] ?? true);   // the open one shows as open, off or not (the Tap back page edits one that's off)
-                var t = Ui.Text(tabs[i], 13, open ? "onaccent" : "dim", semibold: open);
+                var t = Ui.Text(tabs[i], 13, open ? "text" : "dim", semibold: open);
                 t.HorizontalAlignment = HorizontalAlignment.Center;
                 t.VerticalAlignment = VerticalAlignment.Center;
-                var p = new Pressable(tabs[i]) { Width = segW, Height = 28, CornerRadius = new CornerRadius(6), Child = t, Fill = open ? "accent" : null, Hover = open || !can ? null : "selection" };
+                var p = new Pressable(tabs[i]) { Width = segW, Child = t };
                 if (!can)
                 {
                     p.Opacity = 0.35;
@@ -235,13 +235,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     int k = i;
                     p.Pressed += () => _kind.PickTab?.Invoke(k);
                 }
-                row.Children.Add(p);
+                parts.Add(p);
             }
-            return new Border
-            {
-                Height = 32, Padding = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
-                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
-            };
+            var bar = new SwitchBar(parts, 32);
+            bar.Pick(_kind.Tab);
+            for (int i = 0; i < parts.Count; i++)
+                if (parts[i].Opacity < 1)
+                    parts[i].Hover = null;   // can't be opened
+            return bar;
         }
 
         private TapBackPanel(PatternKind kind)
@@ -331,7 +332,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Ui.B("paper"), BorderBrush = Ui.B("line"),
                 BorderThickness = new Thickness(1), Child = Lucide.Icon(_kind.Icon, 16, "accent"),
             }, 0, 2);
-            Border? tabBar = _kind.Tabs is { } tabs ? TabBar(tabs) : null;
+            SwitchBar? tabBar = _kind.Tabs is { } tabs ? TabBar(tabs) : null;
             if (tabBar is not null)
                 Add(tabBar, 44, 0);
             else

@@ -21,7 +21,7 @@ internal static class Settings
     public static readonly string FilePath = Path.Combine(Folder, "settings.ini");
 
     /// <summary>The keys, so both programs spell them the same.</summary>
-    public const string TrayIconStyle = "TrayIconStyle", LowBatteryAlert = "LowBatteryAlert", Theme = "Theme", AppScrollSpeed = "App.ScrollSpeed",
+    public const string TrayIconStyle = "TrayIconStyle", TrayIconColour = "TrayIconColour", LowBatteryAlert = "LowBatteryAlert", Theme = "Theme", AppScrollSpeed = "App.ScrollSpeed",
         NumberPadOn = "NumberPad.On", NumberPadTurnOn = "NumberPad.TurnOn", NumberPadTurnOff = "NumberPad.TurnOff",
         NumberPadHaptic = "NumberPad.HapticPerKey", NumberPadAutoOff = "NumberPad.AutoOff",
         NumberPadPosition = "NumberPad.Position", NumberPadPillStyle = "NumberPad.PillStyle", NumberPadHold = "NumberPad.Hold", NumberPadTurn = "NumberPad.Turn", NumberPadCountdown = "NumberPad.Countdown", NumberPadPreview = "NumberPad.Preview",

@@ -325,7 +325,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     badge.Children.Add(Ui.Check(12, "good"));
                 }
                 else
-                    badge.Children.Add(Ui.Digits($"{i + 1}", 13, now ? "onaccent" : "dim"));
+                    badge.Children.Add(Ui.Digits($"{i + 1}", 13, now ? "onaccent" : "dim", 26));
                 badge.IsHitTestVisible = false;
                 Put(row, badge, 10, 13, 26, 26);
                 Put(row, Ui.Text(Steps[i], 14, now || done ? "text" : "dim", semibold: true), 48, 7);
@@ -469,7 +469,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 else
                 {
                     g.IsTabStop = false;
-                    g.Children.Add(Ui.Digits($"{i + 1}", 22, now ? "text" : "edge"));
+                    g.Children.Add(Ui.Digits($"{i + 1}", 22, now ? "text" : "edge", 40));
                 }
                 Put(_panel, g, tx, Y + i * 120, tw, 108);
             }
@@ -850,7 +850,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (_checking)
             {
                 // it only starts (user 2026-12-17): while testing it says it is listening, a dot that breathes, and can't be pressed
-                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.B("text") };
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 10, Height = 10, Fill = Ui.B(Ui.Finger) };
                 face.Children.Add(dot);
                 if (s_moves)
                 {
@@ -865,7 +865,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             else
             {
                 // 10 wide, 12 high; its centroid ((12.5 + 12.5 + 22.5) / 3, 16) is the circle's middle
-                var play = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = Ui.B("text"), StrokeLineJoin = PenLineJoin.Round, Stroke = Ui.B("text"), StrokeThickness = 1 };
+                var play = new Microsoft.UI.Xaml.Shapes.Polygon { Fill = Ui.B(Ui.Finger), StrokeLineJoin = PenLineJoin.Round, Stroke = Ui.B(Ui.Finger), StrokeThickness = 1 };
                 foreach (var (px, py) in new[] { (12.5, 10.0), (12.5, 22.0), (22.5, 16.0) })
                     play.Points.Add(new Point(px, py));
                 face.Children.Add(new Canvas { Width = 32, Height = 32, Children = { play } });
@@ -1293,11 +1293,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private Grid Cue(double room = 84, double dot = 26)
         {
             var g = new Grid { Width = room, Height = room, IsHitTestVisible = false };
-            var ring = new Ellipse { Width = dot, Height = dot, Stroke = Ui.B("text"), StrokeThickness = 1.5, RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5) };
+            var ring = new Ellipse { Width = dot, Height = dot, Stroke = Ui.B(Ui.Finger), StrokeThickness = 1.5, RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5) };
             var size = new ScaleTransform();
             ring.RenderTransform = size;
             g.Children.Add(ring);
-            g.Children.Add(new Ellipse { Width = dot, Height = dot, Fill = _go ? Ui.B("text") : Ui.B("selection"), Stroke = Ui.B(_go ? "text" : "edge"), StrokeThickness = 1.5 });
+            g.Children.Add(new Ellipse { Width = dot, Height = dot, Fill = _go ? Ui.B(Ui.Finger) : Ui.B("selection"), Stroke = Ui.B(_go ? Ui.Finger : "edge"), StrokeThickness = 1.5 });
             var run = new Storyboard();
             if (!s_moves)
                 return g;

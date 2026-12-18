@@ -35,7 +35,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 foreach (var (r, op) in _small ? new[] { (6.4, 0.7) } : new[] { (28.0, 1.0), (44.0, 0.7), (62.0, 0.4) })
                     Dot(Drawing, w / 2, h / 2, r, null, _small ? "dim" : "line", _small ? 1 : 1.5).Opacity = op;
-                Dot(Drawing, w / 2, h / 2, _small ? 3.2 : 17, "text");
+                Dot(Drawing, w / 2, h / 2, _small ? 3.2 : 17, Ui.Finger);
                 return;
             }
             _ms = Math.Clamp(take.Ms, 300, 3000);
@@ -72,7 +72,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 else if (!_small)
                     Dot(hand, starts[0].X, starts[0].Y, disc * 1.65, "paper", "line", 1.5);
                 foreach (Point p in starts)
-                    Dot(hand, p.X, p.Y, disc, "text");
+                    Dot(hand, p.X, p.Y, disc, Ui.Finger);
                 Drawing.Children.Add(hand);
             }
         }
@@ -182,7 +182,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Point p = Along(path, total * i / n);
                 clear |= Near(hand, p) > disc * (_small ? 1.6 : 2.15);
                 if (clear && (_small || Apart(p, end) > head * 1.2))
-                    Dot(Drawing, p.X, p.Y, r, "text");
+                    Dot(Drawing, p.X, p.Y, r, Ui.Finger);
             }
             if (_small)
                 return;
@@ -193,7 +193,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 arrow.Add(d == 0 ? end : new Point(end.X + head * Math.Cos(a + d * Math.PI / 180), end.Y + head * Math.Sin(a + d * Math.PI / 180)));
             Drawing.Children.Add(new Polyline
             {
-                Points = arrow, Stroke = Ui.B("text"), StrokeThickness = 4.9, StrokeLineJoin = PenLineJoin.Round,
+                Points = arrow, Stroke = Ui.B(Ui.Finger), StrokeThickness = 4.9, StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             });
         }
@@ -356,7 +356,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         continue;
                     double at = d.Left;
                     for (; at <= len; at += Gap)
-                        GestureArt.Dot(_dots, Left + a.X * Scale + dx * at / len, Edge + a.Y * Scale + dy * at / len, 3, "text");
+                        GestureArt.Dot(_dots, Left + a.X * Scale + dx * at / len, Edge + a.Y * Scale + dy * at / len, 3, Ui.Finger);
                     d.Left = at - len;
                 }
             }
@@ -369,7 +369,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                         {
                             var disc = new Canvas();
                             GestureArt.Dot(disc, 0, 0, 13 * 1.65, "paper", "line", 1.5);
-                            GestureArt.Dot(disc, 0, 0, 13, "text");
+                            GestureArt.Dot(disc, 0, 0, 13, Ui.Finger);
                             var move = new TranslateTransform();
                             disc.RenderTransform = move;
                             _discs.Children.Add(disc);

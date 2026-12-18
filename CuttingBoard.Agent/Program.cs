@@ -27,6 +27,7 @@ internal static unsafe class Program
 
     private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4, CmdNumberPad = 5;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
+    private const nuint CmdColourBase = 200; // + index in TrayIconStyle.Colours
 
     /// <summary>Posted by the settings app after it changes a setting the agent uses (tray icon style, firm press).</summary>
     private const string SettingsChangedMessage = "CuttingBoard.SettingsChanged", RecordingMessage = "CuttingBoard.Recording",
@@ -236,6 +237,10 @@ internal static unsafe class Program
             Native.AppendMenu(styles, Native.MF_STRING | Native.MFT_RADIOCHECK | (id == current ? Native.MF_CHECKED : 0),
                 CmdStyleBase + (nuint)i, label);
         }
+        Native.AppendMenu(styles, Native.MF_SEPARATOR, 0, null);
+        for (int i = 0; i < TrayIconStyle.Colours.Length; i++)
+            Native.AppendMenu(styles, Native.MF_STRING | Native.MFT_RADIOCHECK | (TrayIconStyle.Colours[i] == TrayIconStyle.Colour ? Native.MF_CHECKED : 0),
+                CmdColourBase + (nuint)i, TrayIconStyle.Colours[i]);
         Native.AppendMenu(menu, Native.MF_POPUP, (nuint)styles, "Tray icon");
         Native.AppendMenu(menu, Native.MF_SEPARATOR, 0, null);
         Native.AppendMenu(menu, Native.MF_STRING, CmdQuit, "Quit");
@@ -251,6 +256,12 @@ internal static unsafe class Program
         if ((nuint)cmd >= CmdStyleBase && (nuint)cmd < CmdStyleBase + (nuint)TrayIconStyle.All.Length)
         {
             TrayIconStyle.Current = TrayIconStyle.All[(int)((nuint)cmd - CmdStyleBase)].Id;
+            s_tray.Redraw(s_battery);
+            return;
+        }
+        if ((nuint)cmd >= CmdColourBase && (nuint)cmd < CmdColourBase + (nuint)TrayIconStyle.Colours.Length)
+        {
+            TrayIconStyle.Colour = TrayIconStyle.Colours[(int)((nuint)cmd - CmdColourBase)];
             s_tray.Redraw(s_battery);
             return;
         }

@@ -102,17 +102,18 @@ internal sealed unsafe class TrayIcon
         return d;
     }
 
-    /// <summary>Draws the icon again when the style, level, taskbar theme or size changed. True if it did.</summary>
+    /// <summary>Draws the icon again when the style, its colours, the level, taskbar theme or size changed. True if it did.</summary>
     private bool EnsureIcon(bool force)
     {
         char style = TrayIconStyle.Current;
+        string colour = TrayIconStyle.Colour, theme = Settings.Get(Settings.Theme, "ink");
         bool light = TaskbarIsLight();
         int size = IconSize();
-        string key = $"{style}|{_level?.ToString() ?? "-"}|{light}|{size}";
+        string key = $"{style}|{colour}|{theme}|{_level?.ToString() ?? "-"}|{light}|{size}";
         if (!force && key == _drawn && _icon != IntPtr.Zero)
             return false;
 
-        IntPtr icon = TrayIconStyle.Draw(style, _level, light, size);
+        IntPtr icon = TrayIconStyle.Draw(style, colour, theme, _level, light, size);
         if (icon == IntPtr.Zero)
             return false;
         IntPtr old = _icon;

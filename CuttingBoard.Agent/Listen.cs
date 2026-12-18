@@ -211,10 +211,10 @@ internal static unsafe partial class Listen
     {
         string[] c = theme switch
         {
-            "graphite" => new[] { "242527", "6D6E70", "E8E9EB", "4F70A8", "48494B", "9A9EA6" },
+            "oak" or "wood" => new[] { "F6ECDC", "7A5A38", "33271E", "7B4B22", "AE8C63", "624C38" },
             "aluminium" => new[] { "F6F7F8", "818386", "15181C", "1D5FA6", "BEC0C2", "4E5661" },
-            "maple" => new[] { "28241F", "726D66", "EFE8DF", "C98A4B", "4D4842", "A69B8F" },
-            "paper" => new[] { "FEFEFD", "898887", "1C1B19", "2D5B8A", "C6C5C4", "64615B" },
+            "night" or "maple" => new[] { "2E2529", "7E7076", "F5E9DC", "EDB57C", "504549", "B3A29A" },
+            "tomato" or "board" or "paper" => new[] { "FBF8F3", "77624C", "2E2826", "B93A2B", "B09B83", "65574C" },
             _ => new[] { "202021", "6A6A6A", "F5F5F5", "F5F5F5", "464647", "9A9A9C" },
         };
         (s_tile, s_edge, s_text, s_accent, s_track, s_dim) = (Hex(c[0]), Hex(c[1]), Hex(c[2]), Hex(c[3]), Hex(c[4]), Hex(c[5]));

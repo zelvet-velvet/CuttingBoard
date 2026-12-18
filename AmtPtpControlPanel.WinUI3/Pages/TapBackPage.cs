@@ -41,6 +41,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             quiet.Margin = new Thickness(0, 0, 12, 0);
             ToolTipService.SetToolTip(quiet, "On: while clicks are silent, every pattern plays without Snap and Thump, so the trackpad makes no sound. Off: patterns play as drawn");
             all.Children.Insert(1, quiet);
+            HeaderRight.Margin = new Thickness(0, 38, 24, 0);   // as Zones: a page's own switch at one height
             HeaderRight.Children.Add(all);
 
             Body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });

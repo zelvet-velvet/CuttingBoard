@@ -14,7 +14,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
     public sealed class SettingsPage : PageBase
     {
         private static readonly (string Key, string Name)[] ThemeNames =
-            { ("ink", "Ink"), ("graphite", "Graphite"), ("maple", "Maple"), ("aluminium", "Aluminium"), ("paper", "Paper") };   // dark to light
+            { ("ink", "Ink"), ("night", "Night"), ("aluminium", "Aluminium"), ("tomato", "Tomato"), ("oak", "Oak") };   // dark to light
 
         public static Action? Rethemed;
 
@@ -23,13 +23,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         public SettingsPage() : base("Settings", "CuttingBoard itself")
         {
-            var page = Ui.Rows(Ui.SettingsCardHeight(true, 3), 16, 52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(false, 3));
-            page.Children.Add(Ui.SettingsCard("Startup and tray",
+            // Theme first, then Startup and tray (user 2026-12-17)
+            var page = Ui.Rows(52 + 74 + 30 + 20, 16, Ui.SettingsCardHeight(true, 3), 16, Ui.SettingsCardHeight(false, 2));
+            page.Children.Add(ThemeCard());
+            page.Children.Add(Ui.At(Ui.SettingsCard("Startup and tray",
                 ("Start with Windows", null, "power", StartupSwitch()),
                 ("Tray icon", "How the trackpad's battery shows in the taskbar", "panel-bottom", TrayPicker()),
                 ("Low battery alert", null, "battery-warning", Ui.Dropdown(Settings.Get(Settings.LowBatteryAlert, "At 20%"), 140,
-                    new[] { "Off", "At 10%", "At 20%", "At 30%" }, v => { Settings.Set(Settings.LowBatteryAlert, v); TellAgent(); }))));
-            page.Children.Add(Ui.At(ThemeCard(), 2));
+                    new[] { "Off", "At 10%", "At 20%", "At 30%" }, v => { Settings.Set(Settings.LowBatteryAlert, v); TellAgent(); }))), 2));
 
             // Driver access: the driver's AllowNonAdminAccess; not allowed yet, a button sets it (one admin prompt)
             FrameworkElement access = Ui.Status("Allowed", "circle-check", "good");
@@ -50,15 +51,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 };
                 access = allow;
             }
-            var scale = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            scale.Children.Add(Ui.Text("2.0 g per unit", 13, font: "CbMonoFont"));
-            var calibrate = Ui.Button("Calibrate", width: 96);
-            ToolTipService.SetToolTip(calibrate, "Comes with the kitchen scale (Phase 4)");
-            scale.Children.Add(calibrate);
             page.Children.Add(Ui.At(Ui.SettingsCard(null,
                 ("Driver access", "Battery over USB and haptic taps without admin", "shield",
                  access),
-                ("Kitchen scale", "Put a known weight on with a finger resting", "weight", scale),
+                // Kitchen scale calibration comes back with the Scales page; its row didn't fit the window as well.
                 ("Scroll speed", "How far this app's lists move as you scroll", "chevrons-up-down",
                  Ui.Dropdown(Settings.Get(Settings.AppScrollSpeed, Ui.ScrollSpeedDefault), 140, Ui.ScrollSpeeds, Ui.SetScrollSpeed))), 4));
             var features = Ui.Rows(Ui.SettingsCardHeight(titled: false, 1), 16, null);
@@ -77,45 +73,62 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// The tray icon styles as a segmented control of icons: a paper frame 36 high, 44 per style, the chosen one on
-        /// the accent pill. Each icon is the agent's own drawing at 45 %; a pick is saved and the tray icon follows.
+        /// The tray icon (Vellum Tray icon themes): its colour (Plain, Theme, Accent), then its shape, each a switch bar 36
+        /// high. The icons are the agent's own drawing, in the colour picked (user 2026-12-18). A pick is saved and the tray icon follows.
         /// </summary>
-        private static Border TrayPicker()
+        private static FrameworkElement TrayPicker()
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var buttons = new List<Pressable>();
+            var shapes = new List<(Pressable Button, char Id)>();
+            var colours = new List<(Pressable Button, string Name)>();
+            SwitchBar shapeBar = null!, colourBar = null!;
             void Show()
             {
-                char current = TrayIconStyle.Current;
-                for (int i = 0; i < buttons.Count; i++)
+                char shape = TrayIconStyle.Current;
+                string colour = TrayIconStyle.Colour;
+                foreach (var (b, id) in shapes)
+                    b.Child = Icon(id, colour, 24);
+                shapeBar.Pick(shapes.FindIndex(p => p.Id == shape));
+                colourBar.Pick(colours.FindIndex(p => p.Name == colour));
+                foreach (var (b, name) in colours)
                 {
-                    char id = TrayIconStyle.All[i].Id;
-                    bool on = id == current;
-                    buttons[i].Fill = on ? "accent" : null;
-                    buttons[i].Hover = on ? null : "selection";
-                    // light glyphs on a dark background, as the taskbar draws them
-                    bool darkUnder = on ? Themes.Luminance(Themes.Color("accent")) < 0.5 : Themes.IsDark;
-                    buttons[i].Child = Icon(id, !darkUnder);
+                    bool on = name == colour;
+                    var words = Ui.Text(name, 12, on ? "text" : "dim", semibold: on);
+                    words.VerticalAlignment = VerticalAlignment.Center;
+                    b.Child = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { Icon(shape, name, 16), words },
+                    };
                 }
             }
-            foreach (var (id, name) in TrayIconStyle.All)
+            Pressable Part(string name, string hint, double width, Action pick)
             {
-                var b = new Pressable(name) { Width = 44, Height = 32, CornerRadius = new CornerRadius(6) };
-                ToolTipService.SetToolTip(b, name);
+                var b = new Pressable(name) { Width = width };
+                ToolTipService.SetToolTip(b, hint);
                 b.Pressed += () =>
                 {
-                    TrayIconStyle.Current = id;
+                    pick();
                     Show();
                     TellAgent();
                 };
-                buttons.Add(b);
-                row.Children.Add(b);
+                return b;
             }
+            foreach (string name in TrayIconStyle.Colours)
+                colours.Add((Part(name, name switch
+                {
+                    "Theme" => "On your theme's card colour",
+                    "Accent" => "On your theme's accent colour",
+                    _ => "White, or black on a light taskbar",
+                }, 80, () => TrayIconStyle.Colour = name), name));
+            foreach (var (id, name) in TrayIconStyle.All)
+                shapes.Add((Part(name, name, 38, () => TrayIconStyle.Current = id), id));
+            colourBar = new SwitchBar(colours.Select(c => c.Button).ToArray(), 36);
+            shapeBar = new SwitchBar(shapes.Select(c => c.Button).ToArray(), 36);
             Show();
-            return new Border
+            return new StackPanel
             {
-                Height = 36, Padding = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
-                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
+                Orientation = Orientation.Horizontal, Spacing = 8,
+                Children = { colourBar, shapeBar },
             };
         }
 
@@ -165,15 +178,15 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Native.PostMessage(agent, msg, window, IntPtr.Zero);
         }
 
-        private static Image Icon(char style, bool lightTaskbar)
+        private static Image Icon(char style, string colour, double size)
         {
             const int px = 48;
             var bmp = new WriteableBitmap(px, px);
-            byte[] bgra = TrayIconStyle.Render(style, 45, lightTaskbar, px).ToBgra();
+            byte[] bgra = TrayIconStyle.Render(style, colour, Themes.Current, style == 'W' ? 15 : 45, !Themes.IsDark, px).ToBgra(); // W at 15: its digits
             using (var stream = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsStream(bmp.PixelBuffer))
                 stream.Write(bgra, 0, bgra.Length);
             bmp.Invalidate();
-            return new Image { Source = bmp, Width = 24, Height = 24 };
+            return new Image { Source = bmp, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
         }
 
         /// <summary>
@@ -223,6 +236,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 {
                     Themes.Saved = key;
                     Themes.Apply(key);
+                    TellAgent();   // the tray icon can be in the theme's colours
                     Rethemed?.Invoke();
                 };
                 var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom, Height = 20 };

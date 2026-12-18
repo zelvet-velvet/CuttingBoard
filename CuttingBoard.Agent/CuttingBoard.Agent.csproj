@@ -13,6 +13,8 @@
     <AssemblyTitle>CuttingBoard</AssemblyTitle>
     <Product>CuttingBoard</Product>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Task Manager and Startup apps; the tray icon is drawn (TrayIconStyle). -->
+    <ApplicationIcon>..\AmtPtpControlPanel.WinUI3\Resources\CuttingBoard.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

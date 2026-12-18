@@ -258,7 +258,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 };
                 ToolTipService.SetToolTip(open, "Double-click to edit");
                 r.Children.Add(open);
-                var line = Ui.Columns(8, 36, 10, null, 12, 10, 4, 44, 14, 36, 12);
+                var line = Ui.Columns(12, 36, 10, null, 12, 10, 4, 44, 14, 36, 12);
                 line.Children.Add(Ui.At((FrameworkElement)art, 0, 1));
                 var n = Ui.Text(name, 13);
                 n.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -281,7 +281,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 var r = new Grid { Height = 36, Margin = new Thickness(8, 0, 8, 0) };
                 var t = Ui.Text($"{_removed!.Value.Gesture.Name} removed", 13, "dim");
                 t.TextTrimming = TextTrimming.CharacterEllipsis;
-                t.Margin = new Thickness(54, 0, 90, 0);
+                t.Margin = new Thickness(58, 0, 90, 0);
                 r.Children.Add(t);
                 var b = Ui.Button("Undo", icon: "rotate-ccw");
                 b.Height = 28;
@@ -342,11 +342,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             addRow.Children.Add(add);
             var plus = Lucide.Icon("plus", 16, "dim");
             plus.HorizontalAlignment = HorizontalAlignment.Left;
-            plus.Margin = new Thickness(18, 0, 0, 0);
+            plus.Margin = new Thickness(22, 0, 0, 0);
             plus.IsHitTestVisible = false;
             addRow.Children.Add(plus);
             var words = Ui.Text("Add gesture", 13, "dim");
-            words.Margin = new Thickness(54, 0, 0, 0);
+            words.Margin = new Thickness(58, 0, 0, 0);
             addRow.Children.Add(words);
             g.Children.Add(Ui.At(addRow, 2));
             Put(_listHost, Ui.Card(g));
@@ -809,7 +809,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ShowWindows();
             }
             var b = ActionDropdown(action, detail, $"5 fingers, {name.ToLowerInvariant()}",
-                Settings.GestureActions.Where(a => way != "Tap" || !Settings.IsSlide(a)), nothing: true, 150, Set);
+                Settings.GestureActions.Where(a => way != "Tap" || !Settings.IsSlide(a)), nothing: true, 120, Set);   // "Swipe down" fits beside it
             if (Settings.IsSlide(action))
                 ToolTipService.SetToolTip(b, $"{action}: both ways, the other row follows");
             return b;

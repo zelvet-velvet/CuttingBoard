@@ -18,10 +18,10 @@ namespace AmtPtpControlPanel.WinUI3
 
         public static readonly Dictionary<string, Dictionary<string, string>> All = new()
         {
-            ["graphite"] = T("#131416", "#242527", "#58595B", "#48494B", "#6D6E70", "#E8E9EB", "#9A9EA6", "#F06A62", "#4F70A8", "#FFFFFF", "#3FAE72", "#E0883A", "#353638"),
+            ["oak"] = T("#E2CDB0", "#F6ECDC", "#8A6840", "#AE8C63", "#7A5A38", "#33271E", "#624C38", "#9A2318", "#7B4B22", "#FFFFFF", "#1F5C33", "#7E3F00", "#EAD9BF"),
             ["aluminium"] = T("#E3E6EA", "#F6F7F8", "#A7A8AA", "#BEC0C2", "#818386", "#15181C", "#4E5661", "#B42318", "#1D5FA6", "#FFFFFF", "#12663A", "#984C00", "#DDDEE0"),
-            ["maple"] = T("#16120E", "#28241F", "#5C5751", "#4D4842", "#726D66", "#EFE8DF", "#A69B8F", "#EC7060", "#C98A4B", "#16120E", "#8DB872", "#E0B04F", "#39342F"),
-            ["paper"] = T("#EEEDEA", "#FEFEFD", "#AEAEAD", "#C6C5C4", "#898887", "#1C1B19", "#64615B", "#B3261E", "#2D5B8A", "#FFFFFF", "#23663F", "#8F4507", "#E4E4E3"),
+            ["night"] = T("#1B1518", "#2E2529", "#665A5F", "#504549", "#7E7076", "#F5E9DC", "#B3A29A", "#FF8375", "#EDB57C", "#2A1B10", "#62C67D", "#F0B44C", "#43363B"),
+            ["tomato"] = T("#EEE7DD", "#FBF8F3", "#8F795F", "#B09B83", "#77624C", "#2E2826", "#65574C", "#A3123F", "#B93A2B", "#FFFFFF", "#1F6B38", "#8A4500", "#E9DFD1"),
             ["ink"] = T("#0B0B0C", "#202021", "#545455", "#464647", "#6A6A6A", "#F5F5F5", "#9A9A9C", "#FF6B5E", "#F5F5F5", "#0B0B0C", "#6FCF97", "#F2994A", "#313132"),
         };
 
@@ -48,6 +48,8 @@ namespace AmtPtpControlPanel.WinUI3
             get
             {
                 string s = CuttingBoard.Agent.Settings.Get(CuttingBoard.Agent.Settings.Theme, Default);
+                // names from before 2026-12-18; Graphite's is Ink, the default
+                s = s switch { "maple" => "night", "paper" or "board" => "tomato", "wood" => "oak", _ => s };
                 return All.ContainsKey(s) ? s : Default;
             }
             set => CuttingBoard.Agent.Settings.Set(CuttingBoard.Agent.Settings.Theme, value);

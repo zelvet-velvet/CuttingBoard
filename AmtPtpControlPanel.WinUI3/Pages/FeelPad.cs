@@ -160,7 +160,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 dot.Children.Add(new Ellipse { Fill = Ui.B("accent") });
                 if (_points.Length > 1)
                 {
-                    dot.Children.Add(Ui.Digits((i + 1).ToString(), 10, "onaccent"));   // centred on the digit itself
+                    dot.Children.Add(Ui.Digits((i + 1).ToString(), 10, "onaccent", 16));
                 }
                 Add(dot, px - 8, py - 8);
             }

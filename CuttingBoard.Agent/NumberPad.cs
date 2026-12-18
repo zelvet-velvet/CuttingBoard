@@ -245,10 +245,10 @@ internal static unsafe partial class NumberPad
         {
             string[] c = theme switch
             {
-                "graphite" => new[] { "242527", "6D6E70", "E8E9EB", "9A9EA6", "4F70A8", "FFFFFF", "E0883A" },
+                "oak" or "wood" => new[] { "F6ECDC", "7A5A38", "33271E", "624C38", "7B4B22", "FFFFFF", "7E3F00" },
                 "aluminium" => new[] { "F6F7F8", "818386", "15181C", "4E5661", "1D5FA6", "FFFFFF", "984C00" },
-                "maple" => new[] { "28241F", "726D66", "EFE8DF", "A69B8F", "C98A4B", "16120E", "E0B04F" },
-                "paper" => new[] { "FEFEFD", "898887", "1C1B19", "64615B", "2D5B8A", "FFFFFF", "8F4507" },
+                "night" or "maple" => new[] { "2E2529", "7E7076", "F5E9DC", "B3A29A", "EDB57C", "2A1B10", "F0B44C" },
+                "tomato" or "board" or "paper" => new[] { "FBF8F3", "77624C", "2E2826", "65574C", "B93A2B", "FFFFFF", "8A4500" },
                 _ => new[] { "202021", "6A6A6A", "F5F5F5", "9A9A9C", "F5F5F5", "0B0B0C", "F2994A" },
             };
             (s_tile, s_edge, s_text, s_dim, s_accent, s_onAccent, s_warn) = (Hex(c[0]), Hex(c[1]), Hex(c[2]), Hex(c[3]), Hex(c[4]), Hex(c[5]), Hex(c[6]));

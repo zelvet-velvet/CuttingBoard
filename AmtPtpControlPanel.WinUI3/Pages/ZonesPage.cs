@@ -131,17 +131,14 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             });
             sw.VerticalAlignment = VerticalAlignment.Center;
             snap.Children.Add(sw);
-            snap.Margin = new Thickness(0, 0, 4, 0);
             FrameworkElement side = snap;
             UIElement map = _map;
             if (Game)
                 (map, side) = Live(_profile!);
-            side.Margin = new Thickness(0, 0, 4, 0);    // under the line's end
             bool normal = _profile is null or { Normal: true };
             bool off = normal ? (_profile?.Name ?? "") != Settings.BaseProfile : !_profile!.On;
             var picker = new ProfilePicker(_profile, Open, Now, Makers());
             var (runs, box) = RunsRow(normal, off);
-            runs.Margin = new Thickness(4, 0, 0, 0);
             var says = SaysLine(normal, off, picker);
             picker.Opened = open => says.Opacity = open ? 0 : 1;   // a sliver of it showed above the list
             var left = PadCard(picker, says, Pad(map), runs, side, MoreButton());

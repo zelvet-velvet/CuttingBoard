@@ -14,7 +14,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <ApplicationIcon>Resources\Icon1.ico</ApplicationIcon>
+    <ApplicationIcon>Resources\CuttingBoard.ico</ApplicationIcon>
     <!-- The agent's battery reader is linked in (below) and uses pointers. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -26,7 +26,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="AmtPtpControlPanel.Localization.xml" LogicalName="AmtPtpControlPanel.WinUI3.AmtPtpControlPanel.Localization.xml" />
-    <EmbeddedResource Include="Resources\Icon1.ico" LogicalName="AmtPtpControlPanel.WinUI3.Icon1.ico" />
   </ItemGroup>
 
   <!-- One battery reader for both programs: the agent's, linked in, not copied. -->
@@ -45,6 +44,10 @@
     <Compile Include="..\CuttingBoard.Helper\HelperProtocol.cs" Link="Shared\HelperProtocol.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The window's icon, read from the file (App.xaml.cs); the exe has the same one built in. -->
+    <Content Include="Resources\CuttingBoard.ico" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The same icon in the title bar (ShellWindow.xaml). -->
+    <Content Include="Resources\CuttingBoard.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- Lucide icon font (ISC licence, shipped beside it). -->
     <Content Include="Resources\Fonts\lucide.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Resources\Fonts\LUCIDE-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

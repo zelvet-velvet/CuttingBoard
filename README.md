@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="CuttingBoard logo: a cutting board with a knife and a tomato" width="180">
+</p>
+
 # CuttingBoard
 
 **Magic Trackpad 2 control center for Windows.**
@@ -48,7 +52,7 @@ dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Rel
 dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
 ```
 
-Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's battery as a level, no number (hover for the % and the connection). Right-click it for Start with Windows and the icon style.
+Run `dist\CuttingBoard.Agent.exe` (no admin). Its tray icon shows the trackpad's battery as a level, or as the number in the digit styles (hover for the % and the connection). Right-click it for Start with Windows, the icon style and its colour: plain, or on a tile in your theme's colours.
 
 ### Battery without admin
 

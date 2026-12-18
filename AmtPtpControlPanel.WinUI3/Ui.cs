@@ -82,16 +82,13 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>
-        /// Segmented control: a paper frame with an edge outline, 32 high, 8 px corners, 2 px in from its outer edge (1 border + 1 padding); options 13 px,
-        /// 28 high, every segment as wide as the longest option (measured semibold) plus 10 a side, its word centred, so
-        /// the pill keeps its size as the choice moves (2026-12-11). The chosen one is a solid accent pill (6 px corners, semibold), the others dim. Drawn
-        /// by hand (not buttons), so a pick shows the moment it is pressed: a button keeps its hover colour until the
-        /// pointer leaves.
+        /// Segmented control: a <see cref="SwitchBar"/> of words, 32 high, 13 px, every segment as wide as the longest word
+        /// (measured semibold) plus 14 a side, the word centred, so the ring keeps its size as the choice moves (2026-12-11).
         /// </summary>
-        public static Border Segmented(string[] options, int chosen, Action<int> picked, double width = double.NaN)
+        public static SwitchBar Segmented(string[] options, int chosen, Action<int> picked, double width = double.NaN)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
             var parts = new List<Pressable>();
+            SwitchBar bar = null!;
             double segW = 0;
             foreach (var o in options)
             {
@@ -99,26 +96,25 @@ namespace AmtPtpControlPanel.WinUI3
                 probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
                 segW = Math.Max(segW, probe.DesiredSize.Width);
             }
-            segW = Math.Ceiling(segW) + 20;
-            if (!double.IsNaN(width))   // as wide as asked, the segments sharing it (inside the 1 border and 1 padding)
-                segW = Math.Max(segW, Math.Floor((width - 4) / options.Length));
+            segW = Math.Ceiling(segW) + 28;
+            if (!double.IsNaN(width))   // as wide as asked, the segments sharing it
+                segW = Math.Max(segW - 8, Math.Floor(width / options.Length));   // a narrow one: 10 a side
             void Show(int c)
             {
                 for (int i = 0; i < parts.Count; i++)
                 {
                     bool on = i == c;
-                    var t = Text(options[i], 13, on ? "onaccent" : "dim", semibold: on);
+                    var t = Text(options[i], 13, on ? "text" : "dim", semibold: on);
                     t.HorizontalAlignment = HorizontalAlignment.Center;
                     t.VerticalAlignment = VerticalAlignment.Center;
                     parts[i].Child = t;
-                    parts[i].Fill = on ? "accent" : null;
-                    parts[i].Hover = on ? null : "selection";
                 }
+                bar.Pick(c);
             }
             for (int i = 0; i < options.Length; i++)
             {
                 int index = i;
-                var p = new Pressable(options[i]) { Width = segW, Height = 28, CornerRadius = new CornerRadius(6) };
+                var p = new Pressable(options[i]) { Width = segW };
                 p.Pressed += () =>
                 {
                     if (index == chosen)
@@ -128,18 +124,44 @@ namespace AmtPtpControlPanel.WinUI3
                     picked(index);
                 };
                 parts.Add(p);
-                row.Children.Add(p);
             }
+            bar = new SwitchBar(parts, 32);
             Show(chosen);
-            return new Border
+            return bar;
+        }
+
+        /// <summary><paramref name="v"/> to the nearest whole screen pixel at scale <paramref name="s"/>.</summary>
+        public static double Px(double v, double s) => Math.Floor(v * s + 0.5) / s;
+
+        /// <summary>Lays <paramref name="e"/> out for its monitor's scale: once it's on screen, and when the scale changes.</summary>
+        public static void AtScale(FrameworkElement e, Action<double> lay)
+        {
+            double at = 1;
+            lay(at);
+            XamlRoot? root = null;
+            void Check()
             {
-                Height = 32,
-                Padding = new Thickness(1),   // with the 1 px border: the 28 pill 2 from the frame's outer edge all round, its 6 corners concentric with the 8
-                CornerRadius = new CornerRadius(8),
-                Background = B("paper"),
-                BorderBrush = B("edge"),
-                BorderThickness = new Thickness(1),
-                Child = row,
+                double s = root?.RasterizationScale ?? at;
+                if (s == at)
+                    return;
+                at = s;
+                lay(s);
+            }
+            void Changed(XamlRoot r, XamlRootChangedEventArgs a) => Check();
+            e.Loaded += (_, _) =>
+            {
+                if (root is not null)
+                    root.Changed -= Changed;
+                root = e.XamlRoot;
+                if (root is not null)
+                    root.Changed += Changed;
+                Check();
+            };
+            e.Unloaded += (_, _) =>
+            {
+                if (root is not null)
+                    root.Changed -= Changed;
+                root = null;
             };
         }
 
@@ -191,13 +213,18 @@ namespace AmtPtpControlPanel.WinUI3
                 BorderBrush = B("edge"),
                 BorderThickness = new Thickness(on ? 0 : 1),
             });
-            g.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+            var knob = new Microsoft.UI.Xaml.Shapes.Ellipse
             {
-                Width = 14,
-                Height = 14,
                 Fill = B(on ? "onaccent" : "dim"),
                 HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-                Margin = new Thickness(3, 0, 3, 0),
+            };
+            g.Children.Add(knob);
+            AtScale(g, s =>   // 14, with the same whole pixels round it on every side
+            {
+                g.Width = Px(36, s);
+                g.Height = Px(20, s);
+                knob.Width = knob.Height = Px(20, s) - 2 * Px(3, s);
+                knob.Margin = new Thickness(Px(3, s), 0, Px(3, s), 0);
             });
             return g;
         }
@@ -492,9 +519,10 @@ namespace AmtPtpControlPanel.WinUI3
                 t.Resources["TextControlBorderBrush" + state] = B(state == "Focused" ? "accent" : "edge");
             }
             t.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(1);
-            t.Resources["TextControlSelectionHighlightColor"] = B("selection");
+            string mark = Themes.IsDark ? "selection" : "edge";   // selected text is white: a light theme's pale selection hid it
+            t.Resources["TextControlSelectionHighlightColor"] = B(mark);
             t.Resources["TextOnAccentFillColorSelectedText"] = ((SolidColorBrush)B("text")).Color;
-            t.SelectionHighlightColor = (SolidColorBrush)B("selection");
+            t.SelectionHighlightColor = (SolidColorBrush)B(mark);
             t.PlaceholderForeground = B("dim");
             // WinUI puts the hint at the top of its room, above where typed text sits: centred like every other text; and
             // right at the cursor, which touched its first letter (user 2026-12-16): 2 clear of it
@@ -551,6 +579,10 @@ namespace AmtPtpControlPanel.WinUI3
             t.GotFocus += (_, _) => t.SelectAll();
             return t;
         }
+
+        /// <summary>The colour of drawn fingers and strokes: white on the dark themes, the accent on the light ones, where
+        /// the text colour made black dots (user 2026-12-18).</summary>
+        public static string Finger => Themes.IsDark ? "text" : "accent";
 
         /// <summary>
         /// A number you can edit (design rule: every editable number looks like this, as the Click page's Fine-tune
@@ -621,36 +653,34 @@ namespace AmtPtpControlPanel.WinUI3
         }
 
         /// <summary>
-        /// A number on an accent pill (Vellum zone badge): 11 bold, 20 high, a circle for one digit. The pill is a shape, not
-        /// a Border's rounded corners, which WinUI draws with a rough edge at this size (user 2026-12-15); the digits are
-        /// centred on their own ink (Tight line bounds) with tabular widths, so a 1 doesn't sit left.
+        /// A number on an accent circle (Vellum zone badge): 11 bold, 20 wide. The circle is a shape, not a Border's rounded
+        /// corners, which WinUI draws with a rough edge at this size (user 2026-12-15).
         /// </summary>
         public static FrameworkElement Badge(string n)
         {
-            var g = new Grid { MinWidth = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            var g = new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
             g.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { RadiusX = 10, RadiusY = 10, Fill = B("accent") });
-            var t = Digits(n, 11, "onaccent");
-            t.Margin = new Thickness(6, 0, 6, 0);
-            g.Children.Add(t);
+            g.Children.Add(Digits(n, 11, "onaccent", 20));
             return g;
         }
 
         /// <summary>
-        /// Digits to centre in a circle or pill: the text's box trimmed to the digits' own height, cap height to baseline
-        /// (TextLineBounds.Tight, as CSS's text-box: trim-both cap alphabetic), then centred both ways; tabular widths, so a 1
-        /// isn't narrower and off to one side. A plain TextBlock centres its whole line, with the room above for accents and
-        /// below for descenders, and digits sit low (user 2026-12-15).
+        /// Digits for the middle of a circle <paramref name="box"/> wide (the element is as big as the circle): the digits' own
+        /// outline, its ink centred exactly (DigitShape). As text, they sat up to a pixel off (user 2026-12-15 and 18).
         /// </summary>
-        public static TextBlock Digits(string n, double size, string color)
+        public static FrameworkElement Digits(string n, double size, string color, double box)
         {
-            var t = new TextBlock
+            if (DigitShape.Centred(n, size, box) is { } shape)
+                return new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Data = shape, Fill = B(color), Width = box, Height = box, IsHitTestVisible = false,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                };
+            return new TextBlock   // no outline to be had: text, its box trimmed to the digits' height
             {
-                Text = n, FontSize = size, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B(color),
-                FontFamily = F("CbUiFont"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                TextLineBounds = TextLineBounds.Tight, TextAlignment = TextAlignment.Center,
+                Text = n, FontSize = size, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = B(color), FontFamily = F("CbUiFont"),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextLineBounds = TextLineBounds.Tight,
             };
-            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(t, FontNumeralAlignment.Tabular);
-            return t;
         }
 
         /// <summary>A check drawn as a line, centred on what is seen of it (the font's sits off its middle in a circle, user 2026-12-16).</summary>
@@ -959,6 +989,104 @@ namespace AmtPtpControlPanel.WinUI3
         {
             string? token = _over && _hover is not null ? _hover : _fill;
             Background = token is null ? new SolidColorBrush(Colors.Transparent) : Ui.B(token);
+        }
+    }
+
+    /// <summary>
+    /// Every switch bar (Vellum Switch bars C, user 2026-12-18): its parts side by side in a thin outline, 8 px corners, a
+    /// short divider between two that aren't picked. The pick is on the selection colour with a 2 px accent ring as high as
+    /// the bar, over the outline: there is no gap between them to come out uneven at 125 %. Every size is a whole number of
+    /// screen pixels. Only the pick has a ring: a see-through one on every part gave Corners many more frames to draw, the
+    /// likely cause of a crash as the Settings page opened.
+    /// </summary>
+    internal sealed class SwitchBar : Grid
+    {
+        private readonly IReadOnlyList<Pressable> _parts;
+        private readonly double[] _widths;
+        private readonly Border[] _dividers;
+        private readonly Border _ring = new()
+        {
+            CornerRadius = new CornerRadius(8), BorderBrush = Ui.B("accent"), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false,
+        };
+        private readonly StackPanel _row = new() { Orientation = Orientation.Horizontal };
+        private FrameworkElement? _seam;
+        private double _seamWidth;
+        private int _pick = -1;
+
+        public SwitchBar(IReadOnlyList<Pressable> parts, double height)
+        {
+            _parts = parts;
+            _widths = parts.Select(p => p.Width).ToArray();
+            foreach (Pressable p in parts)
+            {
+                p.CornerRadius = new CornerRadius(8);
+                _row.Children.Add(p);
+            }
+            Children.Add(_row);
+            Children.Add(new Border { CornerRadius = new CornerRadius(8), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), IsHitTestVisible = false });
+            _dividers = parts.Skip(1).Select(_ => new Border
+            {
+                Width = 1, Height = height / 2, Background = Ui.B("divider"), IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            }).ToArray();
+            foreach (Border d in _dividers)
+                Children.Add(d);
+            Children.Add(_ring);
+            Ui.AtScale(this, s =>
+            {
+                Height = Ui.Px(height, s);
+                for (int i = 0; i < parts.Count; i++)
+                    parts[i].Width = Ui.Px(_widths[i], s);
+                if (_seam is not null)
+                    _seam.Width = Ui.Px(_seamWidth, s);
+                Width = parts.Sum(p => p.Width) + (_seam?.Width ?? 0);
+                _ring.BorderThickness = new Thickness(Ui.Px(2, s));
+                Place();
+            });
+        }
+
+        /// <summary>Puts something between the first two parts (the Click page's link), in place of their divider.</summary>
+        public void Seam(FrameworkElement between, double width)
+        {
+            (_seam, _seamWidth) = (between, width);
+            between.Width = width;
+            _row.Children.Insert(1, between);
+            Width += width;
+            Place();
+        }
+
+        /// <summary>Shows part <paramref name="i"/> as the picked one (-1: none).</summary>
+        public void Pick(int i)
+        {
+            _pick = i;
+            for (int k = 0; k < _parts.Count; k++)
+            {
+                _parts[k].Fill = k == i ? "selection" : null;
+                _parts[k].Hover = k == i ? null : "selection";
+            }
+            Place();
+        }
+
+        private void Place()
+        {
+            double x = 0;
+            for (int k = 0; k < _parts.Count; k++)
+            {
+                if (k == 1 && _seam is not null)
+                    x += _seam.Width;
+                if (k > 0)
+                {
+                    _dividers[k - 1].Margin = new Thickness(x, 0, 0, 0);
+                    _dividers[k - 1].Visibility = k == _pick || k - 1 == _pick || (k == 1 && _seam is not null) ? Visibility.Collapsed : Visibility.Visible;
+                }
+                if (k == _pick)
+                {
+                    _ring.Margin = new Thickness(x, 0, 0, 0);
+                    _ring.Width = _parts[k].Width;
+                }
+                x += _parts[k].Width;
+            }
+            _ring.Visibility = _pick >= 0 && _pick < _parts.Count ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }

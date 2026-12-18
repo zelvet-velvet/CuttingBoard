@@ -72,7 +72,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ("Invert movement", null, "arrow-left-right", Ui.Switch(c.Invert, on => DriverSettings.Change(p => p with { Invert = on }))),
                 ("Windows touchpad settings", "Speed, tap to click, scrolling, 3- and 4-finger gestures", "monitor-cog", win));
 
-            var page = Ui.Rows(68 + 2 * 56 + 4, 16, Ui.SettingsCardHeight(true, 5), null);
+            var page = Ui.Rows(68 + 2 * 56 + 4 + 6, 16, Ui.SettingsCardHeight(true, 5) + 6, null);   // + 6 each: down to the page's bottom margin
             page.Children.Add(Ui.Card(lift));
             page.Children.Add(Ui.At(filter, 2));
             Body.Children.Add(page);

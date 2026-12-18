@@ -56,7 +56,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// <summary>
         /// A card with the trackpad (Vellum zn-map, np-preview, as the Overview): head 68, the pad 20 from the sides
         /// and 16 above the divider, then a 65 high strip with <paramref name="left"/> and <paramref name="right"/>,
-        /// 16 from the edges (null strip: the pad goes down to 20 from the bottom).
+        /// 20 from the sides and 16 from the bottom (null strip: the pad goes down to 20 from the bottom).
         /// </summary>
         public static Border PadCard(string title, string sub, UIElement pad, FrameworkElement? left, FrameworkElement? right,
                                      FrameworkElement? headRight = null, bool divider = true, bool warn = false)
@@ -131,9 +131,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     e.VerticalAlignment = VerticalAlignment.Center;
                     var box = new Grid { Height = 32, HorizontalAlignment = h, VerticalAlignment = VerticalAlignment.Bottom };
                     box.Children.Add(e);
-                    // with the divider 16 from the edges (as the Overview); without, 20 (Vellum rc-takes, rc-again)
-                    double m = divider ? 16 : 20;
-                    box.Margin = new Thickness(h == HorizontalAlignment.Left ? m : 0, 0, h == HorizontalAlignment.Right ? m : 0, m);
+                    // 20 from the sides, under the divider's ends and the title
+                    box.Margin = new Thickness(h == HorizontalAlignment.Left ? 20 : 0, 0, h == HorizontalAlignment.Right ? 20 : 0, divider ? 16 : 20);
                     g.Children.Add(Ui.At(box, 2));
                 }
             }

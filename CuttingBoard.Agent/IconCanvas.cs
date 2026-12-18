@@ -74,6 +74,19 @@ internal sealed unsafe class IconCanvas
             return d - sw / 2;
         });
 
+    // ------------------------------------------------------------------ whole pixels
+
+    /// <summary>The icon's size in pixels.</summary>
+    public int Size => _size;
+
+    /// <summary>A block of whole pixels, not anti-aliased: the digits' pixel font, which must stay crisp.</summary>
+    public void FillPixels(int x, int y, int w, int h, uint rgb, float opacity = 1)
+    {
+        for (int py = Math.Max(0, y); py < Math.Min(_size, y + h); py++)
+            for (int px = Math.Max(0, x); px < Math.Min(_size, x + w); px++)
+                Blend(px, py, rgb, opacity);
+    }
+
     // ------------------------------------------------------------------ output
 
     /// <summary>The canvas as an HICON with real transparency (straight alpha). The caller destroys it.</summary>

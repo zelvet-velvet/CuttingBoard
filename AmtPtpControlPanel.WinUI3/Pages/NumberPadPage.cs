@@ -51,9 +51,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalAlignment = VerticalAlignment.Center,
         };
         private readonly Button _clear = Ui.Button("Clear", width: 80);
-        private readonly StackPanel _steps = new()
+        // the first step at the line's left end, the second under the pad's middle, the third at the line's right end
+        private readonly Grid _steps = new()
         {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+            ColumnDefinitions = { new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto }, new() { Width = new(1, GridUnitType.Star) } },
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),   // the tooltip shows between the words too
         };
         private TextBlock? _sub;
@@ -69,7 +70,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _typedRow.Children.Add(_typedView);
             _typed.SizeChanged += (_, _) => _typedView.ChangeView(_typedView.ScrollableWidth, null, null, true);
             _clear.Click += (_, _) => _typed.Text = "";
-            // one strip under the divider: the steps centred while it's off, Typed and Clear while it's on
+            // one strip under the divider: the steps across it while it's off, Typed and Clear while it's on
             var foot = new Grid();
             _typedRow.HorizontalAlignment = HorizontalAlignment.Left;
             _clear.HorizontalAlignment = HorizontalAlignment.Right;
@@ -82,7 +83,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             if (((Grid)left.Child).Children.OfType<Grid>().FirstOrDefault(b => b.Children.Contains(foot)) is Grid box)
             {
                 box.HorizontalAlignment = HorizontalAlignment.Stretch;
-                box.Margin = new Thickness(16, 0, 16, 16);
+                box.Margin = new Thickness(20, 0, 20, 16);
             }
             _sub = ((Grid)left.Child).Children.OfType<TextBlock>().First(t => t.Text == " ");
 
@@ -237,22 +238,28 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             _steps.Children.Clear();
             for (int i = 0; i < steps.Length; i++)
             {
-                if (i > 0)
-                {
-                    var arrow = Lucide.Icon("chevron-right", 14, "dim");
-                    arrow.Margin = new Thickness(12, 0, 12, 0);
-                    arrow.VerticalAlignment = VerticalAlignment.Center;
-                    _steps.Children.Add(arrow);
-                }
                 var badge = Ui.Badge((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                badge.Width = 20;
                 var words = Ui.Text(steps[i], 12);
                 words.Margin = new Thickness(8, 0, 0, 0);
                 words.VerticalAlignment = VerticalAlignment.Center;
                 var step = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 step.Children.Add(badge);
                 step.Children.Add(words);
-                _steps.Children.Add(step);
+                if (i == 1)
+                {
+                    _steps.Children.Add(Ui.At(step, 0, 1));
+                    continue;
+                }
+                // an outer step and its arrow, the arrow in the middle of the gap to the second step
+                var side = new Grid();
+                for (int c = 0; c < 2; c++)
+                    side.ColumnDefinitions.Add(new ColumnDefinition { Width = (c == 0) == (i == 0) ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
+                var arrow = Lucide.Icon("chevron-right", 14, "dim");
+                arrow.Margin = new Thickness(8, 0, 8, 0);
+                (arrow.HorizontalAlignment, arrow.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+                side.Children.Add(Ui.At(step, 0, i == 0 ? 0 : 1));
+                side.Children.Add(Ui.At(arrow, 0, i == 0 ? 1 : 0));
+                _steps.Children.Add(Ui.At(side, 0, i));
             }
         }
 
@@ -456,7 +463,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 ShowState();
         }
 
-        private readonly Border _edge = new() { Background = Ui.B("text") };   // the top edge in white (the text colour), user 2026-12-13
+        // the top edge: white on the dark themes (user 2026-12-13); on the light ones their outline colour, not black (user 2026-12-18)
+        private readonly Border _edge = new() { Background = Ui.B(Themes.IsDark ? "text" : "edge") };
 
         private readonly Canvas _keyRoom = new() { Width = PadW, Height = PadH };
 
@@ -469,23 +477,19 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         /// </summary>
         private FrameworkElement TurnBar()
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            SwitchBar bar = null!;
             var parts = new List<Pressable>();
             int chosen = Math.Max(0, Array.IndexOf(Settings.NumberPadTurns, Settings.NumberPadTurnNow));
             void Show()
             {
                 for (int i = 0; i < parts.Count; i++)
-                {
-                    bool on = i == chosen;
-                    parts[i].Child = Mini(i, on ? "onaccent" : "dim", row.XamlRoot?.RasterizationScale ?? 1);
-                    parts[i].Fill = on ? "accent" : null;
-                    parts[i].Hover = on ? null : "selection";
-                }
+                    parts[i].Child = Mini(i, i == chosen ? "text" : "dim", bar.XamlRoot?.RasterizationScale ?? 1);
+                bar.Pick(chosen);
             }
             for (int i = 0; i < 3; i++)
             {
                 int index = i;
-                var p = new Pressable(TurnHints[i]) { Width = 40, Height = 28, CornerRadius = new CornerRadius(6) };
+                var p = new Pressable(TurnHints[i]) { Width = 44 };
                 ToolTipService.SetToolTip(p, TurnHints[i]);
                 p.Pressed += () =>
                 {
@@ -498,15 +502,11 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     ShowTurn();
                 };
                 parts.Add(p);
-                row.Children.Add(p);
             }
+            bar = new SwitchBar(parts, 32);
             Show();
-            row.Loaded += (_, _) => Show();   // the monitor's scale is known once it's on screen
-            return new Border
-            {
-                Height = 32, Padding = new Thickness(1), CornerRadius = new CornerRadius(8), Background = Ui.B("paper"),
-                BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), Child = row,
-            };
+            bar.Loaded += (_, _) => Show();   // the monitor's scale is known once it's on screen
+            return bar;
         }
 
         /// <summary>
@@ -724,7 +724,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             return Ui.Card(g);
         }
 
-        private const double EndFieldW = 22;   // the hold's length field, under the lanes' right edge
+        private const double EndFieldW = 32;   // the hold's length field, under the lanes' right edge
 
         private static void Place(FrameworkElement e, double x, double y)
         {

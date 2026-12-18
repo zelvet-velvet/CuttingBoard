@@ -105,7 +105,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             Grid.SetRow(_live, 1);
             g.Children.Add(_live);
 
-            var divider = Ui.Divider(new Thickness(20, 0, 0, 0));
+            var divider = Ui.Divider(new Thickness(20, 0, 20, 0));   // as the other pad cards
             Grid.SetRow(divider, 2);
             g.Children.Add(divider);
 

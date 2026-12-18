@@ -43,7 +43,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         private bool _on;
         private string? _warning;              // what was wrong with the last go
         private string _find = "";
-        private List<AppEntry> _all = new(), _open = new();
+        private List<AppEntry> _all = new(), _open = new(), _suggested = new();
         private bool _loaded;                  // the apps are read
         private Grid? _results;
         private TextBlock? _previewName;
@@ -528,6 +528,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
             {
                 _all = await AppList.All();
                 _open = await Task.Run(() => AppList.OpenNow(_all));
+                _suggested = AppList.Suggested(_all);
             }
             catch
             {
@@ -675,7 +676,8 @@ namespace AmtPtpControlPanel.WinUI3.Pages
         }
 
         /// <summary>
-        /// The apps to pick at once: those other gestures open, then those open now, then Calculator. Picking one leaves it
+        /// The apps to pick at once: those other gestures open, then those open now, then the suggested ones (Calculator,
+        /// the browsers, ...), so the card is never half empty (user 2026-12-18). Picking one leaves it
         /// where it is (user 2026-12-17: it jumped to the top); one picked from Another app takes the first place.
         /// </summary>
         private List<AppTarget> Near()
@@ -690,8 +692,10 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                 Add(AppTarget.Parse(g.Shortcut));
             foreach (AppEntry a in _open)
                 Add(a.Target(Front));
+            foreach (AppEntry a in _suggested)
+                Add(a.Target(Front));
             if (_loaded)
-                Add(AppTarget.Calculator);
+                Add(AppTarget.Calculator);   // the suggested list couldn't be read
             if (_action == "Open app" && AppTarget.Parse(_detail) is AppTarget picked)
             {
                 int at = near.FindIndex(n => Same(n, picked));

@@ -5,8 +5,8 @@
   <a href="#-功能"><img src="docs/art/zh-layout-grid.svg" height="40" alt="功能"></a>
   <a href="#-安裝"><img src="docs/art/zh-download.svg" height="40" alt="安裝"></a>
   <a href="#-快速開始"><img src="docs/art/zh-play.svg" height="40" alt="開始"></a>
-  <a href="#-建置"><img src="docs/art/zh-hammer.svg" height="40" alt="建置"></a>
   <a href="#-常見問題"><img src="docs/art/zh-circle-help.svg" height="40" alt="問答"></a>
+  <a href="#-從原始碼建置"><img src="docs/art/zh-hammer.svg" height="40" alt="建置"></a>
 </p>
 <p align="center">
   <a href="README.md"><img src="docs/art/zh-lang.svg" height="28" alt="English"></a>
@@ -90,43 +90,13 @@ CuttingBoard 執行於 Vito Plantamura 的 [MagicTrackpad2ForWindows](https://gi
 ## <img src="docs/art/icons/download.svg" width="20" height="20" alt=""> 安裝
 
 1. 從[發布頁面](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases)安裝 **MagicTrackpad2ForWindows 驅動程式**。適用 Windows 11；Windows 10 請參考[驅動程式的替代做法](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10)
-2. CuttingBoard 尚未發布版本：請[自行建置](#-建置)至同一個資料夾
+2. 從 [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) 下載 CuttingBoard，解壓縮到一個獨立的資料夾（首次發布後提供）
 
 ## <img src="docs/art/icons/play.svg" width="20" height="20" alt=""> 快速開始
 
 1. 執行 `CuttingBoard.Agent.exe`（不需系統管理員）。電量會出現在通知區域；Windows 11 一開始可能把新圖示收在 **^** 之下，請拖曳到工作列上
 2. 點一下圖示開啟面板，再點 **Open CuttingBoard**
 3. 在 **Click** 頁選擇手感並按 **Apply**。第一次套用會詢問一次系統管理員權限，之後不再詢問
-
-## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> 建置
-
-Visual Studio 2022 或更新版本，含 .NET 桌面開發與 **使用 C++ 的桌面開發** 工作負載（NativeAOT 以 C++ 工具連結），以及 .NET 10 SDK。Windows App SDK 由 NuGet 還原。
-
-三者請發布至同一個資料夾：agent 從自己的資料夾開啟設定 app，設定 app 則在自己旁邊尋找系統管理員輔助程式。
-
-```
-dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
-dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist -p:DebugType=none
-dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
-```
-
-| 資料夾 | 內容 |
-| :--- | :--- |
-| `CuttingBoard.Agent/` | 背景 agent（C#、NativeAOT，無 UI 框架）：通知區域、面板、手勢、區域、數字鍵盤 |
-| `AmtPtpControlPanel.WinUI3/` | 設定 app（WinUI 3、.NET 8），需要時開啟，關閉即結束 |
-| `CuttingBoard.Helper/` | 套用驅動程式設定：詢問一次系統管理員後，透過排程工作執行，不再詢問 |
-| `CuttingBoard.Probe/` | 輸入相關問題的測試程式（壓力、延後點擊、背景輸入）。不隨附發布 |
-| `tools/` | 來自上游的測試腳本 |
-
-<details>
-<summary><b>輸入探測程式</b>（測試用）</summary>
-
-```
-dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
-```
-
-`dist\probe\CuttingBoard.Probe.exe`（不需系統管理員）顯示手指壓力與每次點擊的峰值，可延後每次左鍵點擊以判斷重壓，在其他 app 位於前景時計算觸控影格數，並測試第一個與最後一個虛擬桌面之間的切換。記錄寫入 `%LOCALAPPDATA%\CuttingBoard\probe`。延後點擊使用低階滑鼠掛鉤：勾選後才開啟，關閉視窗即停止。
-</details>
 
 ## <img src="docs/art/icons/circle-help.svg" width="20" height="20" alt=""> 常見問題
 
@@ -164,6 +134,38 @@ tools\setoption.bat AllowNonAdminAccess 1
 <summary><b>會占用多少資源？</b></summary>
 
 agent 是一個原生程式，約 14 MB，未觸碰觸控板時 CPU 約 0%。設定 app 只在其視窗開啟時執行。
+</details>
+
+## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> 從原始碼建置
+
+給想參與開發的人：只想使用 CuttingBoard，請直接[安裝](#-安裝)發布版本。
+
+Visual Studio 2022 或更新版本，含 .NET 桌面開發與 **使用 C++ 的桌面開發** 工作負載（NativeAOT 以 C++ 工具連結），以及 .NET 10 SDK。Windows App SDK 由 NuGet 還原。
+
+三者請發布至同一個資料夾：agent 從自己的資料夾開啟設定 app，設定 app 則在自己旁邊尋找系統管理員輔助程式。
+
+```
+dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
+dotnet publish AmtPtpControlPanel.WinUI3/AmtPtpControlPanel.WinUI3.csproj -c Release -p:PublishProfile=win-x64 -o dist -p:DebugType=none
+dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-x64 -o dist -p:DebugType=none
+```
+
+| 資料夾 | 內容 |
+| :--- | :--- |
+| `CuttingBoard.Agent/` | 背景 agent（C#、NativeAOT，無 UI 框架）：通知區域、面板、手勢、區域、數字鍵盤 |
+| `AmtPtpControlPanel.WinUI3/` | 設定 app（WinUI 3、.NET 8），需要時開啟，關閉即結束 |
+| `CuttingBoard.Helper/` | 套用驅動程式設定：詢問一次系統管理員後，透過排程工作執行，不再詢問 |
+| `CuttingBoard.Probe/` | 輸入相關問題的測試程式（壓力、延後點擊、背景輸入）。不隨附發布 |
+| `tools/` | 來自上游的測試腳本 |
+
+<details>
+<summary><b>輸入探測程式</b>（測試用）</summary>
+
+```
+dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
+```
+
+`dist\probe\CuttingBoard.Probe.exe`（不需系統管理員）顯示手指壓力與每次點擊的峰值，可延後每次左鍵點擊以判斷重壓，在其他 app 位於前景時計算觸控影格數，並測試第一個與最後一個虛擬桌面之間的切換。記錄寫入 `%LOCALAPPDATA%\CuttingBoard\probe`。延後點擊使用低階滑鼠掛鉤：勾選後才開啟，關閉視窗即停止。
 </details>
 
 ## 致謝

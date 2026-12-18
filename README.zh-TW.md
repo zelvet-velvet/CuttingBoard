@@ -1,15 +1,19 @@
+<p align="center"><img src="docs/art/banner-zh.png" width="100%" alt="CuttingBoard：把觸控板切成手勢、區域與數字鍵盤"></p>
+
 <p align="center">
-  <img src="docs/logo.svg" alt="CuttingBoard 標誌：一塊砧板，上面有刀與番茄" width="180">
+  <a href="#-為何選擇-cuttingboard"><img src="docs/art/zh-star.svg" height="40" alt="選我！"></a>
+  <a href="#-功能"><img src="docs/art/zh-layout-grid.svg" height="40" alt="功能"></a>
+  <a href="#-安裝"><img src="docs/art/zh-download.svg" height="40" alt="安裝"></a>
+  <a href="#-快速開始"><img src="docs/art/zh-play.svg" height="40" alt="開始"></a>
+  <a href="#-建置"><img src="docs/art/zh-hammer.svg" height="40" alt="建置"></a>
+  <a href="#-常見問題"><img src="docs/art/zh-circle-help.svg" height="40" alt="問答"></a>
 </p>
-
-<h1 align="center">CuttingBoard</h1>
-
-<p align="center"><b>Windows 上的 Magic Trackpad 2 控制中心。</b><br><i>把觸控板切成手勢、區域與數字鍵盤。</i></p>
-
-<!-- nav -->
-<table><tr><td width="16.67%"><a href="#-為何不用驅動程式附的面板"><img src="docs/nav/zh-star.svg" align="middle" alt="選我！"></a></td><td width="16.67%"><a href="#-功能"><img src="docs/nav/zh-blocks.svg" align="middle" alt="功能"></a></td><td width="16.67%"><a href="#-安裝"><img src="docs/nav/zh-download.svg" align="middle" alt="安裝"></a></td><td width="16.67%"><a href="#-快速開始"><img src="docs/nav/zh-play.svg" align="middle" alt="開始"></a></td><td width="16.67%"><a href="#-建置"><img src="docs/nav/zh-braces.svg" align="middle" alt="建置"></a></td><td width="16.67%"><a href="#-常見問題"><img src="docs/nav/zh-question.svg" align="middle" alt="問答"></a></td></tr></table>
-<table><tr><td width="25.00%"><a href="README.md"><img src="docs/nav/zh-lang.svg" align="middle" alt="English"></a></td><td width="25.00%"><img src="docs/nav/zh-windows.svg" align="middle" alt="Windows 11"></td><td width="25.00%"><a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases"><img src="docs/nav/zh-driver.svg" align="middle" alt="需安裝 MagicTrackpad2ForWindows 驅動程式"></a></td><td width="25.00%"><a href="LICENSE"><img src="docs/nav/zh-license.svg" align="middle" alt="GPLv2 授權"></a></td></tr></table>
-<!-- /nav -->
+<p align="center">
+  <a href="README.md"><img src="docs/art/zh-lang.svg" height="28" alt="English"></a>
+  <img src="docs/art/zh-windows.svg" height="28" alt="Windows 11">
+  <a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases"><img src="docs/art/zh-driver.svg" height="28" alt="需安裝 MagicTrackpad2ForWindows 驅動程式"></a>
+  <a href="LICENSE"><img src="docs/art/zh-license.svg" height="28" alt="GPLv2 授權"></a>
+</p>
 
 CuttingBoard 執行於 Vito Plantamura 的 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 驅動程式之上。該驅動程式經 Microsoft 簽署，支援以 USB（Lightning 與 USB-C）及藍牙連線的 Magic Trackpad 2。CuttingBoard 提供說明每個選項的設定 app，以及使用觸控板的新方式，不修改驅動程式。
 
@@ -17,25 +21,31 @@ CuttingBoard 執行於 Vito Plantamura 的 [MagicTrackpad2ForWindows](https://gi
 - **一塊觸控板多種用途**：重壓後畫出自己錄製的手勢，角落與邊緣變成按鈕，整塊觸控板變成數字鍵盤
 - **隨手可及**：電量顯示於通知區域，點一下即開啟列出各功能的面板
 
-<p align="center"><img src="docs/flyout.png" width="340" alt="通知區域面板：Magic Trackpad 2 以藍牙連線，電量 82%，一分鐘前更新；四個開啟中的功能磚：Number pad（按住角落）、Firm press（開始手勢）、Loop desktops（最後一個到第一個）、Zones（3 個區域）；最下方為 Open CuttingBoard"><br><sub>點一下通知區域圖示：電量、以功能磚呈現的各功能，以及開啟 app 的入口</sub></p>
+<p align="center"><img src="docs/art/zh-overview.png" width="100%" alt="觸控板一目了然：即時顯示每根手指，各功能一鍵開關。"></p>
 
-## <img src="docs/icons/h/star.svg" width="18" height="19" alt=""> 為何不用驅動程式附的面板
+## <img src="docs/art/icons/star.svg" width="20" height="20" alt=""> 為何選擇 CuttingBoard
 
-**驅動程式讓觸控板能用；CuttingBoard 讓觸控板合你的手。** 驅動程式附有一個設定其選項的控制面板。CuttingBoard 由該面板出發，並做得更多：
+在 Windows 上使用 Magic Trackpad 的另一個選擇是 [Magic Utilities](https://magicutilities.net/magic-trackpad/features)，一套自帶驅動程式的付費軟體。哪一個適合你：
 
-| | 驅動程式附的面板 | CuttingBoard |
+| | CuttingBoard | Magic Utilities |
 | :--- | :--- | :--- |
-| **點擊** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 一個強度滑桿 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **輕、中、重或自訂，可選靜音；調整時即可感受** |
-| **電量** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 在其視窗內，需按更新 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **顯示於通知區域，電量低時變色；數秒內顯示「Not connected」** |
-| **系統管理員提示** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 每次開啟：以系統管理員執行 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **只在第一次套用時一次** |
-| **手勢** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 僅 Windows 內建 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **重壓後畫出手勢、五指滑動、桌面循環** |
-| **區域** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 無 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **觸控板的部分區域各有動作，可依 app 設定** |
-| **數字鍵盤** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 無 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **整塊觸控板當作數字鍵盤，每個按鍵皆有觸感回饋** |
-| **背景執行** | <img src="docs/icons/h/cross.svg" width="9" height="13" alt=""> 無 | <img src="docs/icons/h/check.svg" width="12" height="13" alt=""> **一個小型原生程式，約 14 MB，閒置時 CPU 約 0%** |
+| **價格** | **免費且開放原始碼**（GPLv2） | 依裝置付費授權，1、2 或 5 年，可試用 28 天 |
+| **手勢** | **自己畫的形狀**、五指滑動、桌面循環 | 固定的一組手勢，部分可設定 |
+| **區域** | **觸控板上任何位置**，輕點或按下 | 底部最多 3 個按鈕區 |
+| **點擊手感** | **強度、清脆度與厚實度**，或靜音 | 點擊壓力，或靜音 |
+| **依 app 的設定檔** | **有** | 未列出 |
+| **數字鍵盤** | **有** | 未列出 |
+| **電量** | 顯示於通知區域，有低電量提醒 | 電量顯示，可自訂提醒 |
+| **安裝** | 先裝驅動程式，再裝 CuttingBoard（尚未發布，需自行建置） | **一個安裝程式** |
+| **裝置** | Magic Trackpad 2，Lightning 與 USB-C | **所有 Magic Trackpad、Magic Mouse 與 Magic Keyboard** |
 
-## <img src="docs/icons/h/blocks.svg" width="18" height="19" alt=""> 功能
+<sub>Magic Utilities 的內容依其網站於 2026 年 12 月 18 日的說明；「未列出」表示我們在該網站上未找到相關說明。</sub>
+
+## <img src="docs/art/icons/layout-grid.svg" width="20" height="20" alt=""> 功能
 
 ### 通知區域
+
+<p align="center"><img src="docs/art/zh-flyout.png" width="100%" alt="點一下，全都有：電量與功能就在通知區域。"></p>
 
 - **電量**：以電量條或數字顯示，使用你的主題顏色；滑鼠移上可看百分比與連線方式
 - **面板**：點一下顯示電量，各功能以功能磚呈現；點功能磚即可開關，或點 **Open CuttingBoard**
@@ -43,42 +53,52 @@ CuttingBoard 執行於 Vito Plantamura 的 [MagicTrackpad2ForWindows](https://gi
 
 ### 點擊與游標
 
+<p align="center"><img src="docs/art/zh-click.png" width="100%" alt="點擊手感隨你調：由輕到重、清脆或安靜，也可以靜音。"></p>
+
 - **點擊手感**：輕、中、重，或在觸感板上自訂（橫向為 Snap，縱向為 Intensity，旁邊為 Thump），亦可靜音
 - **游標**：手指抬起時停住游標、忽略懸空的手指、防誤觸、點擊時固定游標。頁面會量測你抬起手指的方式，方便依你的手設定
 - **即時檢視**：觸控板上每根手指的位置、大小與壓力，即時繪出
 
 ### 手勢
 
+<p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：同一個形狀畫三次，再指定動作。"></p>
+
 - **重壓後畫出手勢**：比點擊更用力地按下，再畫出錄製好的形狀以執行動作：開啟 app、按下按鍵、變更設定
-- **五指滑動**：調整音量、亮度等，每一段皆有觸感回饋
+- **五指滑動**：調整音量、亮度或播放進度，每一段皆有觸感回饋
 - **桌面循環**：Windows 的四指滑動可從最後一個桌面回到第一個
 
 ### 區域與設定檔
+
+<p align="center"><img src="docs/art/zh-zones.png" width="100%" alt="每個角落都是按鈕：區域想畫哪就畫哪，還能依 app 設定。"></p>
 
 - **區域**：角落、邊緣或任意矩形，各有輕點或按下的動作，可貼齊邊緣
 - **設定檔**：依 app 設定區域；另選一個設定檔用於其他所有地方。遊戲設定檔預設關閉，且不會自行送出點擊或游標移動
 
 ### 數字鍵盤
 
+<p align="center"><img src="docs/art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入，再按住即關閉。"></p>
+
 - **整塊觸控板當作數字鍵盤**：按住角落開啟（或選擇其他方式），以點擊或輕觸輸入，按住 Enter 關閉
 - **有觸感也看得見**：每個按鍵一下觸感回饋，Num Lock 以小型提示顯示
 
 ### 觸感回饋
 
-- **感受什麼、何時感受**：每個時刻（手勢執行、滑動每一段、按鍵輸入）各有觸感樣式，可選 Single、Double、Rising、Heartbeat 或自訂
+- **感受什麼、何時感受**：每個時刻（手勢執行、滑動每一段、按鍵輸入）各有觸感樣式，內建 12 種，也可自訂
 
-## <img src="docs/icons/h/download.svg" width="18" height="19" alt=""> 安裝
+**[更多畫面](docs/SCREENSHOTS.zh-TW.md)**
+
+## <img src="docs/art/icons/download.svg" width="20" height="20" alt=""> 安裝
 
 1. 從[發布頁面](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases)安裝 **MagicTrackpad2ForWindows 驅動程式**。適用 Windows 11；Windows 10 請參考[驅動程式的替代做法](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10)
 2. CuttingBoard 尚未發布版本：請[自行建置](#-建置)至同一個資料夾
 
-## <img src="docs/icons/h/play.svg" width="14" height="19" alt=""> 快速開始
+## <img src="docs/art/icons/play.svg" width="20" height="20" alt=""> 快速開始
 
 1. 執行 `CuttingBoard.Agent.exe`（不需系統管理員）。電量會出現在通知區域；Windows 11 一開始可能把新圖示收在 **^** 之下，請拖曳到工作列上
 2. 點一下圖示開啟面板，再點 **Open CuttingBoard**
 3. 在 **Click** 頁選擇手感並按 **Apply**。第一次套用會詢問一次系統管理員權限，之後不再詢問
 
-## <img src="docs/icons/h/braces.svg" width="16" height="19" alt=""> 建置
+## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> 建置
 
 Visual Studio 2022 或更新版本，含 .NET 桌面開發與 **使用 C++ 的桌面開發** 工作負載（NativeAOT 以 C++ 工具連結），以及 .NET 10 SDK。Windows App SDK 由 NuGet 還原。
 
@@ -96,7 +116,7 @@ dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-
 | `AmtPtpControlPanel.WinUI3/` | 設定 app（WinUI 3、.NET 8），需要時開啟，關閉即結束 |
 | `CuttingBoard.Helper/` | 套用驅動程式設定：詢問一次系統管理員後，透過排程工作執行，不再詢問 |
 | `CuttingBoard.Probe/` | 輸入相關問題的測試程式（壓力、延後點擊、背景輸入）。不隨附發布 |
-| `tools/` | 來自上游的測試腳本，以及產生本頁連結的 `readme-nav.py` |
+| `tools/` | 來自上游的測試腳本 |
 
 <details>
 <summary><b>輸入探測程式</b>（測試用）</summary>
@@ -108,7 +128,7 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 `dist\probe\CuttingBoard.Probe.exe`（不需系統管理員）顯示手指壓力與每次點擊的峰值，可延後每次左鍵點擊以判斷重壓，在其他 app 位於前景時計算觸控影格數，並測試第一個與最後一個虛擬桌面之間的切換。記錄寫入 `%LOCALAPPDATA%\CuttingBoard\probe`。延後點擊使用低階滑鼠掛鉤：勾選後才開啟，關閉視窗即停止。
 </details>
 
-## <img src="docs/icons/h/question.svg" width="13" height="19" alt=""> 常見問題
+## <img src="docs/art/icons/circle-help.svg" width="20" height="20" alt=""> 常見問題
 
 <details>
 <summary><b>會修改驅動程式嗎？</b></summary>

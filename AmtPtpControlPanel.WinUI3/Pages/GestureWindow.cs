@@ -297,7 +297,9 @@ namespace AmtPtpControlPanel.WinUI3.Pages
 
         private void ShowRail()
         {
-            Put(_panel, new Border { Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(0x3D, 0, 0, 0)), CornerRadius = new CornerRadius(11, 0, 0, 11) }, 0, 0, RailW, H);
+            // the rail: a light wash of the theme's accent and a line beside it (was 24 % black, grey in the light themes)
+            Put(_panel, new Border { Background = Ui.B("accent"), Opacity = 0.10, CornerRadius = new CornerRadius(11, 0, 0, 11) }, 0, 0, RailW, H);
+            Put(_panel, new Border { Background = Ui.B("line") }, RailW, 0, 1, H);
             Put(_panel, Ui.Text("Gesture editor", 18, bold: true, font: "CbDisplayFont"), 20, 20);
             for (int i = 0; i < 3; i++)
             {
@@ -309,7 +311,7 @@ namespace AmtPtpControlPanel.WinUI3.Pages
                     1 => done && Words.Length > 0 ? Words : "What it does",
                     _ => "Name and match",
                 };
-                var row = new Pressable(Steps[i]) { CornerRadius = new CornerRadius(8), Fill = now ? "selection" : null };
+                var row = new Pressable(Steps[i]) { CornerRadius = new CornerRadius(8), Fill = now ? "tile" : null };
                 bool can = !now && Enumerable.Range(0, i).All(k => _set[k] && Complete(k));
                 if (can)
                 {

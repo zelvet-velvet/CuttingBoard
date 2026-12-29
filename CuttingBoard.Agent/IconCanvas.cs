@@ -64,15 +64,51 @@ internal sealed unsafe class IconCanvas
         });
     }
 
-    /// <summary>An open polyline (the check mark), round joins and ends.</summary>
-    public void StrokePolyline(float[] xy, float sw, uint rgb, float opacity = 1) =>
+    /// <summary>An open polyline (the check mark), round joins and ends; <paramref name="flatEnds"/>: its two ends cut
+    /// straight across instead, only the first and last segments at their own ends, so a ring that nearly closes isn't cut
+    /// where its end nears its start.</summary>
+    public void StrokePolyline(float[] xy, float sw, uint rgb, float opacity = 1, bool flatEnds = false) =>
         Paint(rgb, opacity, (px, py) =>
         {
             float d = float.MaxValue;
-            for (int i = 0; i + 3 < xy.Length; i += 2)
-                d = MathF.Min(d, Segment(px, py, xy[i], xy[i + 1], xy[i + 2], xy[i + 3]));
-            return d - sw / 2;
+            int last = xy.Length - 4;
+            for (int i = 0; i <= last; i += 2)
+            {
+                float ax = xy[i], ay = xy[i + 1], bx = xy[i + 2], by = xy[i + 3];
+                float v = Segment(px, py, ax, ay, bx, by) - sw / 2;
+                if (flatEnds)
+                {
+                    float len = MathF.Max(Len(bx - ax, by - ay), 1e-4f);
+                    float along = ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len;
+                    if (i == 0)
+                        v = MathF.Max(v, -along);
+                    if (i == last)
+                        v = MathF.Max(v, along - len);
+                }
+                d = MathF.Min(d, v);
+            }
+            return d;
         });
+
+    /// <summary>A filled polygon (x, y pairs), grown by <paramref name="grow"/> units all round.</summary>
+    public void FillPolygon(float[] xy, float grow, uint rgb, float opacity = 1) =>
+        Paint(rgb, opacity, (px, py) => Polygon(px, py, xy) - grow);
+
+    /// <summary>Cuts a polygon, grown by <paramref name="grow"/>, out of what is drawn: it turns transparent there.</summary>
+    public void ErasePolygon(float[] xy, float grow)
+    {
+        for (int y = 0; y < _size; y++)
+            for (int x = 0; x < _size; x++)
+            {
+                float d = (Polygon((x + 0.5f) / _scale, (y + 0.5f) / _scale, xy) - grow) * _scale;
+                float cov = Math.Clamp(0.5f - d, 0, 1);
+                if (cov <= 0)
+                    continue;
+                int i = (y * _size + x) * 4;
+                for (int k = 0; k < 4; k++)
+                    _px[i + k] *= 1 - cov;
+            }
+    }
 
     // ------------------------------------------------------------------ whole pixels
 
@@ -176,6 +212,22 @@ internal sealed unsafe class IconCanvas
     {
         float qx = MathF.Abs(px) - hw + r, qy = MathF.Abs(py) - hh + r;
         return Len(MathF.Max(qx, 0), MathF.Max(qy, 0)) + MathF.Min(MathF.Max(qx, qy), 0) - r;
+    }
+
+    /// <summary>Signed distance to a closed polygon: negative inside (even-odd).</summary>
+    private static float Polygon(float px, float py, float[] xy)
+    {
+        float d = float.MaxValue;
+        bool inside = false;
+        int n = xy.Length;
+        for (int i = 0; i < n; i += 2)
+        {
+            float ax = xy[i], ay = xy[i + 1], bx = xy[(i + 2) % n], by = xy[(i + 3) % n];
+            d = MathF.Min(d, Segment(px, py, ax, ay, bx, by));
+            if ((ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax)
+                inside = !inside;
+        }
+        return inside ? -d : d;
     }
 
     private static float Segment(float px, float py, float ax, float ay, float bx, float by)

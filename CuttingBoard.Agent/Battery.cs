@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace CuttingBoard.Agent;
@@ -20,9 +21,18 @@ internal enum BatteryProblem
     Pending,
 }
 
-internal readonly record struct BatteryReading(int Level, Connection Connection, BatteryProblem Problem)
+/// <summary>Whether the trackpad is on a charger or cable. Unknown: it didn't say (not read, or a model without the report).</summary>
+internal enum Power { Unknown, Battery, External }
+
+internal readonly record struct BatteryReading(int Level, Connection Connection, BatteryProblem Problem, Power Power = Power.Unknown)
 {
     public bool Ok => Problem == BatteryProblem.None && Level >= 0;
+
+    /// <summary>On a charger or cable and not full yet.</summary>
+    public bool Charging => Ok && Power == Power.External && Level < 100;
+
+    /// <summary>On a charger or cable and full.</summary>
+    public bool Charged => Ok && Power == Power.External && Level >= 100;
 }
 
 /// <summary>
@@ -57,6 +67,16 @@ internal static unsafe class Battery
     private static readonly Guid ConnectedFmtid = new(0x83da6326, 0x97a6, 0x4088, 0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29);
     private const uint ConnectedPid = 15;
     private static string? s_btDevice;   // BTHENUM\DEV_<address>\…, found once from the trackpad's HID collection
+
+    // The trackpad's own battery report 0x90, [0x90, status, level], answered on its vendor collection (COL02, usage page
+    // FF00 / 0014), which a normal user may open: no driver change needed. Status bit 1 (0x02) is set while a charger or
+    // cable gives power. Read on the USB-C model 2026-12-29: 90-04-2D on battery, 90-03-2D plugged in at the same 45 %;
+    // the Linux magicmouse patches (2026-07) and mmarfil/magic-trackpad-battery read bit 1 the same way. Bits 0 and 2
+    // are not relied on (bit 0 was set while charging at 45 %, not only when full).
+    private const byte BatteryReportId = 0x90, StatusExternalPower = 0x02;
+    private static readonly string[] BtVendorPids = { "0265&COL02", "0324&COL02" };
+    private static readonly Guid HidInterface = new(0x4d1e55b2, 0xf16f, 0x11cf, 0x88, 0xcb, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30);
+    private static string? s_reportPath;   // the vendor collection's interface path, found once while it stays
 
     /// <summary>Tries the connection that answered last time first. Never blocks longer than ~250 ms.</summary>
     public static BatteryReading Read()
@@ -103,12 +123,15 @@ internal static unsafe class Battery
             uint size = 1;
             uint cr = Native.CM_Get_DevNode_Property(devInst, &key, out uint type, &level, ref size, 0);
             if (cr == Native.CR_SUCCESS && type == Native.DEVPROP_TYPE_BYTE && size == 1 && level <= 100)
-                return new BatteryReading(level, Connection.Bluetooth, BatteryProblem.None);
+                return new BatteryReading(level, Connection.Bluetooth, BatteryProblem.None, ReadReport()?.Power ?? Power.Unknown);
             if (cr == Native.CR_NO_SUCH_VALUE)
                 pending = true;
         }
         if (!found)
             return new BatteryReading(-1, Connection.Bluetooth, BatteryProblem.NotFound);
+        // the driver hasn't published a level yet: the trackpad's own report has one
+        if (ReadReport() is (int now, Power power))
+            return new BatteryReading(now, Connection.Bluetooth, BatteryProblem.None, power);
         return new BatteryReading(-1, Connection.Bluetooth, pending ? BatteryProblem.Pending : BatteryProblem.Failed);
     }
 
@@ -159,8 +182,73 @@ internal static unsafe class Battery
         return null;
     }
 
+    /// <summary>Whether the Bluetooth trackpad is on power, asked of it now (a 3-byte report); null when it can't say.
+    /// Safe from any thread.</summary>
+    public static Power? ReadPower() => ReadReport()?.Power;
+
+    /// <summary>The level and power from the trackpad's battery report over Bluetooth, asked of it directly; null when
+    /// it can't be read (no vendor collection, or the trackpad didn't answer).</summary>
+    private static (int Level, Power Power)? ReadReport()
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string? path = s_reportPath ??= FindReportPath();
+            if (path is null)
+                return null;
+            // no read or write access: a HID collection may still be asked for a report so, and the system's own
+            // handle on it doesn't conflict
+            IntPtr h = Native.CreateFile(path, 0, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, IntPtr.Zero,
+                Native.OPEN_EXISTING, 0, IntPtr.Zero);
+            if (h == Native.INVALID_HANDLE_VALUE)
+            {
+                s_reportPath = null;   // gone (unpaired, reconnected under a new path): found again once
+                continue;
+            }
+            try
+            {
+                byte* report = stackalloc byte[3];
+                report[0] = BatteryReportId;
+                report[1] = report[2] = 0;
+                if (!Native.HidD_GetInputReport(h, report, 3) || report[0] != BatteryReportId || report[2] > 100)
+                    return null;
+                return (report[2], (report[1] & StatusExternalPower) != 0 ? Power.External : Power.Battery);
+            }
+            finally
+            {
+                Native.CloseHandle(h);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The interface path of a present Bluetooth trackpad's vendor collection (COL02), or null.</summary>
+    private static string? FindReportPath()
+    {
+        foreach (string id in FindBluetoothCollections(BtVendorPids))
+        {
+            Guid hid = HidInterface;
+            if (Native.CM_Get_Device_Interface_List_Size(out uint length, &hid, id, Native.CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != Native.CR_SUCCESS
+                || length <= 1)
+                continue;
+            char[] buffer = new char[length];
+            uint cr;
+            fixed (char* p = buffer)
+                cr = Native.CM_Get_Device_Interface_List(&hid, id, p, length, Native.CM_GET_DEVICE_INTERFACE_LIST_PRESENT);
+            if (cr != Native.CR_SUCCESS)
+                continue;
+            string first = new string(buffer).Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            if (first.Length > 0)
+                return first;
+        }
+        return null;
+    }
+
     /// <summary>The instance ids of a present Bluetooth Magic Trackpad's HID collections (empty: none).</summary>
-    private static List<string> FindBluetoothTrackpads()
+    private static List<string> FindBluetoothTrackpads() => FindBluetoothCollections(BtHidPids);
+
+    /// <summary>The instance ids of a present Bluetooth Magic Trackpad's HID collections whose id goes on with one of
+    /// <paramref name="pids"/> (empty: none).</summary>
+    private static List<string> FindBluetoothCollections(string[] pids)
     {
         var found = new List<string>();
         const uint flags = Native.CM_GETIDLIST_FILTER_ENUMERATOR | Native.CM_GETIDLIST_FILTER_PRESENT;
@@ -183,7 +271,7 @@ internal static unsafe class Battery
             {
                 if (!id.StartsWith(BtHidPrefix, StringComparison.OrdinalIgnoreCase))
                     continue;
-                foreach (string pid in BtHidPids)
+                foreach (string pid in pids)
                     if (id.AsSpan(BtHidPrefix.Length).StartsWith(pid, StringComparison.OrdinalIgnoreCase))
                     {
                         found.Add(id);
@@ -220,7 +308,8 @@ internal static unsafe class Battery
 
             if (reply[0] != UsbStatusOk)
                 return new BatteryReading(-1, Connection.Usb, BatteryProblem.Failed);
-            return new BatteryReading(Math.Min((int)reply[1], 100), Connection.Usb, BatteryProblem.None);
+            // on the cable it has power
+            return new BatteryReading(Math.Min((int)reply[1], 100), Connection.Usb, BatteryProblem.None, Power.External);
         }
         finally
         {

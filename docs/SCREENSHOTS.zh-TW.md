@@ -6,13 +6,13 @@
 
 ## 總覽
 
-<p align="center"><img src="art/zh-overview.png" width="100%" alt="觸控板一目了然：即時顯示每根手指，各功能一鍵開關。"></p>
+<p align="center"><img src="art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
 
-<p align="center"><img src="art/zh-flyout.png" width="100%" alt="點一下，全都有：電量與功能就在通知區域。"></p>
+<p align="center"><img src="art/zh-flyout.png" width="100%" alt="點一下，全都有：點通知區域的圖示，就能看電量、開關功能。"></p>
 
 ## 點擊與游標
 
-<p align="center"><img src="art/zh-click.png" width="100%" alt="點擊手感隨你調：由輕到重、清脆或安靜，也可以靜音。"></p>
+<p align="center"><img src="art/zh-click.png" width="100%" alt="點擊手感隨你調：由輕到重、自己調配，也可以靜音點擊。"></p>
 
 <p align="center"><img src="art/zh-pointer.png" width="100%" alt="游標不亂跑：抬手不跳動，手掌自動忽略。"></p>
 
@@ -20,7 +20,7 @@
 
 <p align="center"><img src="art/zh-gestures.png" width="100%" alt="重壓，再畫：所有手勢都由一次重壓開始。"></p>
 
-<p align="center"><img src="art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：同一個形狀畫三次，再指定動作。"></p>
+<p align="center"><img src="art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選它要做什麼。"></p>
 
 <p align="center"><img src="art/zh-gesture-editor-3.png" width="100%" alt="比對鬆緊由你定：當場試畫，看看有多接近。"></p>
 
@@ -30,11 +30,11 @@
 
 ## 區域
 
-<p align="center"><img src="art/zh-zones.png" width="100%" alt="每個角落都是按鈕：區域想畫哪就畫哪，還能依 app 設定。"></p>
+<p align="center"><img src="art/zh-zones.png" width="100%" alt="區域大小、位置都隨你：畫一塊，移動、縮放，再選它要做什麼。"></p>
 
 ## 數字鍵盤
 
-<p align="center"><img src="art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入，再按住即關閉。"></p>
+<p align="center"><img src="art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入數字，再按住即關閉。"></p>
 
 <p align="center"><img src="art/zh-typing-editor.png" width="100%" alt="照你的方式輸入：輕觸、點擊或重壓皆可。"></p>
 

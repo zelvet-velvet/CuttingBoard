@@ -6,13 +6,13 @@ The Tomato theme, with demo gestures, zones and touches.
 
 ## Overview
 
-<p align="center"><img src="art/en-overview.png" width="100%" alt="Your trackpad at a glance: Every finger live, and each feature one switch away."></p>
+<p align="center"><img src="art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
 
-<p align="center"><img src="art/en-flyout.png" width="100%" alt="Everything, one click away: Battery and features, right in the tray."></p>
+<p align="center"><img src="art/en-flyout.png" width="100%" alt="Everything, one click away: Click the tray icon for the battery and your features."></p>
 
 ## Click and pointer
 
-<p align="center"><img src="art/en-click.png" width="100%" alt="A click that feels right: Light to firm, crisp or quiet, or silent."></p>
+<p align="center"><img src="art/en-click.png" width="100%" alt="A click that feels right: Light to firm, a mix of your own, or silent."></p>
 
 <p align="center"><img src="art/en-pointer.png" width="100%" alt="A pointer that stays put: No jump as you lift; palms ignored."></p>
 
@@ -20,7 +20,7 @@ The Tomato theme, with demo gestures, zones and touches.
 
 <p align="center"><img src="art/en-gestures.png" width="100%" alt="Press, then draw: One firm press starts every gesture."></p>
 
-<p align="center"><img src="art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw a shape three times and give it an action."></p>
+<p align="center"><img src="art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw your own shape three times, then pick what it does."></p>
 
 <p align="center"><img src="art/en-gesture-editor-3.png" width="100%" alt="As strict as you like: Try it on the spot and see how close you came."></p>
 
@@ -30,11 +30,11 @@ The Tomato theme, with demo gestures, zones and touches.
 
 ## Zones
 
-<p align="center"><img src="art/en-zones.png" width="100%" alt="Every corner a button: Draw zones where you want them, per app."></p>
+<p align="center"><img src="art/en-zones.png" width="100%" alt="Zones of any size, anywhere: Draw one, move it, resize it, then pick what it does."></p>
 
 ## Number pad
 
-<p align="center"><img src="art/en-number-pad.png" width="100%" alt="A number pad under your fingers: Hold the corner, type, hold again to stop."></p>
+<p align="center"><img src="art/en-number-pad.png" width="100%" alt="A number pad under your fingers: Hold the corner to start, type, and hold it again to stop."></p>
 
 <p align="center"><img src="art/en-typing-editor.png" width="100%" alt="Type your way: By touch, click or firm click."></p>
 

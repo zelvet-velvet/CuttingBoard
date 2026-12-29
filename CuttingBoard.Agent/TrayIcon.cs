@@ -17,6 +17,7 @@ internal sealed unsafe class TrayIcon
     private IntPtr _icon;
     private string _drawn = "";          // what the current icon shows: style, level, theme, size
     private int? _level;
+    private bool _charging;
     private string _tip = "";
 
     public TrayIcon(IntPtr hwnd) => _hwnd = hwnd;
@@ -48,8 +49,9 @@ internal sealed unsafe class TrayIcon
     public void Show(BatteryReading r)
     {
         _level = r.Ok ? r.Level : null;
+        _charging = r.Charging;
         string tip = r.Ok
-            ? $"{r.Level} % · {(r.Connection == Connection.Usb ? "USB" : "Bluetooth")}"
+            ? $"{r.Level} % · {(r.Charging ? "charging · " : r.Charged ? "charged · " : "")}{(r.Connection == Connection.Usb ? "USB" : "Bluetooth")}"
             : r.Problem switch
             {
                 BatteryProblem.NoAccess => "Battery unknown over USB: the driver\nneeds AllowNonAdminAccess = 1 (see README)",
@@ -109,11 +111,11 @@ internal sealed unsafe class TrayIcon
         string colour = TrayIconStyle.Colour, theme = Settings.Get(Settings.Theme, "ink");
         bool light = TaskbarIsLight();
         int size = IconSize();
-        string key = $"{style}|{colour}|{theme}|{_level?.ToString() ?? "-"}|{light}|{size}";
+        string key = $"{style}|{colour}|{theme}|{_level?.ToString() ?? "-"}|{_charging}|{light}|{size}";
         if (!force && key == _drawn && _icon != IntPtr.Zero)
             return false;
 
-        IntPtr icon = TrayIconStyle.Draw(style, colour, theme, _level, light, size);
+        IntPtr icon = TrayIconStyle.Draw(style, colour, theme, _level, light, size, _charging);
         if (icon == IntPtr.Zero)
             return false;
         IntPtr old = _icon;

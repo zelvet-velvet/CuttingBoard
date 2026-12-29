@@ -337,6 +337,20 @@ internal static unsafe partial class Native
     public static partial uint CM_Get_DevNode_Property(uint devInst, DEVPROPKEY* key, out uint type,
         byte* buffer, ref uint size, uint flags);
 
+    // A device's interfaces (a multi-string of paths), present ones only.
+    public const uint CM_GET_DEVICE_INTERFACE_LIST_PRESENT = 0;
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_Interface_List_SizeW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint CM_Get_Device_Interface_List_Size(out uint length, Guid* interfaceClass, string? deviceId, uint flags);
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_Interface_ListW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint CM_Get_Device_Interface_List(Guid* interfaceClass, string? deviceId, char* buffer, uint length, uint flags);
+
+    // HID: an input report asked of the device (GET_REPORT), which works on a handle opened without read or write access
+    [LibraryImport("hid.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool HidD_GetInputReport(IntPtr device, byte* buffer, uint length);
+
     // ---------------------------------------------------------------- files, pipes, devices
     public const uint GENERIC_READ = 0x80000000, GENERIC_WRITE = 0x40000000;
     public const uint FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2;

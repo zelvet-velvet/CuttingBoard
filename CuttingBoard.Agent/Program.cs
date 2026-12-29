@@ -28,6 +28,15 @@ internal static unsafe class Program
     private const uint BatteryIntervalMs = 60_000; // the driver itself refreshes the level every 60 s
     private const uint PendingIntervalMs = 5_000;  // not reported yet: the driver publishes ~3 s after the trackpad connects
 
+    // Charging is asked of the trackpad itself every 5 s over Bluetooth (user 2026-12-29: a minute was too long after
+    // plugging in), on a thread of its own so a slow answer never holds up the tray or the flyout; a change posts
+    // PowerChanged and the main thread reads it all again. The level stays on its minute. USB needs no asking: plugging
+    // in or out is a device change.
+    private const int PowerIntervalMs = 5_000;
+    private const uint PowerChanged = Native.WM_APP + 0x50;
+    private static volatile int s_shownPower = (int)Power.Unknown;   // what the last reading said, for the power thread
+    private static volatile bool s_onBluetooth;
+
     private const nuint CmdOpen = 1, CmdStartup = 2, CmdQuit = 3, CmdRefresh = 4, CmdNumberPad = 5;
     private const nuint CmdStyleBase = 100; // + index in TrayIconStyle.All
     private const nuint CmdColourBase = 200; // + index in TrayIconStyle.Colours
@@ -99,6 +108,8 @@ internal static unsafe class Program
         s_link = Battery.BluetoothLink();
         Native.SetTimer(s_hwnd, LinkTimer, LinkIntervalMs, IntPtr.Zero);
         FirmPress.Start();   // its own thread: the click hook never waits on the tray's work
+        new System.Threading.Thread(WatchPower) { IsBackground = true, Name = "CuttingBoard power",
+            Priority = System.Threading.ThreadPriority.BelowNormal }.Start();
 
         Native.MSG msg;
         while (Native.GetMessage(&msg, IntPtr.Zero, 0, 0) > 0)
@@ -126,6 +137,10 @@ internal static unsafe class Program
                     return 0;
 
                 case Native.WM_TIMER when wParam == (IntPtr)BatteryTimer:
+                    RefreshBattery();
+                    return 0;
+
+                case PowerChanged:
                     RefreshBattery();
                     return 0;
 
@@ -224,6 +239,8 @@ internal static unsafe class Program
     private static void RefreshBattery()
     {
         s_battery = Battery.Read();
+        s_shownPower = (int)s_battery.Power;
+        s_onBluetooth = s_battery.Ok && s_battery.Connection == Connection.Bluetooth;
         s_tray.Show(s_battery);
         Flyout.Battery = s_battery;
         if (s_battery.Ok)
@@ -232,6 +249,28 @@ internal static unsafe class Program
         // every 5 s while the level isn't reported yet, then back to every minute (same timer: restarted)
         Native.SetTimer(s_hwnd, BatteryTimer,
             s_battery.Problem == BatteryProblem.Pending ? PendingIntervalMs : BatteryIntervalMs, IntPtr.Zero);
+    }
+
+    /// <summary>The power thread: every <see cref="PowerIntervalMs"/>, while the trackpad reads over Bluetooth, asks it
+    /// whether it is on power; posts <see cref="PowerChanged"/> when that differs from what is shown.</summary>
+    private static void WatchPower()
+    {
+        while (true)
+        {
+            System.Threading.Thread.Sleep(PowerIntervalMs);
+            try
+            {
+                if (s_onBluetooth && Battery.ReadPower() is Power now && (int)now != s_shownPower)
+                {
+                    s_shownPower = (int)now;   // once per change, until the main thread's reading says otherwise
+                    Native.PostMessage(s_hwnd, PowerChanged, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+            catch
+            {
+                // a failed read waits for the next one
+            }
+        }
     }
 
     private static void OnTray(int evt, int x, int y)

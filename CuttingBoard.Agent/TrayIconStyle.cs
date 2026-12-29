@@ -83,16 +83,19 @@ internal static class TrayIconStyle
 
     /// <summary>The icon for a level (null: not connected), or 0 when drawing failed. R-V show progress only (the
     /// tooltip has the exact %); N and W show the number in a pixel font, which stays legible at 16 px. Every pad
-    /// style is the trackpad's shape filling the square edge to edge. Nothing thinner than 1.5 units (2 px at 125 %): frames 1.5, the U trace 2.5; any level
+    /// style is the trackpad's shape filling the square edge to edge. Nothing thinner than 1.5 units (2 px at 125 %): frames 1.5, the U trace 4.5; any level
     /// mark is at least 2 units, so 5 % still shows.</summary>
-    public static IntPtr Draw(char style, string colour, string theme, int? level, bool lightTaskbar, int size) =>
-        Render(style, colour, theme, level, lightTaskbar, size).ToIcon();
+    public static IntPtr Draw(char style, string colour, string theme, int? level, bool lightTaskbar, int size, bool charging = false) =>
+        Render(style, colour, theme, level, lightTaskbar, size, charging).ToIcon();
 
     /// <summary>The icon's pixels, for the settings app's picker as well as the tray.</summary>
-    public static IconCanvas Render(char style, string colour, string theme, int? level, bool lightTaskbar, int size)
+    /// <param name="charging">On a charger or cable and not full (folio "Tray icon charging", option B, user 2026-12-29): a
+    /// bolt across the middle in the level's colour, a gap round it of the pad's colour (cut out, with no pad); the number
+    /// styles show the bolt in place of the digits. Nothing low to warn about while it charges: no orange, no amber tile.</param>
+    public static IconCanvas Render(char style, string colour, string theme, int? level, bool lightTaskbar, int size, bool charging = false)
     {
         Palette p = lightTaskbar ? Light : Dark;
-        uint col = level is not int v ? p.Dim : v > 20 ? p.Fg : v >= 10 ? p.Warn : p.Loud;
+        uint col = level is not int v ? p.Dim : v > 20 || charging ? p.Fg : v >= 10 ? p.Warn : p.Loud;
         uint track = level is null ? p.Dim : p.Fg;
         uint ink = col;   // the frame; col is the level and the digits
         bool tile = colour != Colours[0], framed = true;   // not framed: the coloured pad is the frame
@@ -107,12 +110,15 @@ internal static class TrayIconStyle
 
         // Frame: centre line 0.75 .. 15.25 x 2.25 .. 13.75; inner edge 1.5 .. 14.5 x 3 .. 13.
         var c = new IconCanvas(size);
+        uint under = 0;   // the pad's colour (tile only)
+        bool lowTile = false;
         if (tile)
         {
             Tile t = Of(theme);
-            bool accent = colour == "Accent", low = level is int now && now <= DigitsAtOrBelow;
+            bool accent = colour == "Accent", low = level is int now && now <= DigitsAtOrBelow && !charging;
+            lowTile = low;
             bool red = accent && t == Of("night");
-            uint under = low ? red ? RedTile : LowTile : accent ? t.Accent : t.Card;
+            under = low ? red ? RedTile : LowTile : accent ? t.Accent : t.Card;
             ink = low ? red ? OnRedTile : OnLowTile : accent ? t.OnAccent : level is null ? t.Dim : t.Text;
             col = low || accent || level is null ? ink : t.Accent;
             track = ink;
@@ -134,6 +140,8 @@ internal static class TrayIconStyle
         switch (style)
         {
             case 'N': // the number itself, in a pixel font as large as the square allows
+                if (charging)
+                    break;   // the bolt instead: across the digits neither read (user 2026-12-29)
                 if (level is not int n)
                     Digits(c, "--", col, tile);
                 else if (n >= 100) // three digits don't fit: a full solid pad says it
@@ -161,11 +169,19 @@ internal static class TrayIconStyle
                 break;
 
             case 'U': // the outline itself is the level, traced clockwise from the top centre
+            {
+                // folio "Tray icon trace" C (user 2026-12-29): 4.5 units thick, on a faint track of the level's own colour
+                // (not grey), both ends cut straight
                 float inset = framed ? 0 : 1;   // a line of the pad stays round it
-                c.StrokeRoundRect(1.25f + inset, 2.75f + inset - tall, 13.5f - 2 * inset, 10.5f - 2 * inset + 2 * tall, 2.6f - inset * 0.6f, 2.5f, track, 0.35f);
+                var (x0, y0, x1, y1, r) = TraceBox(inset, tall);
+                if (level is null)
+                    c.StrokeRoundRect(x0, y0, x1 - x0, y1 - y0, r, TraceWidth, track, 0.35f);
+                else
+                    c.StrokeRoundRect(x0, y0, x1 - x0, y1 - y0, r, TraceWidth, col, lowTile ? 0.12f : 0.25f);
                 if (some)
-                    c.StrokePolyline(Trace(MathF.Max(frac, 0.06f), inset, tall), 2.5f, col);
+                    c.StrokePolyline(Trace(MathF.Max(frac, 0.06f), inset, tall), TraceWidth, col, flatEnds: true);
                 break;
+            }
 
             case 'V': // the whole trackpad is the meter: solid, faint where empty, full colour up to the level
                 if (!framed)   // on a colour: a line of the pad stays round the level
@@ -180,13 +196,36 @@ internal static class TrayIconStyle
                 break;
 
             default: // 'R': outline, filled from the left like Windows' battery glyph
-                if (framed)
-                    Frame(c, ink, tall);
-                if (some)
-                    c.FillRoundRect(left, top, MathF.Max(room * frac, 2), high, 1.1f, col);
+                FillLeft(c, framed, ink, col, tall, level, lowTile);
                 break;
         }
+        if (charging)
+        {
+            float[] bolt = Bolt(8, 8, style == 'N' ? 13 : 11);
+            if (style != 'N')   // a gap round it, so it stands apart from the level behind it
+            {
+                if (tile)
+                    c.FillPolygon(bolt, 1.1f, under);
+                else
+                    c.ErasePolygon(bolt, 1.1f);
+            }
+            c.FillPolygon(bolt, 0, col);
+        }
         return c;
+    }
+
+    /// <summary>Lucide's "zap" as a closed outline (its points on the 24 grid), centred on cx, cy and height units tall.</summary>
+    private static float[] Bolt(float cx, float cy, float height)
+    {
+        ReadOnlySpan<float> zap = [13, 2, 3, 14, 12, 14, 11, 22, 21, 10, 12, 10];
+        float k = height / 20;
+        var pts = new float[zap.Length];
+        for (int i = 0; i < zap.Length; i += 2)
+        {
+            pts[i] = cx + (zap[i] - 12) * k;
+            pts[i + 1] = cy + (zap[i + 1] - 12) * k;
+        }
+        return pts;
     }
 
     /// <summary>A 3 x 5 pixel font, row by row from the top, bit 2 the left column. A blocky font scaled by a whole
@@ -248,15 +287,46 @@ internal static class TrayIconStyle
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
+    /// <summary>Style R (folio "Tray icon fill", option A4, user 2026-12-29: inside two units of pad 46 % looked like 30 %).
+    /// The room for the level is one unit inside the pad (touching the frame's inside), its corners following the pad's;
+    /// the part still empty is a faint wash of the level's colour, so what is left is a shape you see at 16-20 px; the
+    /// level's end sits on a whole pixel, so the edge between them is sharp.</summary>
+    private static void FillLeft(IconCanvas c, bool framed, uint ink, uint col, float tall, int? level, bool lowTile)
+    {
+        if (framed)
+            Frame(c, ink, tall);
+        float m = framed ? 1.5f : 1, r = framed ? 11.5f * 0.22f - 0.75f : 3.2f - 1;
+        float room = 16 - 2 * m, top = 1.5f - tall + m, high = 13 + 2 * tall - 2 * m;
+        if (level is not int v)
+            return;
+        // dark on the amber low tile: fainter, or it turns brown
+        c.FillRoundRect(m, top, room, high, r, col, lowTile ? 0.12f : 0.25f);
+        if (v <= 0)
+            return;
+        float k = c.Size / 16f;
+        float w = MathF.Max(2, MathF.Round((m + MathF.Max(2, room * Math.Min(v, 100) / 100f)) * k) / k - m);
+        c.FillRoundRect(m, top, room, high, r, col, clipRight: m + w);
+    }
+
     /// <summary>The Magic Trackpad's outline (160 x 115 mm: wider than tall) filling the square, 1.5 unit stroke.</summary>
     private static void Frame(IconCanvas c, uint col, float tall) =>
         c.StrokeRoundRect(0.75f, 2.25f - tall, 14.5f, 11.5f + 2 * tall, 11.5f * 0.22f, 1.5f, col);
 
     /// <summary>The first <paramref name="fraction"/> of the outline of style U (x 1.25..14.75, y 2.75..13.25, corner 2.6),
     /// from the top centre, clockwise, as points.</summary>
+    private const float TraceWidth = 4.5f;
+
+    /// <summary>Style U's centre line: its outer edge <paramref name="inset"/> inside the square, the outer corner as it
+    /// was at 2.5 units (3.85, less 0.6 per unit of inset).</summary>
+    private static (float X0, float Y0, float X1, float Y1, float R) TraceBox(float inset, float tall)
+    {
+        float h = TraceWidth / 2;
+        return (inset + h, 1.5f - tall + inset + h, 16 - inset - h, 14.5f + tall - inset - h, MathF.Max(0.5f, 3.85f - 0.6f * inset - h));
+    }
+
     private static float[] Trace(float fraction, float inset, float tall)
     {
-        float x0 = 1.25f + inset, y0 = 2.75f + inset - tall, x1 = 14.75f - inset, y1 = 13.25f - inset + tall, r = 2.6f - inset * 0.6f;
+        var (x0, y0, x1, y1, r) = TraceBox(inset, tall);
         var pts = new System.Collections.Generic.List<(float X, float Y)> { (8, y0), (x1 - r, y0) };
         void Corner(float cx, float cy, float from)
         {

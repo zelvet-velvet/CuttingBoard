@@ -18,6 +18,9 @@ internal static unsafe class Flyout
     private const float W = 340, H = 402, Margin = 12;           // the screen's size, its distance from the taskbar
     private const float TileW = 143, TileH = 76, TileGap = 10;   // 2 × 2 in the 316 wide card
     private const string UiFont = "Segoe UI Variable Text", DisplayFont = "Segoe UI Variable Display", IconFont = "lucide";
+    // the charging bolt on the bar: its box, its ink (the box less Lucide's 2/24 each side), the gap each side of it
+    private const int BoltBox = 20;
+    private const float BoltInk = BoltBox * 20 / 24f, BoltGap = 4;
 
     /// <summary>The latest battery reading and when it was read (set by the agent).</summary>
     public static BatteryReading Battery;
@@ -310,7 +313,8 @@ internal static unsafe class Flyout
         Tile[] tiles = Tiles();
         BatteryReading r = Battery;
         int level = r.Ok ? Math.Clamp(r.Level, 0, 100) : -1;
-        uint batColour = level > 20 ? t.Good : level >= 10 ? t.Warn : t.Loud;
+        bool charging = r.Charging;
+        uint batColour = level > 20 || charging ? t.Good : level >= 10 ? t.Warn : t.Loud;
 
         // shapes
         Native.GdipCreateFromHDC(dc, out IntPtr g);
@@ -319,9 +323,16 @@ internal static unsafe class Flyout
         Fill(g, t.Paper, 0, 0, w, h);
         Card(g, t, Margin, Margin, W - 2 * Margin, 132);
         float barX = Margin + 16, barY = Margin + 132 - 18 - 6, barW = W - 56;
-        RoundFill(g, t.Paper, barX, barY, barW, 6, 3);
+        // charging (folio "Tray flyout · charging", user 2026-12-29): a bolt follows the fill, 4 clear of it and of the track
+        // on each side, so the track picks up again after it; the bar's scale leaves the bolt its room, so it never runs
+        // past the bar's end
+        float boltRoom = charging ? BoltGap + BoltInk + BoltGap : 0;
+        float fillW = level > 0 ? Math.Max(6, (barW - boltRoom) * level / 100f) : 0;
+        float trackX = charging ? barX + fillW + boltRoom : barX;
+        if (trackX < barX + barW)
+            RoundFill(g, t.Paper, trackX, barY, barX + barW - trackX, 6, 3);
         if (level > 0)
-            RoundFill(g, batColour, barX, barY, Math.Max(6, barW * level / 100f), 6, 3);
+            RoundFill(g, batColour, barX, barY, fillW, 6, 3);
         Card(g, t, Margin, 156, W - 2 * Margin, 182);
         for (int n = 0; n < 4; n++)
         {
@@ -365,14 +376,16 @@ internal static unsafe class Flyout
 
         // the level, its % on the same baseline
         string number = level >= 0 ? level.ToString() : "–";
-        uint numberColour = level < 0 ? t.Dim : level > 20 ? t.Text : batColour;
+        uint numberColour = level < 0 ? t.Dim : level > 20 || charging ? t.Text : batColour;
         float baseline = Margin + 46 + 37;
         Baseline(dc, number, 34, 700, numberColour, Margin + 16, baseline, DisplayFont);
         float numberW = TextWidth(dc, number, 34, 700, DisplayFont);
         Baseline(dc, "%", 15, 400, t.Dim, Margin + 16 + numberW + 4, baseline, UiFont);
 
         (string note, uint noteColour, int noteWeight) = level >= 0
-            ? level <= 20 ? ("Charge soon", batColour, 600) : (Updated(), t.Dim, 400)
+            ? charging ? ("Charging", t.Good, 600)
+            : r.Charged ? ("Charged", t.Good, 600)
+            : level <= 20 ? ("Charge soon", batColour, 600) : (Updated(), t.Dim, 400)
             : r.Problem switch
             {
                 BatteryProblem.Pending => ("Not reported yet", t.Dim, 400),
@@ -381,6 +394,11 @@ internal static unsafe class Flyout
                 _ => ("Turn the trackpad on", t.Dim, 400),
             };
         Text(dc, note, 12, noteWeight, noteColour, W / 2, Margin + 66, W - Margin - 16, Native.DT_RIGHT);
+        if (charging)   // Lucide's zap at 20: its ink 2/24 in from each side of its box, centred on the bar
+        {
+            float boltX = Margin + 16 + fillW + BoltGap - BoltBox * 2 / 24f;
+            Text(dc, "\ue1b4", BoltBox, 400, t.Good, boltX, Margin + 132 - 18 - 3 - BoltBox / 2f, boltX + BoltBox + 4, 0, IconFont);
+        }
 
         for (int n = 0; n < 4; n++)
         {

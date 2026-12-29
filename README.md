@@ -15,17 +15,17 @@
   <a href="LICENSE"><img src="docs/art/en-license.svg" height="28" alt="GPLv2 license"></a>
 </p>
 
-CuttingBoard runs on top of the [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) driver by Vito Plantamura, which is signed by Microsoft and supports the Magic Trackpad 2 over USB (Lightning and USB-C) and Bluetooth. It adds a settings app that explains every option, and new ways to use the surface, without changing the driver.
+CuttingBoard runs on top of the [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) driver by Vito Plantamura, which is signed by Microsoft and supports the Magic Trackpad 2 over USB (Lightning and USB-C) and Bluetooth. CuttingBoard adds a settings app that explains every option, plus new ways to use the surface, and leaves the driver as it is.
 
-- **Feel it your way**: set how a click feels, light to firm, silent or not, on a pad you drag, and feel each change at once.
-- **More from one surface**: a firm press starts a gesture you drew, corners and edges become buttons, the surface becomes a number pad.
-- **Always at hand**: the battery in the tray, and one click for a flyout with your features.
+- **Click the way you like**: drag a dot on a feel pad from light to firm, or go silent, and feel each change right away.
+- **More from one surface**: press firmly and draw a shape to run a gesture, draw zones of any size with their own action, or turn the whole surface into a number pad.
+- **Always at hand**: the battery level sits in the tray, and every feature is one click away in its flyout.
 
-<p align="center"><img src="docs/art/en-overview.png" width="100%" alt="Your trackpad at a glance: Every finger live, and each feature one switch away."></p>
+<p align="center"><img src="docs/art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
 
 ## <img src="docs/art/icons/star.svg" width="20" height="20" alt=""> Why CuttingBoard
 
-The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://magicutilities.net/magic-trackpad/features), a paid app with its own driver. Which one fits you:
+The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://magicutilities.net/magic-trackpad/features), a paid app with its own driver. How they compare:
 
 | | CuttingBoard | Magic Utilities |
 | :--- | :--- | :--- |
@@ -45,45 +45,45 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 
 ### In the tray
 
-<p align="center"><img src="docs/art/en-flyout.png" width="100%" alt="Everything, one click away: Battery and features, right in the tray."></p>
+<p align="center"><img src="docs/art/en-flyout.png" width="100%" alt="Everything, one click away: Click the tray icon for the battery and your features."></p>
 
-- **Battery**: the level as a bar or as digits, in your theme's colours; hover for the % and the connection.
-- **Flyout**: one click shows the battery and your features as tiles; click a tile to switch it, or **Open CuttingBoard**.
-- **Menu**: right-click for Start with Windows, the icon's style and colour.
+- **Battery**: the level as a bar or as digits, in your theme's colours; hover to see the % and how it's connected.
+- **Flyout**: one click shows the battery and your features as tiles; click a tile to turn it on or off, or click **Open CuttingBoard**.
+- **Menu**: right-click to start with Windows, or change the icon's style and colour.
 
 ### Click and pointer
 
-<p align="center"><img src="docs/art/en-click.png" width="100%" alt="A click that feels right: Light to firm, crisp or quiet, or silent."></p>
+<p align="center"><img src="docs/art/en-click.png" width="100%" alt="A click that feels right: Light to firm, a mix of your own, or silent."></p>
 
-- **Click feel**: Light, Medium, Firm, or your own on a feel pad (across is Snap, up is Intensity, Thump beside it). Silent clicks too.
-- **Pointer**: stop the pointer as a finger lifts, ignore hovering fingers, palm rejection, hold the pointer still on a click. The page measures your own lift-off so you can set it to your hand.
+- **Click feel**: Light, Medium, Firm, or your own on a feel pad (Snap across, Intensity up, Thump on the side). Silent clicks too.
+- **Pointer**: stop the pointer as a finger lifts, ignore hovering fingers, palm rejection, hold the pointer still on a click. The page measures how your fingers lift off, so you can tune it to your hand.
 - **Live view**: every finger on the trackpad, with its size and pressure, drawn as you touch.
 
 ### Gestures
 
-<p align="center"><img src="docs/art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw a shape three times and give it an action."></p>
+<p align="center"><img src="docs/art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw your own shape three times, then pick what it does."></p>
 
 - **Firm press, then draw**: press harder than a click, then draw a shape you recorded to run its action: open an app, press keys, change a setting.
 - **Five-finger slides**: volume, brightness or playback, in steps you feel.
-- **Loop desktops**: Windows' four-finger swipe goes from the last desktop to the first.
+- **Loop desktops**: Windows' four-finger swipe wraps around from the last desktop to the first.
 
 ### Zones and profiles
 
-<p align="center"><img src="docs/art/en-zones.png" width="100%" alt="Every corner a button: Draw zones where you want them, per app."></p>
+<p align="center"><img src="docs/art/en-zones.png" width="100%" alt="Zones of any size, anywhere: Draw one, move it, resize it, then pick what it does."></p>
 
-- **Zones**: corners, edges or any rectangle, each with its own tap or press action, snapped to the edges.
-- **Profiles**: zones per app; one profile runs everywhere else. Game profiles are off by default and send no clicks or movement of their own.
+- **Zones**: corners, edges or any rectangle, each with its own tap or press action, snapping to the edges as you draw.
+- **Profiles**: a set of zones for each app, and a default one for everywhere else. Game profiles are off by default and never send clicks or movement of their own.
 
 ### Number pad
 
-<p align="center"><img src="docs/art/en-number-pad.png" width="100%" alt="A number pad under your fingers: Hold the corner, type, hold again to stop."></p>
+<p align="center"><img src="docs/art/en-number-pad.png" width="100%" alt="A number pad under your fingers: Hold the corner to start, type, and hold it again to stop."></p>
 
-- **The surface as a keypad**: hold a corner to turn it on (or another way you pick), type by click or touch, hold Enter to turn it off.
-- **Felt and shown**: a tap for each key, and a small pill for Num Lock.
+- **The surface as a keypad**: hold a corner to turn it on (or pick another trigger), type by clicking or tapping, and hold Enter to turn it off.
+- **Felt and shown**: a haptic tap on each key, and a small on-screen pill for Num Lock.
 
 ### Tap back
 
-- **What you feel, and when**: a tap pattern for each moment (a gesture runs, a slide steps, a key types): 12 built in, or your own.
+- **What you feel, and when**: pick a tap pattern for each moment (a gesture runs, a slide steps, a key types): 12 built in, or make your own.
 
 **[More screenshots](docs/SCREENSHOTS.md)**
 
@@ -109,31 +109,31 @@ No. The driver reports every finger to Windows as a Precision Touchpad (position
 <details>
 <summary><b>Does it need admin?</b></summary>
 
-Only the first time you apply a driver setting (click feel, pointer options): Windows asks once, and CuttingBoard's helper sets up a task so later changes need no prompt. The agent, the gestures, zones and number pad run as you.
+Only the first time you apply a driver setting (click feel, pointer options): Windows asks once, and CuttingBoard's helper sets up a task so later changes need no prompt. The agent, gestures, zones and number pad run under your own account.
 </details>
 
 <details>
 <summary><b>The battery shows over Bluetooth but not over USB</b></summary>
 
-Over USB the driver answers a normal user only with its `AllowNonAdminAccess` option on. Once, from an admin Command Prompt:
+Over USB, the driver only answers apps without admin rights when its `AllowNonAdminAccess` option is on. Once, from an admin Command Prompt:
 
 ```
 tools\setoption.bat AllowNonAdminAccess 1
 ```
 
-then reconnect the trackpad. Over Bluetooth it works as is: the driver tells Windows the level about once a minute, so right after connecting it says "Not reported yet" for up to a minute.
+then reconnect the trackpad. Over Bluetooth it works out of the box: the driver tells Windows the level about once a minute, so right after connecting it says "Not reported yet" for up to a minute.
 </details>
 
 <details>
 <summary><b>Do its gestures clash with Windows' own?</b></summary>
 
-They start differently: a gesture starts with a firm press, which Windows gives no meaning. The Gestures page shows which three- and four-finger swipes Windows uses, and opens Windows' settings if you want to change them.
+No, they start differently: a CuttingBoard gesture starts with a firm press, which Windows doesn't use for anything. The Gestures page shows which three- and four-finger swipes Windows uses, and opens Windows' settings if you want to change them.
 </details>
 
 <details>
 <summary><b>How much does it use?</b></summary>
 
-The agent is one native program, about 14 MB, at ~0 % CPU while you aren't touching the trackpad. The settings app runs only while its window is open.
+The agent is one native program, about 14 MB, at ~0 % CPU while you aren't touching the trackpad. The settings app only runs while its window is open.
 </details>
 
 ## <img src="docs/art/icons/hammer.svg" width="20" height="20" alt=""> Build from source
@@ -170,7 +170,7 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 
 ## Credits
 
-- [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app starts from (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
+- [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app is built from (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
 - [imbushuo](https://github.com/imbushuo) and the contributors to [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad).
 - Icons by [Lucide](https://lucide.dev) (ISC license).
 

@@ -8,11 +8,11 @@ The Tomato theme, with demo gestures, zones and touches.
 
 <p align="center"><img src="art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
 
-<p align="center"><img src="art/en-flyout.png" width="100%" alt="Everything, one click away: Click the tray icon for the battery and your features."></p>
+<p align="center"><img src="art/en-flyout.png" width="100%" alt="Battery and switches in the tray: Click the icon to see the level and turn features on or off."></p>
 
 ## Click and pointer
 
-<p align="center"><img src="art/en-click.png" width="100%" alt="A click that feels right: Light to firm, a mix of your own, or silent."></p>
+<p align="center"><img src="art/en-click.png" width="100%" alt="Adjust how the click feels: Light to firm, a mix of your own, or silent."></p>
 
 <p align="center"><img src="art/en-pointer.png" width="100%" alt="A pointer that stays put: No jump as you lift; palms ignored."></p>
 
@@ -36,7 +36,7 @@ The Tomato theme, with demo gestures, zones and touches.
 
 <p align="center"><img src="art/en-number-pad.png" width="100%" alt="A number pad under your fingers: Hold the corner to start, type, and hold it again to stop."></p>
 
-<p align="center"><img src="art/en-typing-editor.png" width="100%" alt="Type your way: By touch, click or firm click."></p>
+<p align="center"><img src="art/en-typing-editor.png" width="100%" alt="Three ways to type: By touch, click or firm click."></p>
 
 <p align="center"><img src="art/en-hold-editor.png" width="100%" alt="Feel the countdown: Know the number pad is on without looking."></p>
 

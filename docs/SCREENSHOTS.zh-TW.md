@@ -8,7 +8,7 @@
 
 <p align="center"><img src="art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
 
-<p align="center"><img src="art/zh-flyout.png" width="100%" alt="點一下，全都有：點通知區域的圖示，就能看電量、開關功能。"></p>
+<p align="center"><img src="art/zh-flyout.png" width="100%" alt="電量與開關，都在通知區域：點一下圖示，就能看電量、開關功能。"></p>
 
 ## 點擊與游標
 
@@ -36,7 +36,7 @@
 
 <p align="center"><img src="art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入數字，再按住即關閉。"></p>
 
-<p align="center"><img src="art/zh-typing-editor.png" width="100%" alt="照你的方式輸入：輕觸、點擊或重壓皆可。"></p>
+<p align="center"><img src="art/zh-typing-editor.png" width="100%" alt="三種輸入方式：輕點、點擊或重壓皆可。"></p>
 
 <p align="center"><img src="art/zh-hold-editor.png" width="100%" alt="感受倒數：不用看也知道數字鍵盤已開啟。"></p>
 

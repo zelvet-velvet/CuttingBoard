@@ -29,7 +29,7 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 | **Per-app profiles** | **Yes** | Not listed |
 | **Number pad** | **Yes** | Not listed |
 | **Battery** | In the tray, with charging and a low battery alert | Indicator, with custom alerts |
-| **Setup** | The driver first, then CuttingBoard (no release yet: build it) | **One installer** |
+| **Setup** | The driver first, then CuttingBoard | **One installer** |
 | **Devices** | Magic Trackpad 2, Lightning and USB-C | **Any Magic Trackpad, Magic Mouse and Magic Keyboard** |
 
 <sub>Magic Utilities as its website described it on 18 December 2026; "Not listed" means we found no mention of it there.</sub>
@@ -85,7 +85,7 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 
 1. Uninstall any other trackpad driver first: Magic Utilities, Trackpad++, Apple's own or an older version of this one. Two drivers conflict.
 2. Install the **MagicTrackpad2ForWindows driver**, version 2.3 or later, from its [releases](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases). Made for Windows 11; for Windows 10, see the [driver's workaround](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10).
-3. Download CuttingBoard from [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) and unzip it into a folder of its own. **There is no release yet**: until the first one, [build it from source](#-build-from-source).
+3. Download CuttingBoard from [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) and unzip it into a folder of its own. The programs are not code-signed, so Windows may show "Windows protected your PC" the first time.
 
 ## <img src="docs/art/icons/start.svg" width="24" height="24" alt=""> Quick start
 
@@ -141,7 +141,17 @@ We can't promise what a game's anti-cheat accepts, so check the game's rules fir
 <details>
 <summary><b>How much does it use?</b></summary>
 
-Very little. The part that stays running is one small native program: about 14 MB of memory, and about 0 % CPU while you aren't touching the trackpad. The settings app only runs while its window is open.
+Very little. The part that stays running is one small native program: about 3 MB of memory in Task Manager, and about 0 % CPU while you aren't touching the trackpad. The settings app only runs while its window is open.
+</details>
+
+<details>
+<summary><b>How do I uninstall it?</b></summary>
+
+1. In the tray menu, turn off **Start with Windows**, then choose **Quit**.
+2. Delete the CuttingBoard folder and `%LOCALAPPDATA%\CuttingBoard` (your settings, gestures and zones).
+3. If you ever applied driver settings, delete `%ProgramData%\CuttingBoard` and, in Task Scheduler, the task `CuttingBoard\Driver settings`. Both need admin.
+
+The driver stays installed and keeps the last settings you applied.
 </details>
 
 ## <img src="docs/art/icons/build.svg" width="24" height="24" alt=""> Build from source
@@ -185,6 +195,8 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 - [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app is built from (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
 - [imbushuo](https://github.com/imbushuo) and the contributors to [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad).
 - Icons by [Lucide](https://lucide.dev) (ISC license).
+
+Built with help from AI coding tools (Claude Code).
 
 "Apple" and "Magic Trackpad" are trademarks of Apple Inc. CuttingBoard is not affiliated with or endorsed by Apple.
 

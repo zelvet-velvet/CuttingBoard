@@ -5,13 +5,13 @@
   <img src="docs/art/en-windows.svg" width="16.5%" alt="Windows 11"><a href="https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases"><img src="docs/art/en-driver.svg" width="50.23%" alt="Needs the MagicTrackpad2ForWindows driver"></a><a href="LICENSE"><img src="docs/art/en-license.svg" width="16.74%" alt="GPLv2 license"></a><a href="README.zh-TW.md"><img src="docs/art/en-lang.svg" width="16.5%" alt="繁體中文"></a>
 </p>
 
-CuttingBoard makes the Apple Magic Trackpad 2 do more on Windows: tune how it clicks, draw your own gestures, give parts of the surface their own action, or type numbers on it. It is free and open source.
+CuttingBoard is a free, open-source app that makes the Apple Magic Trackpad 2 do more on Windows: tune the click, draw your own gestures, give any part of the surface an action, or type numbers.
 
-It runs on top of the [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) driver by Vito Plantamura, which is signed by Microsoft and works over USB and Bluetooth, with both the Lightning and the USB-C model. CuttingBoard doesn't modify the driver.
+CuttingBoard runs on the [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) driver by Vito Plantamura, which is signed by Microsoft and works over USB and Bluetooth, with both the Lightning and the USB-C model. The driver itself is not modified.
 
 - **Adjustable click**: drag a dot from quiet to crisp and soft to strong, or go silent.
 - **Gestures, zones and a number pad**: press firmly and draw a shape to run an action, draw zones of any size, or turn the whole trackpad into a number pad.
-- **Always at hand**: the battery level sits in the tray, and your main features are one click away.
+- **Always at hand**: the battery level sits in the tray, with the main features one click away.
 - **See every finger**: where it touches, how big it is and how hard it presses, live.
 
 <p align="center"><img src="docs/art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
@@ -49,13 +49,13 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 <p align="center"><img src="docs/art/en-click.png" width="100%" alt="Adjust how the click feels: Light to firm, a mix of your own, or silent."></p>
 
 - **Click feel**: Light, Medium or Firm, or your own mix: Snap (quiet to crisp), Intensity (soft to strong) and Thump. Silent clicking turns the snap and thump off.
-- **Pointer**: stop it jumping as a finger lifts, ignore a resting palm or a hovering finger, and hold it still while you click. The page measures your own lift-off, so you can set it to your hand.
+- **Pointer**: stop it jumping as a finger lifts, ignore a resting palm or a hovering finger, and hold it still while you click. The page measures how your fingers lift, to help you choose the settings.
 
 ### Gestures
 
 <p align="center"><img src="docs/art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw your own shape three times, then pick what it does."></p>
 
-- **Firm press, then draw**: press harder than a click, then draw a shape you recorded. It can open an app, press keys, run a command, mute the sound and more.
+- **Firm press, then draw**: press harder than a click, then draw a recorded shape to open an app, press keys, run a command, mute the sound and more.
 - **Firm press alone**: give a firm press its own action, such as Copy, with no shape to draw.
 - **Five-finger slides**: volume, brightness or playback, in steps you feel.
 - **Loop desktops**: Windows' four-finger swipe wraps around from the last desktop to the first.
@@ -66,7 +66,7 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 
 - **Zones**: draw one anywhere, in any size; it snaps to the edges as you draw. Each has its own action, on a tap, a press, a firm press or a slide.
 - **Profiles**: a set of zones for each app, and a default one everywhere else.
-- **Game profiles**: an app's profile can also run as a game, where a tap or a hold on a zone sends a key. Clicks stay the trackpad's own, never a tap turned into a click by software, which a game could flag. That means pressing for every click: see [League of Legends in the FAQ](#-faq). Off until you turn it on in Settings.
+- **Game profiles**: an app's profile can also run as a game, where a tap or a hold on a zone sends a key. Clicks stay the trackpad's own, never a tap turned into a click by software, which a game could flag. So every click is a press: see [League of Legends in the FAQ](#-faq). Off until you turn it on in Settings.
 
 ### Number pad
 
@@ -83,8 +83,8 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 
 ## <img src="docs/art/icons/install.svg" width="24" height="24" alt=""> Install
 
-1. Uninstall any other trackpad driver first: Magic Utilities, Trackpad++, Apple's own or an older version of this one. They conflict.
-2. Install the **MagicTrackpad2ForWindows driver**, version 2.3 or later, from its [releases](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases). It is made for Windows 11; for Windows 10, see the [driver's workaround](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10).
+1. Uninstall any other trackpad driver first: Magic Utilities, Trackpad++, Apple's own or an older version of this one. Two drivers conflict.
+2. Install the **MagicTrackpad2ForWindows driver**, version 2.3 or later, from its [releases](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases). Made for Windows 11; for Windows 10, see the [driver's workaround](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10).
 3. Download CuttingBoard from [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) and unzip it into a folder of its own. **There is no release yet**: until the first one, [build it from source](#-build-from-source).
 
 ## <img src="docs/art/icons/start.svg" width="24" height="24" alt=""> Quick start
@@ -111,7 +111,7 @@ Once, the first time you apply a driver setting (click feel, pointer options or 
 <details>
 <summary><b>The battery doesn't show over USB, or I feel no taps</b></summary>
 
-Open **Settings** in CuttingBoard and press **Allow** at **Driver access**, then reconnect the trackpad if it's on USB. This turns on the driver's `AllowNonAdminAccess` option, which lets apps without admin rights talk to it. That goes for every app on the PC, not only CuttingBoard.
+Open **Settings** in CuttingBoard and press **Allow** at **Driver access**, then reconnect the trackpad if it's on USB. This turns on the driver's `AllowNonAdminAccess` option, which gives every app on the PC access to the driver without admin rights, not only CuttingBoard.
 
 Over Bluetooth the battery needs no setup.
 </details>
@@ -148,7 +148,7 @@ Very little. The part that stays running is one small native program: about 14 M
 
 You need Visual Studio 2022 or later with the **.NET desktop development** and **Desktop development with C++** workloads, and the .NET 10 SDK. NuGet restores the Windows App SDK.
 
-Publish all three programs into the same folder, because they look for each other there:
+Publish all three programs into the same folder, or they won't find each other:
 
 ```
 dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none

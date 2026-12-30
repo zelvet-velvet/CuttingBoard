@@ -22,7 +22,7 @@
 
 <p align="center"><img src="art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選它要做什麼。"></p>
 
-<p align="center"><img src="art/zh-gesture-editor-3.png" width="100%" alt="比對鬆緊由你定：當場試畫，看看有多接近。"></p>
+<p align="center"><img src="art/zh-gesture-editor-3.png" width="100%" alt="辨識標準自己調：當場試畫，看看有多像。"></p>
 
 <p align="center"><img src="art/zh-run-command.png" width="100%" alt="什麼都能執行：手勢可執行指令，可顯示或隱藏視窗。"></p>
 
@@ -34,17 +34,17 @@
 
 ## 數字鍵盤
 
-<p align="center"><img src="art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入數字，再按住即關閉。"></p>
+<p align="center"><img src="art/zh-number-pad.png" width="100%" alt="觸控板變數字鍵盤：按住角落開啟，打完數字，再按住就關閉。"></p>
 
 <p align="center"><img src="art/zh-typing-editor.png" width="100%" alt="三種輸入方式：輕點、點擊或重壓皆可。"></p>
 
-<p align="center"><img src="art/zh-hold-editor.png" width="100%" alt="感受倒數：不用看也知道數字鍵盤已開啟。"></p>
+<p align="center"><img src="art/zh-hold-editor.png" width="100%" alt="用手感覺倒數：不用看也知道數字鍵盤已開啟。"></p>
 
 ## 觸感回饋
 
-<p align="center"><img src="art/zh-tap-back.png" width="100%" alt="用觸感告訴你：每個時刻都有自己的觸感樣式。"></p>
+<p align="center"><img src="art/zh-tap-back.png" width="100%" alt="手指感覺得到：每種情況都有專屬的觸感。"></p>
 
-<p align="center"><img src="art/zh-tap-back-editor.png" width="100%" alt="編排自己的觸感：安排每一下的時間與手感。"></p>
+<p align="center"><img src="art/zh-tap-back-editor.png" width="100%" alt="自己設計觸感：每一下的時間和手感都能調。"></p>
 
 ## 設定
 

@@ -11,14 +11,14 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 - **手感自己調**：拖曳圓點，從安靜到清脆、由輕到重，也可以完全靜音
 - **手勢、區域與數字鍵盤**：重壓後畫個形狀就能執行動作，也能畫出任意大小的區域，或把整塊觸控板變成數字鍵盤
-- **隨手可及**：電量就在通知區域，常用功能點一下就到
+- **就在手邊**：電量就在通知區域，常用功能點一下就到
 - **看見每根手指**：碰到哪裡、面積多大、壓得多重，即時顯示
 
 <p align="center"><img src="docs/art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
 
 ## <img src="docs/art/icons/why.svg" width="24" height="24" alt=""> 為什麼選 CuttingBoard
 
-想在 Windows 上用 Magic Trackpad，另一個選擇是 [Magic Utilities](https://magicutilities.net/magic-trackpad/features)，一套自帶驅動程式的付費軟體。兩者比較如下：
+想在 Windows 上用 Magic Trackpad，另一個選擇是 [Magic Utilities](https://magicutilities.net/magic-trackpad/features)，一套內附驅動程式的付費軟體。兩者比較如下：
 
 | | CuttingBoard | Magic Utilities |
 | :--- | :--- | :--- |
@@ -32,7 +32,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 | **安裝** | 先裝驅動程式，再裝 CuttingBoard（尚未發布，需自行建置） | **一個安裝程式** |
 | **裝置** | Magic Trackpad 2，Lightning 與 USB-C | **所有 Magic Trackpad、Magic Mouse 與 Magic Keyboard** |
 
-<sub>Magic Utilities 的內容依其網站於 2026 年 12 月 18 日的說明；「未列出」表示我們在該網站上未找到相關說明。</sub>
+<sub>Magic Utilities 的資訊取自其官網（2026 年 12 月 18 日）；「未列出」表示官網上沒有提到。</sub>
 
 ## <img src="docs/art/icons/features.svg" width="24" height="24" alt=""> 功能
 
@@ -48,15 +48,15 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 <p align="center"><img src="docs/art/zh-click.png" width="100%" alt="點擊手感隨你調：由輕到重、自己調配，也可以靜音點擊。"></p>
 
-- **點擊手感**：輕、中、重，或自己調配：Snap（安靜到清脆）、Intensity（輕到重）與 Thump（厚實感）。開啟靜音點擊，就沒有清脆聲與厚實感
-- **游標**：手指抬起時不亂跳、忽略靠著的手掌與懸空的手指、點擊時固定不動。頁面會實測你抬起手指的方式，讓你依自己的手調整
+- **點擊手感**：輕、中、重，或自己調配：Snap（安靜到清脆）、Intensity（輕到重）與 Thump（厚實感）。開啟靜音點擊後，清脆聲與厚實感都會關閉
+- **游標**：手指抬起時不亂跳、忽略不小心碰到的手掌與懸空的手指、點擊時固定不動。設定頁會實際測量你抬起手指的習慣，方便你照著調整
 
 ### 手勢
 
 <p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選它要做什麼。"></p>
 
 - **重壓再畫**：比一般點擊更用力按下去，再畫出錄好的形狀，就能開啟 app、送出按鍵、執行指令、靜音等
-- **只重壓**：不畫形狀也行，替重壓本身指定一個動作，例如複製
+- **只重壓**：不畫形狀也行，可以直接幫重壓指定動作，例如複製
 - **五指滑動**：調整音量、亮度或播放進度，每跳一格都有觸感回饋
 - **桌面循環**：用 Windows 的四指滑動切換桌面時，滑過最後一個會接回第一個
 
@@ -66,18 +66,18 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 - **區域**：想畫在哪裡、畫多大都可以，會自動貼齊邊緣。每個區域都有自己的動作，用輕點、按下、重壓或滑動觸發
 - **設定檔**：每個 app 可以有自己的一組區域，其他地方則套用預設的那一組
-- **遊戲設定檔**：app 的設定檔也能以遊戲模式執行，在區域上輕點或按住就會送出按鍵。點擊則保留觸控板原生的點擊，不會用軟體把輕點變成點擊，因為遊戲可能把這種點擊當成外掛。因此每次點擊都要實際按下去，詳見[常見問題的《英雄聯盟》](#-常見問題)。預設關閉，要到 Settings 開啟
+- **遊戲設定檔**：app 的設定檔也能設成遊戲模式，在區域上輕點或按住就會送出按鍵。點擊則保留觸控板原生的點擊，不會用軟體把輕點變成點擊，因為遊戲可能把這種點擊當成外掛。因此每次點擊都要實際按下去，詳見[常見問題的《英雄聯盟》](#-常見問題)。預設關閉，要到 Settings 開啟
 
 ### 數字鍵盤
 
-<p align="center"><img src="docs/art/zh-number-pad.png" width="100%" alt="指尖下的數字鍵盤：按住角落開啟，輸入數字，再按住即關閉。"></p>
+<p align="center"><img src="docs/art/zh-number-pad.png" width="100%" alt="觸控板變數字鍵盤：按住角落開啟，打完數字，再按住就關閉。"></p>
 
-- **開啟方式**：按住右下角即可開啟，也可改用其他方式。點擊或輕點都能輸入，按住同一角的 Enter 即關閉
+- **開啟方式**：按住右下角即可開啟，也可改用其他方式。點擊或輕點都能輸入，再按住同一個角落的 Enter 就會關閉
 - **摸得到也看得到**：每按一鍵都有一下觸感回饋，畫面上也有小小的 Num Lock 提示
 
 ### 觸感回饋
 
-- **用手指感覺**：手勢執行、滑動跳格、按鍵輸入時，觸控板會輕敲你的手指。每種時刻都能從 12 種樣式中挑選，也可以自己做
+- **手指感覺得到**：執行手勢、滑動跳格或輸入按鍵時，觸控板會輕輕震一下。每種情況都有 12 種樣式可以選，也可以自己做
 
 **[更多畫面](docs/SCREENSHOTS.zh-TW.md)**
 
@@ -85,21 +85,21 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 1. 先移除其他觸控板驅動程式，以免衝突：Magic Utilities、Trackpad++、Apple 官方的驅動程式，或這套驅動程式的舊版
 2. 到[驅動程式的發布頁面](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases)下載並安裝 **MagicTrackpad2ForWindows 驅動程式**，需要 2.3 以上版本。適用 Windows 11；Windows 10 請參考[驅動程式的替代做法](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10)
-3. 從 [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) 下載 CuttingBoard，解壓縮到一個專用資料夾。**目前還沒有發布版本**，第一版推出前請[從原始碼建置](#-從原始碼建置)
+3. 從 [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) 下載 CuttingBoard，解壓縮到獨立的資料夾。**目前還沒有發布版本**，第一版推出前請[從原始碼建置](#-從原始碼建置)
 
 ## <img src="docs/art/icons/start.svg" width="24" height="24" alt=""> 快速開始
 
 1. 執行 `CuttingBoard.Agent.exe`，電量會出現在通知區域。如果 Windows 把圖示收進 **^** 裡，把它拖到工作列上即可
 2. 點一下圖示。功能一開始都是關閉的，點方塊就能開啟
 3. 點 **Open CuttingBoard**，到 **Click** 頁選好手感，按 **Apply**，再點一下觸控板試試。第一次套用時 Windows 會要求系統管理員權限
-4. 到 **Settings** 頁，在 **Driver access** 按 **Allow**。之後觸控板才能輕敲你的手指，用 USB 連線時也才能顯示電量
+4. 到 **Settings** 頁，在 **Driver access** 按 **Allow**。這樣才會有觸感回饋，用 USB 連線時也才看得到電量
 
 ## <img src="docs/art/icons/faq.svg" width="24" height="24" alt=""> 常見問題
 
 <details>
 <summary><b>會修改驅動程式嗎？</b></summary>
 
-不會。驅動程式原本就會告訴 Windows 每根手指的位置、大小與力道。CuttingBoard 透過 Windows 的 Raw Input 讀取這些資料，並用驅動程式本身的介面處理設定、電量與觸感回饋。若日後有功能需要修改驅動程式，會以 pull request 提交到驅動程式的專案，讓驅動程式保有簽章。
+不會。驅動程式原本就會告訴 Windows 每根手指的位置、大小與力道。CuttingBoard 透過 Windows 的 Raw Input 讀取這些資料，並用驅動程式本身的介面處理設定、電量與觸感回饋。若日後有功能需要修改驅動程式，會向驅動程式的專案送 pull request，這樣驅動程式才能保有簽章。
 </details>
 
 <details>
@@ -111,7 +111,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 <details>
 <summary><b>USB 連線時沒有電量，或感覺不到觸感回饋</b></summary>
 
-在 CuttingBoard 的 **Settings** 頁，於 **Driver access** 按 **Allow**；若使用 USB，請再重新接上觸控板。這會開啟驅動程式的 `AllowNonAdminAccess` 選項，讓沒有系統管理員權限的 app 也能與它溝通。這會套用到電腦上的所有 app，不只 CuttingBoard。
+在 CuttingBoard 的 **Settings** 頁，於 **Driver access** 按 **Allow**；若使用 USB，請再重新接上觸控板。這會開啟驅動程式的 `AllowNonAdminAccess` 選項，讓沒有系統管理員權限的 app 也能存取驅動程式。這會套用到電腦上的所有 app，不只 CuttingBoard。
 
 藍牙連線的電量不需額外設定。
 </details>
@@ -135,20 +135,20 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 - 你指定給區域的按鍵（輕點或按住時送出）。沒有設定這類區域，就不會送出按鍵
 - 把 Right click 區域移離右下角之後的左鍵點擊，所以請讓它留在原位
 
-我們無法保證遊戲的反作弊系統會接受什麼，使用前請先確認遊戲的規定。設定方式：先在 Settings 開啟 **Game profiles**，再到 Zones 頁新增 League of Legends 的設定檔。
+我們無法保證反作弊系統不會誤判，使用前請先確認遊戲的規定。設定方式：先在 Settings 開啟 **Game profiles**，再到 Zones 頁新增 League of Legends 的設定檔。
 </details>
 
 <details>
 <summary><b>會占用多少資源？</b></summary>
 
-很少。常駐執行的只有一個小型原生程式：記憶體約 14 MB，沒碰觸控板時 CPU 使用率約 0%。設定 app 只在視窗開著時執行。
+很少。常駐的只有一個小型原生程式，記憶體約 14 MB，沒碰觸控板時 CPU 使用率幾乎是 0%。設定 app 只有開著視窗時才會執行。
 </details>
 
 ## <img src="docs/art/icons/build.svg" width="24" height="24" alt=""> 從原始碼建置
 
 需要 Visual Studio 2022 或更新版本，並安裝 **.NET 桌面開發**與**使用 C++ 的桌面開發**工作負載，以及 .NET 10 SDK。Windows App SDK 由 NuGet 還原。
 
-三個程式請發布到同一個資料夾，它們會在那裡互相尋找：
+三個程式請發布到同一個資料夾，否則會找不到彼此：
 
 ```
 dotnet publish CuttingBoard.Agent/CuttingBoard.Agent.csproj -c Release -r win-x64 -o dist -p:DebugType=none
@@ -161,9 +161,9 @@ dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-
 | 資料夾 | 內容 |
 | :--- | :--- |
 | `CuttingBoard.Agent/` | 背景 agent（C#、NativeAOT，無 UI 框架）：通知區域、面板、手勢、區域、數字鍵盤 |
-| `AmtPtpControlPanel.WinUI3/` | 設定 app（WinUI 3、.NET 8），需要時開啟，關閉即結束 |
+| `AmtPtpControlPanel.WinUI3/` | 設定 app（WinUI 3、.NET 8），需要時才開啟，關掉視窗就結束 |
 | `CuttingBoard.Helper/` | 套用驅動程式設定：詢問一次系統管理員後，透過排程工作執行，不再詢問 |
-| `CuttingBoard.Probe/` | 輸入相關問題的測試程式（壓力、延後點擊、背景輸入）。不隨附發布 |
+| `CuttingBoard.Probe/` | 測試輸入行為用的程式（壓力、延後點擊、背景輸入），不包含在發布版本中 |
 | `tools/` | 測試腳本，多數來自上游 |
 
 <details>
@@ -173,7 +173,7 @@ dotnet publish CuttingBoard.Helper/CuttingBoard.Helper.csproj -c Release -r win-
 dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x64 --self-contained false -o dist\probe
 ```
 
-`dist\probe\CuttingBoard.Probe.exe`（不需系統管理員）顯示手指壓力與每次點擊的峰值，可延後每次左鍵點擊以判斷重壓，在其他 app 位於前景時計算觸控影格數，並測試第一個與最後一個虛擬桌面之間的切換。記錄寫入 `%LOCALAPPDATA%\CuttingBoard\probe`。延後點擊使用低階滑鼠掛鉤：勾選後才開啟，關閉視窗即停止。
+`dist\probe\CuttingBoard.Probe.exe`（不需系統管理員）顯示手指壓力與每次點擊的峰值，可延後每次左鍵點擊以判斷重壓，計算其他 app 在前景時收到的觸控影格數，並測試第一個與最後一個虛擬桌面之間的切換。記錄寫入 `%LOCALAPPDATA%\CuttingBoard\probe`。延後點擊使用低階滑鼠 hook：勾選後才會啟用，關閉視窗就停止。
 </details>
 
 ## 問題與回報
@@ -186,7 +186,7 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 - [imbushuo](https://github.com/imbushuo) 與 [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad) 的貢獻者
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）
 
-「Apple」與「Magic Trackpad」為 Apple Inc. 的商標。CuttingBoard 與 Apple 無關，也未獲 Apple 背書。
+「Apple」與「Magic Trackpad」為 Apple Inc. 的商標。CuttingBoard 與 Apple 無關，也未經 Apple 認可。
 
 ## 授權
 

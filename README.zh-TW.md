@@ -7,7 +7,7 @@
 
 CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用：點擊手感自己調、手勢自己畫、觸控板的任何一塊都能指定動作，還能拿來打數字。免費，而且開放原始碼。
 
-它搭配 Vito Plantamura 開發的 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 驅動程式使用。這套驅動程式有 Microsoft 簽章，USB 和藍牙都能用，Lightning 與 USB-C 兩種機型都支援。CuttingBoard 不會修改驅動程式。
+搭配 Vito Plantamura 開發的 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 驅動程式使用。驅動程式有 Microsoft 簽章，USB 和藍牙都能用，Lightning 與 USB-C 兩種機型都支援。CuttingBoard 不會修改驅動程式。
 
 - **手感自己調**：拖曳圓點，從安靜到清脆、由輕到重，也可以完全靜音
 - **手勢、區域與數字鍵盤**：重壓後畫個形狀就能執行動作，也能畫出任意大小的區域，或把整塊觸控板變成數字鍵盤
@@ -40,7 +40,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 <p align="center"><img src="docs/art/zh-flyout.png" width="100%" alt="電量與開關，都在通知區域：點一下圖示，就能看電量、開關功能。"></p>
 
-- **電量**：以圖形或數字顯示，配色跟著你的主題走，充電時會出現閃電。滑鼠移過去可看百分比與連線方式，電量低時會提醒你
+- **電量**：以圖形或數字顯示，配色跟著主題走，充電時會出現閃電。滑鼠移過去可看百分比與連線方式，電量低時會提醒
 - **面板**：點一下圖示，就能看到電量和四個方塊：Number pad（數字鍵盤）、Firm press（重壓）、Loop desktops（桌面循環）、Zones（區域）。點方塊即可開關，其他設定請點 **Open CuttingBoard**
 - **選單**：按右鍵可設定開機自動啟動、圖示樣式與顏色
 
@@ -49,11 +49,11 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 <p align="center"><img src="docs/art/zh-click.png" width="100%" alt="點擊手感隨你調：由輕到重、自己調配，也可以靜音點擊。"></p>
 
 - **點擊手感**：輕、中、重，或自己調配：Snap（安靜到清脆）、Intensity（輕到重）與 Thump（厚實感）。開啟靜音點擊後，清脆聲與厚實感都會關閉
-- **游標**：手指抬起時不亂跳、忽略不小心碰到的手掌與懸空的手指、點擊時固定不動。設定頁會實際測量你抬起手指的習慣，方便你照著調整
+- **游標**：手指抬起時不亂跳、忽略不小心碰到的手掌與懸空的手指、點擊時固定不動。設定頁會實際測量抬起手指的習慣，方便照著調整
 
 ### 手勢
 
-<p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選它要做什麼。"></p>
+<p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選要做什麼。"></p>
 
 - **重壓再畫**：比一般點擊更用力按下去，再畫出錄好的形狀，就能開啟 app、送出按鍵、執行指令、靜音等
 - **只重壓**：不畫形狀也行，可以直接幫重壓指定動作，例如複製
@@ -62,10 +62,10 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 ### 區域與設定檔
 
-<p align="center"><img src="docs/art/zh-zones.png" width="100%" alt="區域大小、位置都隨你：畫一塊，移動、縮放，再選它要做什麼。"></p>
+<p align="center"><img src="docs/art/zh-zones.png" width="100%" alt="區域大小、位置都隨你：畫一塊，移動、縮放，再選要做什麼。"></p>
 
-- **區域**：想畫在哪裡、畫多大都可以，會自動貼齊邊緣。每個區域都有自己的動作，用輕點、按下、重壓或滑動觸發
-- **設定檔**：每個 app 可以有自己的一組區域，其他地方則套用預設的那一組
+- **區域**：想畫在哪裡、畫多大都可以，會自動貼齊邊緣。每個區域各有動作，用輕點、按下、重壓或滑動觸發
+- **設定檔**：每個 app 可以各有一組區域，其他地方則套用預設的那一組
 - **遊戲設定檔**：app 的設定檔也能設成遊戲模式，在區域上輕點或按住就會送出按鍵。點擊則保留觸控板原生的點擊，不會用軟體把輕點變成點擊，因為遊戲可能把這種點擊當成外掛。因此每次點擊都要實際按下去，詳見[常見問題的《英雄聯盟》](#-常見問題)。預設關閉，要到 Settings 開啟
 
 ### 數字鍵盤
@@ -89,7 +89,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 ## <img src="docs/art/icons/start.svg" width="24" height="24" alt=""> 快速開始
 
-1. 執行 `CuttingBoard.Agent.exe`，電量會出現在通知區域。如果 Windows 把圖示收進 **^** 裡，把它拖到工作列上即可
+1. 執行 `CuttingBoard.Agent.exe`，電量會出現在通知區域。如果 Windows 把圖示收進 **^** 裡，拖到工作列上即可
 2. 點一下圖示。功能一開始都是關閉的，點方塊就能開啟
 3. 點 **Open CuttingBoard**，到 **Click** 頁選好手感，按 **Apply**，再點一下觸控板試試。第一次套用時 Windows 會要求系統管理員權限
 4. 到 **Settings** 頁，在 **Driver access** 按 **Allow**。這樣才會有觸感回饋，用 USB 連線時也才看得到電量
@@ -105,13 +105,13 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 <details>
 <summary><b>需要系統管理員權限嗎？</b></summary>
 
-只需要一次，就是第一次套用驅動程式設定時（點擊手感、游標選項或 Driver access）。CuttingBoard 的輔助程式接著會建立排程工作，之後再改設定就不會再問；更新版本後會再問一次。其他功能都以你自己的帳戶執行。
+只需要一次，就是第一次套用驅動程式設定時（點擊手感、游標選項或 Driver access）。CuttingBoard 的輔助程式接著會建立排程工作，之後再改設定就不會再問；更新版本後會再問一次。其他功能都以一般使用者帳戶執行。
 </details>
 
 <details>
 <summary><b>USB 連線時沒有電量，或感覺不到觸感回饋</b></summary>
 
-在 CuttingBoard 的 **Settings** 頁，於 **Driver access** 按 **Allow**；若使用 USB，請再重新接上觸控板。這會開啟驅動程式的 `AllowNonAdminAccess` 選項，讓沒有系統管理員權限的 app 也能存取驅動程式。這會套用到電腦上的所有 app，不只 CuttingBoard。
+在 CuttingBoard 的 **Settings** 頁，於 **Driver access** 按 **Allow**；若使用 USB，請再重新接上觸控板。按下後會開啟驅動程式的 `AllowNonAdminAccess` 選項，讓沒有系統管理員權限的 app 也能存取驅動程式，而且會套用到電腦上的所有 app，不只 CuttingBoard。
 
 藍牙連線的電量不需額外設定。
 </details>
@@ -127,15 +127,15 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 可以，但不算理想：每次點擊都要實際按下觸控板，輕點不算。
 
-**為什麼輕點不能當點擊？** 要把輕點變成點擊，就得由 CuttingBoard 用軟體送出。遊戲分得出這種點擊和真的點擊，反作弊系統可能把它當成外掛，讓你的帳號有風險。所以在遊戲設定檔中，點擊一律交給觸控板本身，也就是 Windows 原生的點擊。
+**為什麼輕點不能當點擊？** 要把輕點變成點擊，就得由 CuttingBoard 用軟體送出。遊戲分得出這種點擊和真的點擊，反作弊系統可能當成外掛，讓帳號有風險。所以在遊戲設定檔中，點擊一律交給觸控板本身，也就是 Windows 原生的點擊。
 
-**玩起來如何？** 用一根手指移動游標；在底部的 Right click（右鍵）區域按下是右鍵，在它上方按下是左鍵。我們在練習工具中測試過，走路、攻擊、選取都能用，但每次點擊都要用力按，久了很累。要認真玩，還是用滑鼠比較好。
+**玩起來如何？** 用一根手指移動游標；在底部的 Right click（右鍵）區域按下是右鍵，在區域上方按下是左鍵。在練習工具中實測，走路、攻擊、選取都能用，但每次點擊都要用力按，久了很累。要認真玩，還是用滑鼠比較好。
 
 **仍然由軟體送出的有：**
-- 你指定給區域的按鍵（輕點或按住時送出）。沒有設定這類區域，就不會送出按鍵
-- 把 Right click 區域移離右下角之後的左鍵點擊，所以請讓它留在原位
+- 指定給區域的按鍵（輕點或按住時送出）。沒有設定這類區域，就不會送出按鍵
+- 把 Right click 區域移離右下角之後的左鍵點擊，所以請留在原位
 
-我們無法保證反作弊系統不會誤判，使用前請先確認遊戲的規定。設定方式：先在 Settings 開啟 **Game profiles**，再到 Zones 頁新增 League of Legends 的設定檔。
+無法保證反作弊系統不會誤判，使用前請先確認遊戲的規定。設定方式：先在 Settings 開啟 **Game profiles**，再到 Zones 頁新增 League of Legends 的設定檔。
 </details>
 
 <details>

@@ -20,7 +20,7 @@
 
 <p align="center"><img src="art/zh-gestures.png" width="100%" alt="重壓，再畫：所有手勢都由一次重壓開始。"></p>
 
-<p align="center"><img src="art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選它要做什麼。"></p>
+<p align="center"><img src="art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選要做什麼。"></p>
 
 <p align="center"><img src="art/zh-gesture-editor-3.png" width="100%" alt="辨識標準自己調：當場試畫，看看有多像。"></p>
 
@@ -30,7 +30,7 @@
 
 ## 區域
 
-<p align="center"><img src="art/zh-zones.png" width="100%" alt="區域大小、位置都隨你：畫一塊，移動、縮放，再選它要做什麼。"></p>
+<p align="center"><img src="art/zh-zones.png" width="100%" alt="區域大小、位置都隨你：畫一塊，移動、縮放，再選要做什麼。"></p>
 
 ## 數字鍵盤
 

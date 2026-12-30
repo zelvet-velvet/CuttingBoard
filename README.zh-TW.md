@@ -29,7 +29,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 | **各 app 專屬設定檔** | **有** | 未列出 |
 | **數字鍵盤** | **有** | 未列出 |
 | **電量** | 顯示於通知區域，有充電狀態與低電量提醒 | 電量顯示，可自訂提醒 |
-| **安裝** | 先裝驅動程式，再裝 CuttingBoard（尚未發布，需自行建置） | **一個安裝程式** |
+| **安裝** | 先裝驅動程式，再裝 CuttingBoard | **一個安裝程式** |
 | **裝置** | Magic Trackpad 2，Lightning 與 USB-C | **所有 Magic Trackpad、Magic Mouse 與 Magic Keyboard** |
 
 <sub>Magic Utilities 的資訊取自其官網（2026 年 12 月 18 日）；「未列出」表示官網上沒有提到。</sub>
@@ -85,7 +85,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 1. 先移除其他觸控板驅動程式，以免衝突：Magic Utilities、Trackpad++、Apple 官方的驅動程式，或這套驅動程式的舊版
 2. 到[驅動程式的發布頁面](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases)下載並安裝 **MagicTrackpad2ForWindows 驅動程式**，需要 2.3 以上版本。適用 Windows 11；Windows 10 請參考[驅動程式的替代做法](https://github.com/vitoplantamura/MagicTrackpad2ForWindows#note-about-windows-10)
-3. 從 [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) 下載 CuttingBoard，解壓縮到獨立的資料夾。**目前還沒有發布版本**，第一版推出前請[從原始碼建置](#-從原始碼建置)
+3. 從 [Releases](https://github.com/zelvet-velvet/CuttingBoard/releases) 下載 CuttingBoard，解壓縮到獨立的資料夾。程式沒有數位簽章，第一次執行時 Windows 可能會顯示「Windows 已保護您的電腦」
 
 ## <img src="docs/art/icons/start.svg" width="24" height="24" alt=""> 快速開始
 
@@ -141,7 +141,17 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 <details>
 <summary><b>會占用多少資源？</b></summary>
 
-很少。常駐的只有一個小型原生程式，記憶體約 14 MB，沒碰觸控板時 CPU 使用率幾乎是 0%。設定 app 只有開著視窗時才會執行。
+很少。常駐的只有一個小型原生程式，在工作管理員中約占 3 MB 記憶體，沒碰觸控板時 CPU 使用率幾乎是 0%。設定 app 只有開著視窗時才會執行。
+</details>
+
+<details>
+<summary><b>如何解除安裝？</b></summary>
+
+1. 在通知區域圖示的選單中關閉 **Start with Windows**，再選 **Quit**
+2. 刪除 CuttingBoard 資料夾與 `%LOCALAPPDATA%\CuttingBoard`（設定、手勢與區域都存在這裡）
+3. 如果套用過驅動程式設定，請刪除 `%ProgramData%\CuttingBoard`，並在工作排程器中刪除 `CuttingBoard\Driver settings` 工作，兩者都需要系統管理員權限
+
+驅動程式會保留，並維持最後一次套用的設定。
 </details>
 
 ## <img src="docs/art/icons/build.svg" width="24" height="24" alt=""> 從原始碼建置
@@ -185,6 +195,8 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 - [Vito Plantamura](https://github.com/vitoplantamura) 與 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 的貢獻者，包括本 app 所沿用的 WinUI 3 控制面板（commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)）
 - [imbushuo](https://github.com/imbushuo) 與 [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad) 的貢獻者
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）
+
+開發過程使用 AI 程式工具（Claude Code）協助。
 
 「Apple」與「Magic Trackpad」為 Apple Inc. 的商標。CuttingBoard 與 Apple 無關，也未經 Apple 認可。
 

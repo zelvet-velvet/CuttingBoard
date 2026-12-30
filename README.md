@@ -190,6 +190,12 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 
 [Open an issue](https://github.com/zelvet-velvet/CuttingBoard/issues). For a bug, include your Windows version, the driver's version, and whether the trackpad is on USB or Bluetooth.
 
+## Support
+
+CuttingBoard is free and made in my spare time. If it helps you, a coffee keeps it going.
+
+<a href="https://ko-fi.com/zelvet_velvet"><img src="docs/art/en-kofi.svg" height="46" alt="Buy me a coffee on Ko-fi"></a>
+
 ## Credits
 
 - [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app is built from (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).

@@ -190,6 +190,12 @@ dotnet publish CuttingBoard.Probe/CuttingBoard.Probe.csproj -c Release -r win-x6
 
 請[開一個 issue](https://github.com/zelvet-velvet/CuttingBoard/issues)。回報錯誤時，請附上 Windows 版本、驅動程式版本，以及使用 USB 還是藍牙連線。
 
+## 支持一下
+
+CuttingBoard 是利用空閒時間做的。覺得好用的話，可以請我喝杯咖啡！
+
+<a href="https://ko-fi.com/zelvet_velvet"><img src="docs/art/zh-kofi.svg" height="46" alt="在 Ko-fi 請我喝杯咖啡"></a>
+
 ## 致謝
 
 - [Vito Plantamura](https://github.com/vitoplantamura) 與 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 的貢獻者，包括本 app 所沿用的 WinUI 3 控制面板（commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)）

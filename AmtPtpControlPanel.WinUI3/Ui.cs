@@ -1003,6 +1003,7 @@ namespace AmtPtpControlPanel.WinUI3
     {
         private readonly IReadOnlyList<Pressable> _parts;
         private readonly double[] _widths;
+        private readonly CornerRadius[] _corners;
         private readonly Border[] _dividers;
         private readonly Border _ring = new()
         {
@@ -1017,10 +1018,15 @@ namespace AmtPtpControlPanel.WinUI3
         {
             _parts = parts;
             _widths = parts.Select(p => p.Width).ToArray();
-            foreach (Pressable p in parts)
+            // Each part (its fill, and the ring on it) takes the bar's own corners: round at the bar's two ends, square
+            // between parts. A ring round on all four corners left the bar's straight frame showing past its inner
+            // corners (2026-12-21).
+            _corners = parts.Select((_, k) => new CornerRadius(
+                k == 0 ? 8 : 0, k == parts.Count - 1 ? 8 : 0, k == parts.Count - 1 ? 8 : 0, k == 0 ? 8 : 0)).ToArray();
+            for (int k = 0; k < parts.Count; k++)
             {
-                p.CornerRadius = new CornerRadius(8);
-                _row.Children.Add(p);
+                parts[k].CornerRadius = _corners[k];
+                _row.Children.Add(parts[k]);
             }
             Children.Add(_row);
             Children.Add(new Border { CornerRadius = new CornerRadius(8), BorderBrush = Ui.B("edge"), BorderThickness = new Thickness(1), IsHitTestVisible = false });
@@ -1083,6 +1089,7 @@ namespace AmtPtpControlPanel.WinUI3
                 {
                     _ring.Margin = new Thickness(x, 0, 0, 0);
                     _ring.Width = _parts[k].Width;
+                    _ring.CornerRadius = _corners[k];
                 }
                 x += _parts[k].Width;
             }

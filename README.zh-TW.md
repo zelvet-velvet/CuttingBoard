@@ -14,7 +14,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 - **就在手邊**：電量就在通知區域，常用功能點一下就到
 - **看見每根手指**：碰到哪裡、面積多大、壓得多重，即時顯示，畫面沿用自驅動程式本身的控制面板
 
-<p align="center"><img src="docs/art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
+<p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選要做什麼。"></p>
 
 ## <img src="docs/art/icons/why.svg" width="24" height="24" alt=""> 為什麼選 CuttingBoard
 
@@ -53,7 +53,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 
 ### 手勢
 
-<p align="center"><img src="docs/art/zh-gesture-editor-1.png" width="100%" alt="畫出來就執行：自己的形狀畫三次，再選要做什麼。"></p>
+<p align="center"><img src="docs/art/zh-gesture-editor-3.png" width="100%" alt="辨識標準自己調：當場試畫，看看有多像。"></p>
 
 - **重壓再畫**：比一般點擊更用力按下去，再畫出錄好的形狀，就能開啟 app、送出按鍵、執行指令、靜音等
 - **只重壓**：不畫形狀也行，可以直接幫重壓指定動作，例如複製
@@ -78,6 +78,12 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 ### 觸感回饋
 
 - **手指感覺得到**：執行手勢、滑動跳格或輸入按鍵時，觸控板會輕輕震一下。每種情況都有 12 種樣式可以選，也可以自己做
+
+### 即時畫面
+
+<p align="center"><img src="docs/art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
+
+- **看見每根手指**：碰到哪裡、面積多大、壓得多重，即時顯示，畫面沿用自驅動程式本身的控制面板
 
 **[更多畫面](docs/SCREENSHOTS.zh-TW.md)**
 

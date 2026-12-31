@@ -12,7 +12,7 @@ CuttingBoard runs on the [MagicTrackpad2ForWindows](https://github.com/vitoplant
 - **Adjustable click**: drag a dot from quiet to crisp and soft to strong, or go silent.
 - **Gestures, zones and a number pad**: press firmly and draw a shape to run an action, draw zones of any size, or turn the whole trackpad into a number pad.
 - **Always at hand**: the battery level sits in the tray, with the main features one click away.
-- **See every finger**: where it touches, how big it is and how hard it presses, live.
+- **See every finger**: where it touches, how big it is and how hard it presses, live. This view comes from the driver's own control panel.
 
 <p align="center"><img src="docs/art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
 
@@ -103,9 +103,17 @@ No. The driver already tells Windows where each finger is, how big and how hard 
 </details>
 
 <details>
+<summary><b>Can I still use the driver's own Control Panel?</b></summary>
+
+Yes. Both write the same driver settings, so whichever saved last is what the trackpad uses.
+</details>
+
+<details>
 <summary><b>Does it need admin?</b></summary>
 
 Once, the first time you apply a driver setting (click feel, pointer options or Driver access). CuttingBoard's helper then sets up a scheduled task, so later changes don't ask; a new version asks once more. Everything else runs under your own account.
+
+The task runs the helper with admin rights and takes its requests from a file in your own folder, so any program running under your account can also change these driver settings without a prompt, Driver access included. It accepts only the driver's own settings, as whole numbers. To take that away, delete the task, as in step 3 of uninstalling.
 </details>
 
 <details>
@@ -198,7 +206,7 @@ CuttingBoard is free and made in my spare time. If it helps you, a coffee keeps 
 
 ## Credits
 
-- [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app is built from (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
+- [Vito Plantamura](https://github.com/vitoplantamura) and the contributors to [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows), including the WinUI 3 control panel this app is built from, with its live view of the trackpad (commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)).
 - [imbushuo](https://github.com/imbushuo) and the contributors to [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad).
 - Icons by [Lucide](https://lucide.dev) (ISC license).
 

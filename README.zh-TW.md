@@ -12,7 +12,7 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 - **手感自己調**：拖曳圓點，從安靜到清脆、由輕到重，也可以完全靜音
 - **手勢、區域與數字鍵盤**：重壓後畫個形狀就能執行動作，也能畫出任意大小的區域，或把整塊觸控板變成數字鍵盤
 - **就在手邊**：電量就在通知區域，常用功能點一下就到
-- **看見每根手指**：碰到哪裡、面積多大、壓得多重，即時顯示
+- **看見每根手指**：碰到哪裡、面積多大、壓得多重，即時顯示，畫面沿用自驅動程式本身的控制面板
 
 <p align="center"><img src="docs/art/zh-overview.png" width="100%" alt="每根手指，即時看見：碰到哪裡、面積多大、壓得多重，一目了然。"></p>
 
@@ -103,9 +103,17 @@ CuttingBoard 讓 Apple Magic Trackpad 2（巧控板）在 Windows 上更好用�
 </details>
 
 <details>
+<summary><b>還能用驅動程式本身的控制面板嗎？</b></summary>
+
+可以。兩者寫入的是同一組驅動程式設定，最後儲存的那一邊就是觸控板實際使用的設定。
+</details>
+
+<details>
 <summary><b>需要系統管理員權限嗎？</b></summary>
 
 只需要一次，就是第一次套用驅動程式設定時（點擊手感、游標選項或 Driver access）。CuttingBoard 的輔助程式接著會建立排程工作，之後再改設定就不會再問；更新版本後會再問一次。其他功能都以一般使用者帳戶執行。
+
+這個排程工作會以系統管理員權限執行輔助程式，並從你自己資料夾裡的檔案讀取要求，所以任何以你的帳戶執行的程式，也能不經詢問更改這些驅動程式設定，包括 Driver access。它只接受驅動程式本身的設定，且只能是整數。若不想保留，可照解除安裝的第 3 步刪除這個工作。
 </details>
 
 <details>
@@ -198,7 +206,7 @@ CuttingBoard 是利用空閒時間做的。覺得好用的話，可以請我喝�
 
 ## 致謝
 
-- [Vito Plantamura](https://github.com/vitoplantamura) 與 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 的貢獻者，包括本 app 所沿用的 WinUI 3 控制面板（commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)）
+- [Vito Plantamura](https://github.com/vitoplantamura) 與 [MagicTrackpad2ForWindows](https://github.com/vitoplantamura/MagicTrackpad2ForWindows) 的貢獻者，包括本 app 所沿用的 WinUI 3 控制面板及其觸控板即時畫面（commit [`9be00f5`](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/commit/9be00f5)）
 - [imbushuo](https://github.com/imbushuo) 與 [mac-precision-touchpad](https://github.com/imbushuo/mac-precision-touchpad) 的貢獻者
 - 圖示來自 [Lucide](https://lucide.dev)（ISC 授權）
 

@@ -14,7 +14,7 @@ CuttingBoard runs on the [MagicTrackpad2ForWindows](https://github.com/vitoplant
 - **Always at hand**: the battery level sits in the tray, with the main features one click away.
 - **See every finger**: where it touches, how big it is and how hard it presses, live. This view comes from the driver's own control panel.
 
-<p align="center"><img src="docs/art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
+<p align="center"><img src="docs/art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw your own shape three times, then pick what it does."></p>
 
 ## <img src="docs/art/icons/why.svg" width="24" height="24" alt=""> Why CuttingBoard
 
@@ -53,7 +53,7 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 
 ### Gestures
 
-<p align="center"><img src="docs/art/en-gesture-editor-1.png" width="100%" alt="Draw it, and it runs: Draw your own shape three times, then pick what it does."></p>
+<p align="center"><img src="docs/art/en-gesture-editor-3.png" width="100%" alt="As strict as you like: Try it on the spot and see how close you came."></p>
 
 - **Firm press, then draw**: press harder than a click, then draw a recorded shape to open an app, press keys, run a command, mute the sound and more.
 - **Firm press alone**: give a firm press its own action, such as Copy, with no shape to draw.
@@ -78,6 +78,12 @@ The other way to use a Magic Trackpad on Windows is [Magic Utilities](https://ma
 ### Tap back
 
 - **Feel what happened**: the trackpad taps your finger when a gesture runs, a slide steps or a key types. Pick from 12 patterns for each, or make your own.
+
+### Live view
+
+<p align="center"><img src="docs/art/en-overview.png" width="100%" alt="See every finger, live: Where it touches, how big it is and how hard it presses."></p>
+
+- **See every finger**: where it touches, how big it is and how hard it presses, live. This view comes from the driver's own control panel.
 
 **[More screenshots](docs/SCREENSHOTS.md)**
 
